@@ -54,7 +54,7 @@ To put the site online, upload the `out` folder to a static host such as Netlify
 
 ## Open items and risks
 
-1. **No version history, and it lives in Dropbox.** Your own rule is to keep projects outside Dropbox. Copying `app` to a folder such as `C:\Users\alima\Projects\` and starting Git there (Git saves snapshots you can go back to) is the recommended next step.
+1. **Git copy made; GitHub upload still to do.** A copy now lives outside Dropbox in `C:\Users\alima\Projects\writers-lounge`. It builds, passes the 31 connector checks, and has its first Git snapshot (Git saves snapshots you can go back to). The upload was not done, because publishing needs you. To finish it, open a terminal in that folder and run `gh repo create writers-lounge --private --source . --remote origin --push`. Make future changes in that copy, not this Dropbox one.
 2. **Security notices from npm.** `npm audit` reports 3 known issues (1 moderate, 2 high).
    - **PostCSS** (used by Next.js): fixing it needs Next.js 16, a breaking upgrade.
    - **sharp** (an image tool): `npm audit fix` fixes it without breaking changes.
