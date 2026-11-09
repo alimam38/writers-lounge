@@ -1,0 +1,17 @@
+{
+  "name": "story-studio-landing",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "mcp": "node mcp/storyline-mcp.mjs",
+    "test:mcp": "node mcp/test.mjs"
+  },
+  "dependencies": {
+    "@fontsource/newsreader": "^5.1.0",
+    "@fontsource/source-sans-3": "^5.1.0",
+    "next": "^15.5.9",
+    "react": "^19.1.2",
+    "react-dom": "^19.1.2"
+  }
+}

@@ -1,0 +1,19 @@
+# Downloaded building blocks (npm install brings them back)
+node_modules/
+
+# Build output (npm run build makes it again)
+.next/
+out/
+
+# Secrets and local settings: never commit these
+.env
+.env.*
+*.pem
+*.key
+
+# Logs and system files
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,116 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Logo, Contests } from "../../ui";
+import { SIGNED_IN_GENRES } from "../../data";
+import { Feather, Headphones, MoneyBag, Question, ChevronRight, ChevronDown } from "../../icons";
+import { getUser } from "../../session";
+import { loadBoard, titleFrom } from "../../story";
+
+const Chart = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" /></svg>
+);
+const Bell = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z" /><path d="M10 20a2 2 0 004 0" /></svg>
+);
+const Plus = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+);
+const Trophy = () => (
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 01-8 0z" /><path d="M8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4M12 13v4M9 20h6" /></svg>
+);
+
+/* The signed-in home: the writer's series first, then the live contests. */
+export default function Dashboard() {
+  const [user, setUser] = useState(null);
+  const [series, setSeries] = useState(null);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    setUser(getUser());
+    const board = loadBoard();
+    if (board?.answers?.idea) {
+      let text = "";
+      try { text = localStorage.getItem("storyline-episode-1") || ""; } catch {}
+      const words = (text.match(/\S+/g) || []).length;
+      setSeries({ title: titleFrom(board.answers.idea), words, episodes: words ? 1 : 0 });
+    }
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const tabs = [
+    { id: "home", label: "Home", Icon: Feather },
+    { id: "series", label: "Series", Icon: Headphones },
+    { id: "analytics", label: "Analytics", Icon: Chart },
+    { id: "earnings", label: "Earnings", Icon: MoneyBag },
+  ];
+  const initial = (user?.name || "W").charAt(0).toUpperCase();
+
+  return (
+    <main className="app-shell dash">
+      <header className="top"><div className="top-inner">
+        <section className="top-left"><Logo /></section>
+        <nav className="top-nav" aria-label="Main">
+          <div className="top-nav-inner surface">
+            {tabs.map(({ id, label, Icon }) => (
+              <button key={id} type="button" className={"top-tab" + (id === "home" ? " active" : "")} aria-current={id === "home" ? "page" : undefined}
+                onClick={() => id !== "home" && setToast(`${label} opens once your first episode is published.`)}>
+                <Icon /> {label}
+              </button>
+            ))}
+          </div>
+        </nav>
+        <div className="top-right dash-right">
+          <button type="button" className="help-btn" aria-label="Help" onClick={() => setToast("Help centre is coming soon.")}><span className="surface"><Question /></span></button>
+          <button type="button" className="help-btn" aria-label="Notifications" onClick={() => setToast("No new notifications.")}><span className="surface"><Bell /></span></button>
+          <span className="dash-avatar" aria-label={user?.name ? `Signed in as ${user.name}` : "Your profile"}>{initial}</span>
+        </div>
+      </div></header>
+
+      <div className="scroller">
+        <div className="dash-col">
+          <div className="dash-head">
+            <h1>Your series</h1>
+            <a className="dash-pill" href="/create/"><Plus /> New series</a>
+          </div>
+
+          {series ? (
+            <div className="dash-series">
+              <div className="dash-card">
+                <img className="dash-thumb" alt="" src="/placeholders/cover.svg" />
+                <div className="dash-info">
+                  <p className="dash-title">{series.title} <ChevronDown /></p>
+                  <p className="dash-meta">{series.words.toLocaleString()} words <span aria-hidden="true">•</span> {series.episodes} episode{series.episodes === 1 ? "" : "s"}</p>
+                </div>
+                <a className="dash-go" href="/create/episode/">Continue writing</a>
+              </div>
+              <div className="dash-goal">
+                <span className="dash-goal-icon"><Trophy /></span>
+                <div>
+                  <p className="dash-goal-title">Write 50K words to qualify for the Gold Contract</p>
+                  <p className="dash-goal-sub">You can submit up to 3 contract applications per show.</p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="dash-empty">
+              <p>You haven&apos;t started a series yet.</p>
+              <a className="dash-go" href="/create/">Start your first series</a>
+            </div>
+          )}
+
+          <div className="dash-head contests-head">
+            <h2>Live contests</h2>
+            <button type="button" className="dash-pill" onClick={() => setToast("All contests open once your first episode is published.")}>View all <ChevronRight size={14} /></button>
+          </div>
+          <Contests bare genres={SIGNED_IN_GENRES} onJoin={() => setToast("Contest entry opens once your first episode is published.")} />
+        </div>
+      </div>
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </main>
+  );
+}

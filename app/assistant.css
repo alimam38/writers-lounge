@@ -1,0 +1,20 @@
+/* AI assistant link: the top-bar label and the "how to connect" dialog. */
+.link-state { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; cursor: pointer; }
+.link-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #8a8a8a; }
+.link-state.linked { color: #8fd18f; }
+.link-state.linked::before { background: #5ccf6a; box-shadow: 0 0 0 3px rgba(92,207,106,.18); }
+.link-state.waiting { color: #e0b25c; }
+.link-state.waiting::before { background: #e0b25c; }
+.link-state.connecting::before { animation: link-pulse 1s ease-in-out infinite; }
+@keyframes link-pulse { 50% { opacity: .3; } }
+
+.settings.assistant .settings-body { padding-bottom: 28px; }
+.link-status { margin-top: 4px; }
+.link-status.linked { color: #8fd18f; }
+.link-status.waiting { color: #e0b25c; }
+.assistant-steps { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 20px; color: #dcdcdc; }
+.assistant-steps b { color: #fff; font-weight: 600; }
+.assistant-code { margin: 10px 0 8px; padding: 12px 14px; border-radius: 8px; background: #111; border: 1px solid rgba(255,255,255,.1); font: 12px/17px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #e6e6e6; white-space: pre; overflow-x: auto; }
+.assistant-alt { display: block; margin-top: 10px; font-size: 13px; color: var(--c-secondary); }
+.assistant-alt code { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #e6e6e6; word-break: break-all; }
+.assistant-note { margin: 0 0 10px; font-size: 13px; line-height: 19px; color: var(--c-secondary); }

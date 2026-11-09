@@ -1,0 +1,65 @@
+# Writer's Lounge: handoff
+
+Written 9 November 2026. This is where the project stands, how to use it, and what's left.
+
+## What you have
+
+**The website ("Storyline").** An original look-alike of a story-writing dashboard, with its own name, wording and artwork. It has five pages:
+
+| Page | What it does |
+|---|---|
+| Home | Story-idea box, writing-contest cards, audio-drama rows, testimonials and an invite panel |
+| Create | Starts a new story |
+| Chat | Takes your idea and asks five follow-up questions (main character, cast, world, tone, themes) to build a storyboard |
+| Dashboard | Your storyboard and series |
+| Episode | The editor: write or draft an episode, feedback review, voice picker for audio, vertical-cut (9:16 video) plan, notes, settings, and the AI assistant link |
+
+- The finished site is the `out` folder. It's plain web pages, so it needs no server or database.
+- The source the site is built from is in the `app` folder.
+- Your writing is saved in the browser you use (its local storage). It isn't sent anywhere, and sign-in is pretend.
+
+**The AI assistant connector (MCP).** This lets Claude read and edit your story while the editor stays in step.
+- The connector is `mcp/storyline-mcp.mjs`, and its setup guide is `mcp/README.md`.
+- It gives Claude seven actions: read the series, update the storyboard, rename the episode, write or append to it, replace one exact passage, run the feedback review, and plan the vertical cut.
+- It runs on your computer only (127.0.0.1, port 4723) and refuses other websites and other computers.
+- Every change gets a version number. If you and Claude edit at the same moment, your text is copied into Notes.
+- The story is kept in `.storyline/series.json` in your user folder, with its last 20 versions.
+
+**Research.** `docs/site-comparison.md` compares DramaBox, ReelShort, NetShort, ShortTV (shown as ShortMax), DesignCraft and FilmCraft with Storyline. It keeps what the sites showed apart from my suggestions.
+
+**Artwork.** `public/art/night.svg` is my own drawing of a lighthouse at night, used behind the home page. The poster tiles are blurred colour placeholders.
+
+## How close it is to the original
+
+The last check scored it **78% alike**: 75% on a wide screen, 73–74% on a tablet and 85% on a phone. The rest of the gap comes from things left out on purpose:
+- the poster pictures, which you chose to skip (picture generation is off and there's no fal.ai key);
+- the original's background video;
+- the original's paid headline font (Season Mix), with Newsreader standing in;
+- the original's brand name and real people's names.
+
+The check also repeats "6 per row vs 3" for the page's outer frame. I couldn't find any visible difference behind it.
+
+## How to use it
+
+Run these from the `app` folder in a terminal. They need Node.js 18 or newer.
+
+| Command | What it does |
+|---|---|
+| `npm install` | Fetches the building blocks (only needed once, or after copying the folder) |
+| `npm run build` | Rebuilds the site into `out` |
+| `npm run test:mcp` | Tests the assistant connector (31 checks, all passing) |
+| `npm run mcp` | Starts the connector by hand (Claude normally starts it for you) |
+
+To put the site online, upload the `out` folder to a static host such as Netlify or Cloudflare Pages. That makes it public, so only do it when you're ready. The connector doesn't go online; it stays on your computer.
+
+## Open items and risks
+
+1. **No version history, and it lives in Dropbox.** Your own rule is to keep projects outside Dropbox. Copying `app` to a folder such as `C:\Users\alima\Projects\` and starting Git there (Git saves snapshots you can go back to) is the recommended next step.
+2. **Security notices from npm.** `npm audit` reports 3 known issues (1 moderate, 2 high).
+   - **PostCSS** (used by Next.js): fixing it needs Next.js 16, a breaking upgrade.
+   - **sharp** (an image tool): `npm audit fix` fixes it without breaking changes.
+   - Both are used while the site is built, not by the finished pages in `out`. Neither fix has been applied; each should be followed by a rebuild and a re-check.
+3. **The project card says TypeScript.** The app is plain JavaScript.
+4. **The connector handles one series and one episode,** the same as the editor. More episodes would need changes to both.
+5. **Ideas from the research, not built:** an episode map for 30–74 episodes, a "store card" preview of your pitch, and sending the vertical cut to a video editor. That last one needs checking what files an editor such as FilmCraft can import.
+6. **Not checked:** what ShortMax's "Upload Drama" link asks for, episode lengths, and prices on the drama sites.

@@ -1,0 +1,34 @@
+/* Signed-in dashboard: "Your series" and live contests on a plain dark page. */
+.dash { background: #000; }
+.dash .scroller { padding-top: 112px; }
+.dash-col { width: min(1080px, calc(100% - 48px)); margin: 0 auto 80px; }
+.dash-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 16px; }
+.dash-head h1, .dash-head h2 { font: 500 24px/1.2 var(--font-flare); color: #fff; margin: 0; letter-spacing: -0.2px; }
+.contests-head { margin-top: 64px; }
+.dash-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; font: 600 13px/1 inherit; font-family: inherit; text-decoration: none; cursor: pointer; }
+.dash-pill:hover { background: rgba(255,255,255,.08); }
+.dash-series { border: 1px solid rgba(255,255,255,.14); border-radius: 14px; overflow: hidden; background: #141414; }
+.dash-card { display: flex; align-items: center; gap: 16px; padding: 18px 24px; }
+.dash-thumb { width: 60px; height: 60px; border-radius: 8px; object-fit: cover; background: #222; }
+.dash-info { flex: 1; min-width: 0; }
+.dash-title { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: 500 19px/1.2 var(--font-flare); color: #fff; }
+.dash-meta { margin: 0; font-size: 13px; color: rgba(255,255,255,.65); display: flex; gap: 8px; }
+.dash-go { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 999px; background: #fff; color: #000; font-weight: 600; font-size: 13px; text-decoration: none; white-space: nowrap; }
+.dash-goal { display: flex; align-items: center; gap: 14px; padding: 18px 24px; background: linear-gradient(90deg, #4a3a10, #3a2e0c); color: #fff; }
+.dash-goal-icon { color: #f2b544; display: inline-flex; }
+.dash-goal-title { margin: 0 0 2px; font-weight: 600; font-size: 13px; }
+.dash-goal-sub { margin: 0; font-size: 12px; color: rgba(255,255,255,.7); }
+.dash-empty { border: 1px dashed rgba(255,255,255,.2); border-radius: 14px; padding: 28px; display: flex; align-items: center; justify-content: space-between; color: rgba(255,255,255,.75); }
+.dash-empty p { margin: 0; }
+.dash-right { gap: 10px; }
+.dash-avatar { width: 44px; height: 44px; border-radius: 50%; display: inline-grid; place-items: center; background: linear-gradient(135deg, #f0a040, #c04080); color: #fff; font-weight: 600; font-size: 17px; }
+.contest.bare { width: 100%; padding: 0; }
+.contest.bare .chips-wrap { justify-content: flex-start; margin: 0 0 20px; }
+.contest.bare .chips { justify-content: flex-start; }
+.contest.bare .cgrid { width: 100%; }
+@media (max-width: 767px) {
+  .dash .scroller { padding-top: 84px; }
+  .dash-card { flex-wrap: wrap; padding: 16px; }
+  .dash-go { margin-left: 76px; }
+  .dash-goal { padding: 14px 16px; }
+}
