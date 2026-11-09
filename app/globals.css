@@ -145,7 +145,7 @@ img.bg-scene { width: calc(100% + 96px); height: calc(100% + 96px); max-width: n
 
 .top-nav { display: none; position: relative; border-radius: var(--r-full); background: var(--c-white-10); padding: 1px; }
 @media (min-width: 1024px) { .top-nav { display: block; } }
-.top-nav-inner { display: flex; padding: 4px; border-radius: var(--r-full); }
+.top-nav-inner { display: flex; padding: 4px; border-radius: var(--r-full); overflow: hidden; }
 .top-tab {
   position: relative; display: flex; align-items: center; justify-content: center; gap: 6px;
   height: 40px; padding: 0 24px; border-radius: var(--r-full);
@@ -153,11 +153,10 @@ img.bg-scene { width: calc(100% + 96px); height: calc(100% + 96px); max-width: n
   transition: color .2s;
 }
 .top-tab:hover { color: var(--c-primary); }
-.top-tab.active { color: var(--c-primary); }
+.top-tab.active { color: var(--c-primary); isolation: isolate; }
 .top-tab.active::before {
-  content: ""; position: absolute; left: 9px; top: -8px; width: 56px; height: 56px;
-  border-radius: 50%; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(255,92,56,.42) 0%, rgba(250,41,55,.14) 55%, rgba(250,41,55,0) 100%);
+  content: ""; position: absolute; z-index: -1; left: 50%; top: -5px; width: 104px; height: 38px; margin-left: -52px; pointer-events: none;
+  background: radial-gradient(ellipse 50% 100% at 50% 0, rgba(255,34,0,.62), rgba(255,34,0,0));
 }
 .top-tab svg { position: relative; }
 
@@ -314,6 +313,8 @@ img.bg-scene { width: calc(100% + 96px); height: calc(100% + 96px); max-width: n
   border-radius: var(--r-m); background: #151515; box-shadow: inset 0 0 4px 1px #555555;
   font-size: var(--text-xs); line-height: 1; font-weight: 500; letter-spacing: .025em; text-transform: uppercase;
 }
+/* a deadline a week or less away gets the gold badge */
+.days.soon { background: linear-gradient(180deg, #d4a035 0%, #a96f04 55%, #93610a 100%); box-shadow: inset 0 0 3px 1px #e9be62; color: #fff; }
 .cinfo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-xl); min-width: 0; }
 .cleft { display: flex; flex: 1; flex-direction: column; gap: var(--sp-lg); min-width: 0; }
 .prize { font-size: var(--text-lg); line-height: var(--lead-lg); letter-spacing: .24px; color: var(--c-neongreen-600); }
@@ -476,12 +477,12 @@ nav[aria-label="Social"] { width: max-content; }
 @media (min-width: 1024px) { .bnav { display: none; } }
 .btab { flex: 1;
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  font-size: var(--text-sm); line-height: var(--lead-sm); font-weight: 500; color: var(--c-neutral-500);
+  font-size: var(--text-sm); line-height: var(--lead-sm); font-weight: 500; color: #949494;
 }
 .btab.active { color: #fff; }
 .btab.active::before {
-  content: ""; position: absolute; top: -34px; left: 50%; width: 96px; height: 60px; margin-left: -48px; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(250,41,55,.7), rgba(250,41,55,0));
+  content: ""; position: absolute; top: 0; left: 50%; width: 88px; height: 18px; margin-left: -44px; pointer-events: none;
+  background: radial-gradient(ellipse 50% 100% at 50% 0, rgba(255,34,0,.62), rgba(255,34,0,0));
 }
 .btab svg { position: relative; }
 

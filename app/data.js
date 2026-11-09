@@ -18,7 +18,7 @@ export const GENRES = [
 
 export const CONTESTS = [
   {
-    days: 9,
+    days: 7,
     img: "/placeholders/card-1.png",
     prize: "Win up to $4,000",
     tags: ["Romance", "Drama"],
@@ -26,7 +26,7 @@ export const CONTESTS = [
       "radial-gradient(55% 70% at 72% 30%, rgba(214,186,128,.85) 0%, rgba(214,186,128,0) 70%), radial-gradient(30% 50% at 28% 62%, rgba(232,190,90,.7) 0%, rgba(232,190,90,0) 70%), linear-gradient(165deg, #6a5a3a 0%, #4a5230 45%, #7d6b3c 100%)",
   },
   {
-    days: 39,
+    days: 37,
     img: "/placeholders/card-2.png",
     prize: "Win up to $4,000",
     tags: ["System and Superpowers", "Fantasy"],
@@ -34,7 +34,7 @@ export const CONTESTS = [
       "radial-gradient(38% 46% at 28% 58%, rgba(170,24,30,.85) 0%, rgba(170,24,30,0) 72%), radial-gradient(40% 60% at 78% 45%, rgba(150,150,150,.6) 0%, rgba(150,150,150,0) 70%), linear-gradient(160deg, #3c3c3c 0%, #1b1b1b 55%, #4b4b4b 100%)",
   },
   {
-    days: 52,
+    days: 50,
     img: "/placeholders/card-3.png",
     prize: "Win up to $4,000",
     tags: ["Romance", "Drama"],

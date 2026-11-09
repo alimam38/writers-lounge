@@ -121,7 +121,7 @@ export function Contests({ onJoin, bare = false, genres = GENRES }) {
             <div className="ccard" role="button" tabIndex={0} onClick={() => onJoin()} onKeyDown={(e) => e.key === "Enter" && onJoin()}>
               <div className="cimg">
                 <img className="art" alt={c.prize} src={c.img || `/placeholders/contest-${CONTESTS.indexOf(c) + 1}.svg`} style={{ background: c.art, objectFit: "fill" }} />
-                <div className="days">{c.days} days left</div>
+                <div className={"days" + (c.days <= 7 ? " soon" : "")}>{c.days} days left</div>
               </div>
               <div className="cinfo">
                 <div className="cleft">
