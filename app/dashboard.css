@@ -14,10 +14,42 @@
 .dash-title { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: 500 19px/1.2 var(--font-flare); color: #fff; }
 .dash-meta { margin: 0; font-size: 13px; color: rgba(255,255,255,.65); display: flex; gap: 8px; }
 .dash-go { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 999px; background: #fff; color: #000; font-weight: 600; font-size: 13px; text-decoration: none; white-space: nowrap; }
-.dash-goal { display: flex; align-items: center; gap: 14px; padding: 18px 24px; background: linear-gradient(90deg, #4a3a10, #3a2e0c); color: #fff; }
-.dash-goal-icon { color: #f2b544; display: inline-flex; }
-.dash-goal-title { margin: 0 0 2px; font-weight: 600; font-size: 13px; }
-.dash-goal-sub { margin: 0; font-size: 12px; color: rgba(255,255,255,.7); }
+/* Journey ladder. It sits inside .dash-series, which already supplies the card
+   surface (background, radius, border), so .journey only needs its own padding and a hairline above it.
+   Green is the neon-green token and the color-mix pattern used for the Published badge in episode.css. */
+.journey { padding: 18px 24px; border-top: 1px solid var(--c-white-10); }
+.journey-title { margin: 0 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: .02em; color: var(--c-primary); }
+/* Width is capped so each state label stays close to its row on a wide card; phones are unaffected. */
+.ladder { --mark: 22px; --rung-pad: 7px; max-width: 560px; list-style: none; margin: 0; padding: 0; }
+.rung { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: var(--rung-pad) 0; }
+.rung:last-child { padding-bottom: 0; }
+/* Connector from under this rung's mark down to the next mark: green once this step is cleared and the path runs on into a reached step. */
+.rung::before { content: ""; position: absolute; left: calc(var(--mark) / 2 - 1px); top: calc(var(--rung-pad) + var(--mark)); bottom: calc(var(--rung-pad) * -1); width: 2px; background: var(--c-white-10); }
+.rung:last-child::before { display: none; }
+.rung.cleared::before { background: color-mix(in srgb, var(--c-neongreen-600) 45%, transparent); }
+.rung.cleared:has(+ .rung.locked)::before { background: var(--c-white-10); }
+.rung-mark { flex: none; display: grid; place-items: center; width: var(--mark); height: var(--mark); border-radius: 50%; border: 1px solid var(--c-white-20); background: var(--c-neutral-100); color: var(--c-tertiary); }
+.rung-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-neongreen-600); }
+.rung-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rung-label { font-size: var(--text-md); line-height: var(--mark); color: var(--c-neutral-900); text-wrap: balance; }
+.rung-prog { margin-top: 1px; font-size: var(--text-sm); line-height: var(--lead-sm); color: var(--c-secondary); text-wrap: balance; }
+.rung-prog.muted { color: var(--c-tertiary); }
+.rung-state { flex: none; font-size: var(--text-sm); line-height: var(--mark); font-weight: 500; letter-spacing: .02em; white-space: nowrap; color: var(--c-tertiary); }
+.rung-state:empty { display: none; }
+/* Cleared: filled green mark with a dark check. */
+.rung.cleared .rung-mark { border-color: var(--c-neongreen-600); background: var(--c-neongreen-600); color: var(--c-neutral-50); }
+/* Current: green ring and dot with a soft halo, bolder label, green progress line and "You are here". */
+.rung.current .rung-mark { border: 2px solid var(--c-neongreen-600); background: color-mix(in srgb, var(--c-neongreen-600) 14%, transparent); color: var(--c-neongreen-600); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-neongreen-600) 14%, transparent); }
+.rung.current .rung-label { font-weight: 600; color: var(--c-primary); }
+.rung.current .rung-prog { color: color-mix(in srgb, var(--c-neongreen-600) 80%, transparent); }
+.rung.current .rung-state { font-weight: 600; color: var(--c-neongreen-600); }
+/* Locked: muted by colour rather than opacity, so the text keeps its contrast. Placeholders (Contract, Earnings) get a dashed mark. */
+.rung.locked .rung-label { color: var(--c-tertiary); }
+.rung.placeholder .rung-mark { border-style: dashed; background: transparent; }
+@media (max-width: 767px) {
+  .journey { padding: 14px 16px; }
+  .rung { gap: 10px; }
+}
 .dash-empty { border: 1px dashed rgba(255,255,255,.2); border-radius: 14px; padding: 28px; display: flex; align-items: center; justify-content: space-between; color: rgba(255,255,255,.75); }
 .dash-empty p { margin: 0; }
 .dash-right { gap: 10px; }
@@ -30,5 +62,4 @@
   .dash .scroller { padding-top: 84px; }
   .dash-card { flex-wrap: wrap; padding: 16px; }
   .dash-go { margin-left: 76px; }
-  .dash-goal { padding: 14px 16px; }
 }

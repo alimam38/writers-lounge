@@ -1,0 +1,27 @@
+# CLAUDE.md
+
+<!-- handoff:learnings:begin -->
+## Session Learnings (auto-updated by handoff)
+
+### Implicit Rules
+- Repo C:\Users\alima\Code\writers-lounge is the real A6 home (Next.js 15.5.29 static export, output:export, trailingSlash). Dropbox 'Craft Anything\Writer's Lounge' + C:\Users\alima\Projects\writers-lounge are OTHER copies — canonical-copy unresolved; A6 all in Code. Session env working dir flipped to Dropbox writing-studio (single-HTML studio, DIFFERENT artifact) — do NOT build A6 there
+- Scripts: only build, mcp, test:mcp, test:gate in root package.json; NO dev script (.claude/launch.json references npm run dev which does not exist); test:mcp = node mcp/test.mjs, test:gate = node app/lib/gate.test.mjs, both run from ROOT not app/
+- test:mcp count is machine-conditional: 73 with non-loopback IPv4, 72 without (one SKIP)
+- No em-dashes in UI copy; CSS tokens on :root; no innerHTML (JSX/createElement only)
+- External-facing name = Aliman Neal in full
+- Connector FNV-1a fingerprint (editor must match byte-for-byte): h=0x811c9dc5; for charCode: h=Math.imul(h^c,0x01000193); return h>>>0. Vectors: ''=0x811c9dc5, 'foobar'=0xbf9cf968
+- localStorage keys: storyline-episode-1(+-title/-status), storyline-notes, storyline-settings, storyline-storyboard, storyline-bible, storyline-ownership, storyline-assistant-link, storyline-ai-review-status(NEW A6)
+- Connector link: http://127.0.0.1:4723/series, x-storyline:1 header, localhost-only; MCP stdio via node mcp/storyline-mcp.mjs; STORYLINE_DATA env overrides data dir (default ~/.storyline)
+- e2e harness exists at scratchpad/harness/serve.mjs (serves out/ on 3111, link 4723, control /tool on 4724) — reusable for future browser verification
+- Orchestration (fable-baton): delegate search->scout, edit/test->executor, verify->verifier; design/judgment/safety-critical stays with main Opus; executors did excellent mutation + e2e testing this session
+
+### Key Decisions
+- Decision: Route A connector-driven — Reason: browser is static export, cannot call a model; co-writer drives MCP connector, studio renders/gates what returns
+- Decision: honesty rules enforced in connector not copy (post_review forces status:open, rejects unsourced tier2/tier3, stamps by/at/baseVersion/reviewedLen/reviewedHash, rejects dup ids per tier, browser can never write aiReview) — Reason: thesis requires AI output be ungameable, not trusted to behave
+- Decision: persisted human-status merge, localStorage storyline-ai-review-status keyed <tier>:<id>, sig=tier2 wrong|right|why / tier3 line|why, only handler-settable status restores — Reason: writer Fix/Keep/Route must survive re-post AND reload while connector review always reads all-open; whitelist stops corrupt status becoming silent gate bypass; also closes old re-block-on-reload gap
+- Decision: staleness = page FNV-1a fingerprint vs connector stamp; stale blocks hard gate like not-reviewed — Reason: review run on older draft must not look current (unverifiable stays flagged)
+- Decision: stop connector hardening at protocol-reachable crashes, DECLINE deep-nesting-on-hand-corrupted-file + EPIPE — Reason: not reachable by any request/message; fixing = gold-plating
+- Decision: fixItem refuses to mark fixed if span absent from draft — Reason: blocking item must not clear gate without a real change
+- Decision: deterministic-floor coexistence + authority-gate semantics deferred to governance thread, flagged to user not silently settled — Reason: thesis calls, user's to make
+
+<!-- handoff:learnings:end -->

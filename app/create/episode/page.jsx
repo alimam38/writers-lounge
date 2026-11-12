@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, ChevronLeft, ChevronDown, ArrowUp, Stop, Close, Copy, ThumbUp } from "../../icons";
 import { Pencil, Doc, Undo, Redo, Sliders, Clock, PanelRight, PanelLeft, ChatPlus, Kebab, Board, NoteIcon, Feedback, ChevronsLeft, Sparkle, Pin, LinkIcon, ArrowDown, Target } from "../../icons2";
-import { loadBoard, saveBoard, episodeIdeas, outlineFor, draftScenes } from "../../story";
-import { useAssistantLink, LINK_KEY } from "../../assistant-link";
+import { loadBoard, saveBoard, episodeIdeas, outlineFor, draftScenes, loadEpisodeStatus, saveEpisodeStatus, loadBible, saveBible, bibleFromAnswers } from "../../story";
+import { useAssistantLink, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
 import { AssistantDialog, linkLabel } from "../../assistant";
 import { Storyboard, FullStoryboard } from "../../storyboard";
-import { reviewFor, ReviewResults } from "../../feedback";
+import { reviewFor, FeedbackRail } from "../../feedback";
+import { continuityItems } from "../../lib/continuity.mjs";
+import { fingerprint, withFloor, sanctionOf, staleFor, wordRe, openBlockersOf } from "../../lib/gate.mjs";
+import { StoryBible } from "../../bible";
 import { AddVoiceIntro, SelectVoice, VOICE_KEY } from "../../voice";
 import { VerticalCut } from "../../verticut";
 
@@ -23,7 +26,12 @@ const NOTES_KEY = "storyline-notes";
 const SETTINGS_KEY = "storyline-settings";
 const LASER_KEY = "storyline-laser-seen";
 const WORD_RANGES = ["800–1,000 words", "1,000–1,200 words", "1,200–1,500 words", "1,500–1,800 words", "1,800–2,000 words", "2,000–3,000 words"];
-const DEFAULT_SETTINGS = { range: "1,800–2,000 words", scenes: 3, autoFeedback: true };
+const DEFAULT_SETTINGS = { range: "1,800–2,000 words", scenes: 3, autoFeedback: true, hardGate: false };
+const OWNERSHIP_KEY = "storyline-ownership";
+const DEFAULT_OWNERSHIP = { license: "reserved", note: "" };
+const BookIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z" /><path d="M8 7h7M8 10h5" /></svg>
+);
 const NUM_WORDS = ["no", "one", "two", "three"];
 const pad = (n) => String(n).padStart(2, "0");
 const countWords = (t) => (t.trim() ? t.trim().split(/\s+/).length : 0);
@@ -42,6 +50,70 @@ function feedbackFor(text) {
     quotes < 2 ? "Very little dialogue yet. Audio dramas lean on voices, so try a scene in conversation." : `About ${Math.round(quotes)} lines of dialogue, which gives the narrators something to perform.`,
     paragraphs < 3 ? "Break the text into more paragraphs so each beat has room." : `${paragraphs} paragraphs: the beats are easy to follow.`,
   ];
+}
+
+/* The co-writer's review as the rail needs it. The connector checks each item's id and the text the
+   rail shows, but not a correction's span, wrong, right or blocks. So all three lists are present,
+   and those four are text (or null) and true/false, which keeps a stray value from breaking the page.
+   Items are otherwise left as they came. */
+const textOrNull = (v) => (typeof v === "string" && v ? v : null);
+function shapeReview(r) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  return {
+    ...r,
+    tier1: list(r.tier1),
+    tier2: list(r.tier2).map((x) => {
+      const wrong = textOrNull(x.wrong);
+      return { ...x, wrong, span: wrong && (textOrNull(x.span) || wrong), right: textOrNull(x.right), blocks: x.blocks === true };
+    }),
+    tier3: list(r.tier3),
+  };
+}
+
+/* The writer's decisions on the co-writer's items. The connector sends every item open (only the writer
+   clears one), so the page keeps the decisions itself, in this browser, as { "<tier>:<id>": { status, sig } }.
+   An id is only unique within its tier, hence the tier in the key. sig is the item's identifying content when
+   it was resolved: an item the co-writer later changes comes back open, an unchanged one stays resolved.
+   Only resolved items are kept, and entries are not pruned: a dropped item's decision is still there if it returns. */
+const AI_STATUS_KEY = "storyline-ai-review-status";
+const AI_STATUSES = { tier2: ["fixed", "keep", "routed"], tier3: ["routed", "reviewed"] }; // what the handlers can set
+const itemSig = (tier, it) => (tier === "tier2" ? [it.wrong, it.right, it.why] : [it.line, it.why]).map((v) => (v == null ? "" : String(v))).join("|");
+function loadAiStatus() {
+  try {
+    const v = JSON.parse(localStorage.getItem(AI_STATUS_KEY) || "null");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
+function rememberAiStatus(tier, it, status) {
+  const map = loadAiStatus();
+  if (status && status !== "open") map[tier + ":" + it.id] = { status, sig: itemSig(tier, it) };
+  else delete map[tier + ":" + it.id];
+  try { localStorage.setItem(AI_STATUS_KEY, JSON.stringify(map)); } catch {}
+}
+// Every incoming item is open, whatever status it carries. One comes back resolved only if the writer
+// resolved it and its content (sig) is unchanged. A stored status the handlers couldn't have set is ignored.
+function applyAiStatus(review, map) {
+  const back = (tier) => review[tier].map((it) => {
+    const m = map[tier + ":" + it.id];
+    const kept = m && m.sig === itemSig(tier, it) && AI_STATUSES[tier].includes(m.status);
+    return { ...it, status: kept ? m.status : "open" };
+  });
+  return { ...review, tier2: back("tier2"), tier3: back("tier3") };
+}
+
+/* The sanctioned-draft entry for the co-writer's review, { forHash, forAt, hash, len }, is kept in this browser with the
+   review it belongs to, so a reload does not make a current review look stale. It is written when the writer applies
+   one of the co-writer's own corrections (fixItem). What it means, and when it counts, is sanctionOf in lib/gate.mjs,
+   with the other pure rules of the gate (fingerprint, withFloor, staleFor, openBlockersOf); only the storage is here. */
+const SANCTION_KEY = "storyline-ai-sanctioned-hash";
+function loadSanction() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SANCTION_KEY) || "null");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch { return null; }
+}
+function saveSanction(v) {
+  try { localStorage.setItem(SANCTION_KEY, JSON.stringify(v)); } catch {}
 }
 
 /* One idea card. While `typing`, its three parts appear letter by letter, then onDone fires. */
@@ -146,7 +218,7 @@ function Bot({ text, tools, onCopy, onRate }) {
 }
 
 /* Story settings: the length the draft aims for, scenes per plan, and the automatic review. */
-function SettingsDialog({ settings, onChange, onClose }) {
+function SettingsDialog({ settings, onChange, ownership, onOwnership, onClose }) {
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -163,7 +235,7 @@ function SettingsDialog({ settings, onChange, onClose }) {
           <h3>Episodes</h3>
           <div className="settings-group">
             <div className="setting">
-              <div><label htmlFor="set-range">Episode word count</label><p>Storyline aims for this range when writing an episode draft. Only episode prose counts. The maximum is 3,000 words.</p></div>
+              <div><label htmlFor="set-range">Episode word count</label><p>This is the length your episode aims for, and the feedback checks your draft against it. Only episode prose counts. The maximum is 3,000 words.</p></div>
               <select id="set-range" className="set-select" value={settings.range} onChange={(e) => onChange({ range: e.target.value })}>
                 {WORD_RANGES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
@@ -180,6 +252,26 @@ function SettingsDialog({ settings, onChange, onClose }) {
             <div className="setting">
               <div><span id="set-fb-label" className="set-label">Automatically get feedback before publishing</span><p>When on, a review runs as soon as a full draft is written. You still decide what to change and when to publish.</p></div>
               <button type="button" role="switch" aria-checked={settings.autoFeedback} aria-labelledby="set-fb-label" className={"switch" + (settings.autoFeedback ? " on" : "")} onClick={() => onChange({ autoFeedback: !settings.autoFeedback })}><span /></button>
+            </div>
+            <div className="setting">
+              <div><span id="set-gate-label" className="set-label">Hold publishing until a human clears the review</span><p>For fact-heavy episodes. When on, you cannot publish until a review has run on the current draft and a person has cleared every item that holds publishing: Mark reviewed on each claim under "Open for a human", and Fix or Keep on each held correction. Routing an item to your co-writer does not clear it. Off, the review warns but still lets you publish.</p></div>
+              <button type="button" role="switch" aria-checked={settings.hardGate} aria-labelledby="set-gate-label" className={"switch" + (settings.hardGate ? " on" : "")} onClick={() => onChange({ hardGate: !settings.hardGate })}><span /></button>
+            </div>
+          </div>
+          <h3>Ownership</h3>
+          <div className="settings-group">
+            <p className="own-statement">Your work is yours. The series, the story bible, and your drafts belong to you. Storyline keeps them in your browser so you stay in control, and claims no rights to your writing.</p>
+            <div className="setting">
+              <div><label htmlFor="set-license">How others may use your series</label><p>Your declaration, saved with the series. It records what you intend; it does not grant or register any right for you.</p></div>
+              <select id="set-license" className="set-select" value={ownership.license} onChange={(e) => onOwnership({ license: e.target.value })}>
+                <option value="reserved">All rights reserved</option>
+                <option value="credit">Others may share with credit</option>
+                <option value="public">Free for anyone to use</option>
+              </select>
+            </div>
+            <div className="setting own-note">
+              <div><label htmlFor="set-own-note">In your own words (optional)</label><p>Anything you want recorded about who owns this and how it may be used.</p></div>
+              <textarea id="set-own-note" className="set-textarea" rows={3} placeholder="For example: © your name. Please ask before adapting." value={ownership.note} onChange={(e) => onOwnership({ note: e.target.value })} />
             </div>
           </div>
         </div>
@@ -235,19 +327,25 @@ export default function EpisodePage() {
   const [atBottom, setAtBottom] = useState(true);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ownership, setOwnership] = useState(DEFAULT_OWNERSHIP);
   const [review, setReview] = useState("idle"); // idle | running | done | stopped
   const [laser, setLaser] = useState(false);
   const [workedOpen, setWorkedOpen] = useState(false);
   const [reviewData, setReviewData] = useState(null); // the counted notes from the last finished review
+  const [aiReview, setAiReview] = useState(null); // the co-writer's review from the connector, with the writer's decisions put back on its items
+  const [sanction, setSanction] = useState(null); // the stored "sanctioned draft" for the co-writer's review (see sanctionOf); read only through sanctionOf
+  const [bible, setBible] = useState([]); // the story bible: canon the continuity check reads
   const [voiceStep, setVoiceStep] = useState(null); // null | intro | select
   const [vcut, setVcut] = useState(false); // the vertical video plan
   const [linkOn, setLinkOn] = useState(false); // linked to the AI assistant connector
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [epStatus, setEpStatus] = useState({ status: "draft", publishedAt: null });
   const editorRef = useRef(null);
   const logRef = useRef(null);
   const draftRef = useRef(null);
   const loaded = useRef(false);
   const timers = useRef([]);
+  const writeTimer = useRef(null);
   const announced = useRef(false);
   const textRef = useRef("");
   useEffect(() => { textRef.current = text; }, [text]);
@@ -256,29 +354,58 @@ export default function EpisodePage() {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   useEffect(() => {
-    setBoard(loadBoard());
+    const b0 = loadBoard();
+    setBoard(b0);
     try {
       setText(localStorage.getItem(DRAFT_KEY) || "");
       setNotes(localStorage.getItem(NOTES_KEY) || "");
       setTitle(localStorage.getItem(DRAFT_KEY + "-title") || "Untitled Episode");
       setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") });
+      setOwnership({ ...DEFAULT_OWNERSHIP, ...JSON.parse(localStorage.getItem(OWNERSHIP_KEY) || "{}") });
       setLinkOn(localStorage.getItem(LINK_KEY) === "1");
     } catch {}
+    setSanction(loadSanction()); // before any review can arrive: the link only starts once loading is over
+    setBible(loadBible() || bibleFromAnswers(b0?.answers || {}));
+    setEpStatus(loadEpisodeStatus());
     later(() => setLoading(false), 1800);
   }, []);
 
   const answers = board?.answers || {};
+  // What the connector holds besides the episode: the storyboard, the canon, and the co-writer's review.
+  // A field that is missing is left alone, so this serves a whole story and a partial one alike.
+  const ingest = (s) => {
+    if (s.board?.answers && Object.keys(s.board.answers).length) {
+      const b = { ...(board || {}), name: s.board.name, answers: s.board.answers };
+      setBoard(b); saveBoard(b);
+    }
+    // The canon: the connector's list fills in only when it has some and it differs from the writer's.
+    // Compared sanitized (as the connector stores it), so a half-typed "Add character" card neither
+    // counts as a difference nor gets overwritten: unnamed cards are kept.
+    if (Array.isArray(s.bible)) {
+      const theirs = cleanBible(s.bible);
+      if (theirs.length && !sameBible(theirs, bible)) {
+        const next = [...theirs, ...bible.filter((e) => !cleanBible([e]).length)];
+        setBible(next); saveBible(next);
+      }
+    }
+    // The co-writer's review. Every item arrives open; the writer's decisions are put back from the map
+    // kept in this browser (applyAiStatus), so an item they resolved stays resolved while its content is
+    // unchanged (across a re-post and across a reload), and one the co-writer changed or added is open.
+    // An item it dropped is simply gone. Handlers write that map as the writer decides (see setItem).
+    if (s.aiReview !== undefined) {
+      const r = s.aiReview && typeof s.aiReview === "object" ? s.aiReview : null;
+      setAiReview(r && applyAiStatus(shapeReview(r), loadAiStatus()));
+    }
+  };
   // The AI assistant link: the assistant's edits appear here, the writer's reach the assistant.
   const linkStatus = useAssistantLink({
-    enabled: linkOn && !loading, paused: !!stream, text, title, board,
+    enabled: linkOn && !loading, paused: !!stream, text, title, board, bible, aiReview,
     apply: (s) => {
       setText(s.text || "");
       setTitle(s.title || "Untitled Episode");
-      if (s.board?.answers && Object.keys(s.board.answers).length) {
-        const b = { ...(board || {}), name: s.board.name, answers: s.board.answers };
-        setBoard(b); saveBoard(b);
-      }
+      ingest(s);
     },
+    ingest,
     keepInNotes: (t, why) => setNotes((n) => `${n ? n.replace(/\s+$/, "") + "\n\n" : ""}Your text ${why} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}):\n${t}`),
     notice: setToast,
   });
@@ -311,12 +438,19 @@ export default function EpisodePage() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch {}
     return next;
   });
+  const changeOwnership = (patch) => setOwnership((cur) => {
+    const next = { ...cur, ...patch };
+    try { localStorage.setItem(OWNERSHIP_KEY, JSON.stringify(next)); } catch {}
+    return next;
+  });
+  // The story bible: edits persist at once, so "editing the bible is durable".
+  const changeBible = (next) => { setBible(next); saveBible(next); };
   // The automatic review before publishing: a short pass, then the notes appear in Feedback.
   useEffect(() => {
     // Held while the laser intro is open, so the writer sees the review happen once it closes.
     if (review !== "running" || laser) return;
     const t = setTimeout(() => {
-      setReviewData(reviewFor(textRef.current, answers, settings.range, MIN_WORDS));
+      setReviewData(reviewFor(textRef.current, answers, settings.range, MIN_WORDS, bible));
       setReview("done");
     }, 3500);
     return () => clearTimeout(t);
@@ -354,18 +488,120 @@ export default function EpisodePage() {
 
   const words = countWords(text);
   const excerpt = text.trim().slice(0, 420).replace(/\s+\S*$/, "") + (text.trim().length > 420 ? "..." : "");
-  const fixWord = (s) => {
-    const re = new RegExp("\\b" + s.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "g");
-    setText((t) => t.replace(re, s.fix));
-    setReviewData((d) => d && { ...d, spelling: d.spelling.filter((x) => x.word !== s.word) });
-    setToast(`Changed "${s.word}" to "${s.fix}".`);
+  // The review on the rail: the co-writer's when it has posted one, else the counted one once it has
+  // run. The handlers below and the publish gate all read this one, so they never disagree with what the
+  // writer sees. With the co-writer's review shown, the studio's own name check still runs on the draft as it
+  // is now and its slips join the corrections (withFloor), so turning the AI layer on never drops that floor.
+  // This is worked out each render and never stored in aiReview: the writer's decisions live on the co-writer's
+  // own items, and a slip has none to keep. (The counted review already carries its slips from when it ran.)
+  const aiShown = Boolean(aiReview);
+  const countedDone = review === "done" && reviewData;
+  const floorSlips = useMemo(() => (aiShown ? continuityItems(text, bible) : []), [aiShown, text, bible]);
+  const activeReview = aiShown ? withFloor(aiReview, floorSlips) : countedDone ? reviewData : null;
+  // A co-writer review run on an earlier draft must not look current. It is current for the draft it was run on,
+  // and for the draft after each correction the writer applied exactly as the co-writer suggested it (sanctionOf);
+  // any other edit makes it stale: the writer's own typing, a change by the assistant, or a Fix on a studio name
+  // slip. With no stamp there is nothing to compare, so it isn't called stale.
+  const stamped = aiShown && aiReview.reviewedHash != null;
+  const sanctioned = stamped ? sanctionOf(aiReview, sanction) : null;
+  const stale = stamped && staleFor(text, sanctioned);
+  // Tier 2: Fix applies the right text to the span and marks the item fixed; Keep leaves the text; Discuss hands
+  // it to the co-writer. Tier 3: Mark reviewed clears the item; routing it to the co-writer clears it only under
+  // the soft gate (see openBlockers). Nothing changes the draft without a click.
+  const setItem = (tier, id, patch) => {
+    const update = (d) => d && { ...d, [tier]: d[tier].map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+    if (!aiShown) { setReviewData(update); return; }
+    // Only the co-writer's own items carry a decision. A studio name slip (floor) is not in aiReview, so this finds
+    // nothing for one: no patch and, above all, no entry written to the status map.
+    const item = aiReview[tier].find((x) => x.id === id);
+    if (!item) return;
+    setAiReview(update);
+    // The writer's decision on a co-writer item outlives a re-post and a reload: write it to the map.
+    if (patch.status) rememberAiStatus(tier, item, patch.status);
   };
+  const fixItem = (it) => {
+    if (!it.right || !it.wrong) return;
+    const cur = textRef.current;
+    // The counted review takes its span from the draft itself. The co-writer's may be a phrase that
+    // isn't in the draft (any more): changing nothing and marking it fixed would clear a blocker for nothing.
+    if (aiShown && !wordRe(it.wrong).test(cur)) { setToast(`“${it.wrong}” isn't in the draft, so nothing changed. Keep it, or ask your co-writer.`); return; }
+    // A studio name slip is one wrong spelling wherever it appears, so its Fix changes every one and the slip goes
+    // with them. A correction changes the one spot it names (the first).
+    const re = wordRe(it.wrong, it.floor ? "g" : "");
+    const next = cur.replace(re, it.right);
+    setText((t) => t.replace(re, it.right));
+    if (!it.floor) setItem("tier2", it.id, { status: "fixed" }); // a slip has no status: it is gone once the draft stops drifting
+    // Applying a co-writer correction as suggested keeps its review current, but only if the review was current just
+    // before it: with an edit of the writer's own already in the draft, moving the sanctioned draft would carry that
+    // edit in as well. A studio name-slip Fix is not the co-writer's text, so it never moves it.
+    if (stamped && !it.floor && !staleFor(cur, sanctioned)) {
+      const s = { forHash: aiReview.reviewedHash, forAt: aiReview.at ?? null, hash: fingerprint(next), len: next.length };
+      setSanction(s); saveSanction(s);
+    }
+    const n = it.floor ? (cur.match(re) || []).length : 1;
+    setToast(`Changed “${it.wrong}” to “${it.right}”${n > 1 ? ` in ${n} places` : ""}.`);
+  };
+  // The assistant link is the only way the co-writer reaches this draft, and nothing the writer marks
+  // here travels with it (the connector keeps review items open). So these say where to take an item
+  // up, never that it was sent.
+  const viaLink = (linked, off) => linkStatus === "linked" ? linked
+    : linkOn ? "The assistant link is on, but your assistant isn't running yet."
+    : off || "Turn on the assistant link (More menu) to bring in your co-writer.";
+  const askCoWriter = () => viaLink("Your co-writer sees the draft through the link. Ask them about it.");
+  // The studio's own Write makes a scripted demo draft (draftScenes): the page cannot call a model. The real
+  // draft is the co-writer's, written through the link (write_episode) and adopted here. Said wherever a
+  // scripted draft is offered or finished, worked out when it is shown so it follows the link's state then.
+  const scriptedNote = () => "**Scripted demo draft.** The studio assembles it from your outline; no model writes it. "
+    + viaLink("Your co-writer can write the real episode through the assistant link, and it will appear here.",
+      "Turn on the assistant link (More menu) and your co-writer can write the real episode, which will appear here.");
+  // A studio name slip (floor) has no Keep and no Discuss: it is settled by Fix, or by adding the draft's spelling to
+  // the bible. The rail doesn't offer them; the guard keeps it that way if anything else calls these.
+  const keepItem = (it) => { if (it.floor) return; setItem("tier2", it.id, { status: "keep" }); setToast(it.span ? `Kept “${it.wrong}”.` : "Kept as written."); };
+  // Routing takes an item to the co-writer; it is not a way to clear it. Under the hard gate only a person's Fix or Keep
+  // (tier 2) or Mark reviewed (tier 3) does, so the note says so there.
+  const routedNote = () => (settings.hardGate ? "Routed, but it still needs your sign-off. " : "Routed. ");
+  const discussItem = (it) => {
+    if (it.floor) return;
+    if (it.blocks) { setItem("tier2", it.id, { status: "routed" }); setToast(routedNote() + askCoWriter()); }
+    else setToast(askCoWriter());
+  };
+  const routeItem = (it) => { setItem("tier3", it.id, { status: "routed" }); setToast(routedNote() + askCoWriter()); };
+  const reviewedItem = (it) => { setItem("tier3", it.id, { status: "reviewed" }); setToast("Marked reviewed by a person."); };
+  // The count can be re-run here; the co-writer's review can't, it is asked for in the assistant.
+  const reviewAgain = () => (aiShown ? setToast(viaLink("Ask your co-writer to review the draft again. The new review appears here.")) : setReview("running"));
   const chooseVoice = (v) => {
     try { localStorage.setItem(VOICE_KEY, v.id); } catch {}
     setVoiceStep(null);
     setToast(`Voice chosen: ${v.name}. Turning episodes into audio isn't part of this preview.`);
   };
-  const canPublish = words >= MIN_WORDS;
+  const reviewed = Boolean(activeReview);
+  // Blocking items hold the gate, counted from the review on the rail (the rule is openBlockersOf in lib/gate.mjs):
+  // under the hard gate only a person clears one, so an item routed to the co-writer still holds; under the soft gate
+  // (a warning only) routing clears it, as it always has.
+  const hard = settings.hardGate;
+  const openBlockers = openBlockersOf(activeReview, hard);
+  // Hard gate (a per-series setting for fact-heavy work): publishing waits until a review (the
+  // co-writer's, or the count) is on the rail and every blocking item is cleared by a person. A stale
+  // co-writer review counts as no review: its items may be out of date. The soft gate only warns (the banner).
+  const gateClear = !settings.hardGate || (reviewed && !stale && openBlockers === 0);
+  const canPublish = words >= MIN_WORDS && gateClear;
+  const published = epStatus.status === "published";
+  const gateReason = words < MIN_WORDS ? `Write at least ${MIN_WORDS} words to publish`
+    : settings.hardGate && !reviewed ? "Run the feedback review before publishing"
+    : settings.hardGate && stale ? "The draft changed since the last review. Review again before publishing"
+    : settings.hardGate && openBlockers ? `${openBlockers} item${openBlockers === 1 ? " holds" : "s hold"} publishing; a human must clear ${openBlockers === 1 ? "it" : "them"}`
+    : "";
+  const doPublish = () => {
+    const s = { status: "published", publishedAt: Date.now() };
+    setEpStatus(s); saveEpisodeStatus(s);
+    setVoiceStep("intro");
+  };
+  const publish = () => {
+    if (!canPublish) return;
+    // Soft gate: open human-review items are allowed through, but warned on first.
+    if (!settings.hardGate && openBlockers && !confirm(`${openBlockers} item${openBlockers === 1 ? " still holds" : "s still hold"} publishing (continuity or human review). Publish anyway?`)) return;
+    doPublish();
+  };
   const fb = feedbackFor(text);
   const ideasDone = typedIdeas >= ideas.length;
   const busy = phase === "busy" || phase === "writing" || !ideasDone;
@@ -405,7 +641,7 @@ export default function EpisodePage() {
     setPhase("busy");
     push({ kind: "me", text: "Let's write this episode" });
     later(() => {
-      push({ kind: "bot", tools: true, text: "The episode is ready to be written.\n\nWe can build it one scene at a time, giving you more control over each moment, or generate the full episode in one go and refine it afterward." }, { kind: "choice" });
+      push({ kind: "bot", tools: true, scripted: true, text: "The episode is ready to be written.\n\nWe can build it one scene at a time, giving you more control over each moment, or generate the full episode in one go and refine it afterward." }, { kind: "choice" });
       setPhase("confirm");
     }, 1100);
   };
@@ -415,13 +651,17 @@ export default function EpisodePage() {
     setLog((l) => l.filter((x) => x.kind !== "choice" && x.kind !== "next"));
     push({ kind: "me", text: label }, { kind: "step", text: "Writing the scene..." });
     const body = scenes.slice(from, to).map((ps) => ps.join("\n\n")).join("\n\n");
-    later(() => {
+    // Tracked so an early Stop (before streaming begins) can cancel it; see stop().
+    const t = setTimeout(() => {
+      writeTimer.current = null;
       setLog((l) => l.map((x) => (x.kind === "step" ? { ...x, text: "Bringing the episode together..." } : x)));
       const cur = textRef.current;
       const base = cur.trim() ? cur.replace(/\s+$/, "") + "\n\n" : "";
       setText(base);
       setStream({ base, full: body, pos: 0, scenes: [from, to] });
     }, 1300);
+    writeTimer.current = t;
+    timers.current.push(t);
   };
   const finishWriting = (s, stopped) => {
     setStream(null);
@@ -430,18 +670,26 @@ export default function EpisodePage() {
     setSceneDone(stopped ? sceneDone : to);
     setPhase("done");
     const total = countWords(s.base + s.full.slice(0, s.pos));
-    if (stopped) push({ kind: "bot", tools: true, text: "Stopped. What was written so far is in the editor." });
+    if (stopped) push({ kind: "bot", tools: true, text: "Stopped. What was written so far (a scripted demo draft) is in the editor." });
     else if (to >= scenes.length) {
       push({ kind: "worked", steps: to - from > 1 ? ["Writing the scene...", "Bringing the episode together..."] : ["Writing the scene..."] },
-        { kind: "bot", tools: true, text: `Drafted the episode in the editor: ${total} words built from your outline. Treat it as a starting point and rewrite it in your own voice; you need ${MIN_WORDS} words to publish.` });
+        { kind: "bot", tools: true, scripted: true, text: `Drafted the episode in the editor: ${total} words built from your outline. Treat it as a starting point and rewrite it in your own voice; you need ${MIN_WORDS} words to publish.` });
       if (settings.autoFeedback) { setShowSide(true); setSide("feedback"); setReview("running"); }
       let seen = false;
       try { seen = localStorage.getItem(LASER_KEY) === "1"; } catch {}
       if (!seen) later(() => setLaser(true), 700);
     }
-    else push({ kind: "bot", tools: true, text: `Scene ${to} is in the editor. Read it through and make it yours, then write the next scene when you're ready.` }, { kind: "next" });
+    else push({ kind: "bot", tools: true, text: `Scene ${to} is in the editor (a scripted demo draft). Read it through and make it yours, then write the next scene when you're ready.` }, { kind: "next" });
   };
   const stop = () => {
+    if (writeTimer.current) {
+      clearTimeout(writeTimer.current);
+      writeTimer.current = null;
+      dropSteps();
+      setPhase(sceneDone ? "done" : "outline");
+      push({ kind: "bot", tools: true, text: "Stopped before writing began. Use the outline to write when you're ready." });
+      return;
+    }
     if (stream) { finishWriting(stream, true); return; }
     if (!ideasDone) { setTypedIdeas(ideas.length); setStepsShown(STEPS.length); setOpenCard(`idea-${ideas.length - 1}`); }
   };
@@ -515,6 +763,7 @@ export default function EpisodePage() {
             ? <input className="ep-name-input" autoFocus value={title} aria-label="Episode title" onChange={(e) => setTitle(e.target.value)} onBlur={() => setRenaming(false)} onKeyDown={(e) => e.key === "Enter" && setRenaming(false)} />
             : <button type="button" className="ep-name" onClick={() => setRenaming(true)}>1. {title || "Untitled Episode"}</button>}
           <button type="button" className="ep-caret" aria-label="Rename episode" onClick={() => setRenaming(true)}><ChevronDown /></button>
+          <span className={"ep-status " + epStatus.status}>{epStatus.status === "published" ? "Published" : epStatus.status === "review" ? "In review" : "Draft"}</span>
         </div>
         <div className="ed-top-right">
           {linkOn && <button type="button" className={"save-state link-state " + linkStatus} onClick={() => setAssistantOpen(true)} title="AI assistant link">{linkLabel(linkStatus)}</button>}
@@ -526,11 +775,11 @@ export default function EpisodePage() {
                 <button type="button" role="menuitem" className="assistant-open" onClick={() => { setMenu(false); setAssistantOpen(true); }}>{linkOn ? "AI assistant: linked" : "Connect AI assistant"}</button>
                 <button type="button" role="menuitem" className="vcut-open" onClick={() => { setMenu(false); setVcut(true); }}>Plan a vertical video cut</button>
                 <button type="button" role="menuitem" onClick={() => { setMenu(false); copy(text); }}>Copy episode text</button>
-                <button type="button" role="menuitem" onClick={() => { setMenu(false); if (confirm("Clear this episode's text?")) setText(""); }}>Clear episode</button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(false); if (confirm("Clear this episode's text?")) { setText(""); const s = { status: "draft", publishedAt: null }; setEpStatus(s); saveEpisodeStatus(s); } }}>Clear episode</button>
               </div>
             )}
           </div>
-          <button type="button" className={"publish" + (canPublish ? " on" : "")} disabled={!canPublish} title={canPublish ? "" : `Write at least ${MIN_WORDS} words to publish`} onClick={() => setVoiceStep("intro")}>Publish</button>
+          <button type="button" className={"publish" + (canPublish || published ? " on" : "") + (published ? " done" : "")} disabled={!canPublish} title={published ? "Published. Click to publish again." : gateReason} onClick={publish}>{published ? "Published" : "Publish"}</button>
         </div>
       </header>
 
@@ -566,7 +815,7 @@ export default function EpisodePage() {
             )}
             {log.map((x, i) => {
               if (x.kind === "me") return <div key={i} className="bubble">{x.text}</div>;
-              if (x.kind === "bot") return <Bot key={i} text={x.text} tools={x.tools} onCopy={() => copy(x.text.replace(/\*\*/g, ""))} onRate={rate} />;
+              if (x.kind === "bot") return <Bot key={i} text={x.scripted ? x.text + "\n\n" + scriptedNote() : x.text} tools={x.tools} onCopy={() => copy(x.text.replace(/\*\*/g, ""))} onRate={rate} />;
               if (x.kind === "step") return stepItem(x, i);
               if (x.kind === "worked") return (
                 <div key={i} className="worked">
@@ -654,7 +903,7 @@ export default function EpisodePage() {
       {showSide && (
         <aside className="ed-side" aria-label="Side panel">
           <div className="side-tabs" role="tablist">
-            {[["board", "STORYBOARD", Board], ["notes", "NOTES", NoteIcon], ["feedback", "FEEDBACK", Feedback]].map(([id, label, Icon]) => (
+            {[["board", "STORYBOARD", Board], ["notes", "NOTES", NoteIcon], ["bible", "BIBLE", BookIcon], ["feedback", "FEEDBACK", Feedback]].map(([id, label, Icon]) => (
               <button key={id} type="button" role="tab" aria-selected={side === id} className={side === id ? "on" : ""} onClick={() => setSide(id)}><Icon /> {label}</button>
             ))}
           </div>
@@ -665,6 +914,9 @@ export default function EpisodePage() {
                 <label htmlFor="notes" className="sr-only">Notes</label>
                 <textarea id="notes" placeholder="Jot down ideas, names and loose threads. Notes save in this browser." value={notes} onChange={(e) => setNotes(e.target.value)} />
               </div>
+            )}
+            {side === "bible" && (
+              <StoryBible entries={bible} onChange={changeBible} onReseed={() => changeBible(bibleFromAnswers(answers))} />
             )}
             {side === "feedback" && (
               <div className={"feedback" + (review === "running" ? " reviewing" : "")}>
@@ -678,10 +930,10 @@ export default function EpisodePage() {
                     <p className="later">Review stopped.</p>
                     <button type="button" className="ep-btn" onClick={() => setReview("running")}>Review again</button>
                   </div>
-                ) : review === "done" && reviewData ? (
-                  <ReviewResults result={reviewData} onFix={fixWord}
-                    onKeepAll={() => { setReviewData((d) => ({ ...d, spelling: [] })); setToast("Spelling kept as written."); }}
-                    onReviewAgain={() => setReview("running")} />
+                ) : activeReview ? (
+                  <FeedbackRail result={activeReview} provenance={{ kind: aiShown ? "cowriter" : "counted", stale, linked: linkStatus === "linked" }} hardGate={settings.hardGate}
+                    onFix={fixItem} onKeep={keepItem} onDiscuss={discussItem}
+                    onRoute={routeItem} onReviewed={reviewedItem} onReviewAgain={reviewAgain} />
                 ) : fb
                   ? <><p className="fb-aim">Aiming for {settings.range}.</p><ul>{fb.map((f) => <li key={f}>{f}</li>)}</ul>
                       <button type="button" className="ep-btn get-fb" onClick={() => setReview("running")}>Get feedback</button></>
@@ -695,7 +947,7 @@ export default function EpisodePage() {
 
       {fullBoard && <FullStoryboard answers={answers} onClose={() => setFullBoard(false)} onOpenChat={() => { setFullBoard(false); setShowChat(true); }} />}
       {assistantOpen && <AssistantDialog on={linkOn} status={linkStatus} onToggle={toggleLink} onClose={() => setAssistantOpen(false)} onCopy={copy} />}
-      {settingsOpen && <SettingsDialog settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsDialog settings={settings} onChange={changeSettings} ownership={ownership} onOwnership={changeOwnership} onClose={() => setSettingsOpen(false)} />}
       {laser && <LaserIntro onDone={() => { setLaser(false); try { localStorage.setItem(LASER_KEY, "1"); } catch {} }} />}
       {voiceStep === "intro" && <AddVoiceIntro onContinue={() => setVoiceStep("select")} onBack={() => setVoiceStep(null)} />}
       {voiceStep === "select" && <SelectVoice excerpt={excerpt} tone={answers.tone || ""} onBack={() => setVoiceStep("intro")} onClose={() => setVoiceStep(null)} onConfirm={chooseVoice} onNotice={setToast} />}

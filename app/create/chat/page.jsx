@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, ChevronLeft, ArrowRight, ArrowUp, Stop, Copy, ThumbUp, Notebook, Close } from "../../icons";
 import { getUser } from "../../session";
-import { QUESTIONS, titleFrom, rememberChat, saveBoard } from "../../story";
+import { QUESTIONS, titleFrom, rememberChat, saveBoard, loadBoard } from "../../story";
 import { Storyboard } from "../../storyboard";
 
 const GENRE_CARDS = [
@@ -28,6 +28,7 @@ export default function ChatPage() {
   const [boardOpen, setBoardOpen] = useState(false);
   const [toast, setToast] = useState("");
   const timer = useRef(null);
+  const pending = useRef(null);
   const logRef = useRef(null);
   const started = useRef(false);
 
@@ -43,11 +44,26 @@ export default function ChatPage() {
 
   const reply = (text, after) => {
     setThinking(true);
+    pending.current = { text, after };
     timer.current = setTimeout(() => {
+      pending.current = null;
       setThinking(false);
       setMessages((m) => [...m, { from: "bot", text }]);
       after?.();
     }, 1400);
+  };
+
+  // Stop finalizes the pending reply instead of dropping it: the typed answer is
+  // kept, the bot reply (which carries the next question) is shown, and step advances.
+  const stopReply = () => {
+    clearTimeout(timer.current);
+    const p = pending.current;
+    pending.current = null;
+    setThinking(false);
+    if (p) {
+      setMessages((m) => [...m, { from: "bot", text: p.text }]);
+      p.after?.();
+    }
   };
 
   const send = (raw, who = name) => {
@@ -79,7 +95,17 @@ export default function ChatPage() {
     setName(who);
     try { if (!localStorage.getItem("storyline-tip-seen")) setTip(true); } catch {}
     const idea = new URLSearchParams(window.location.search).get("idea");
-    if (idea) send(idea, who);
+    if (idea) { send(idea, who); return () => clearTimeout(timer.current); }
+    // No new idea in the URL: this is a return visit. Load the saved storyboard so
+    // the existing series continues instead of being overwritten by the next idea.
+    const saved = loadBoard();
+    if (saved?.answers?.idea) {
+      const a = saved.answers;
+      setAnswers(a);
+      if (saved.name) setName(saved.name);
+      setStep(QUESTIONS.filter((q) => a[q.key]).length);
+      setMessages([{ from: "bot", text: `Welcome back. Your storyboard for “${titleFrom(a.idea)}” is here. Tell me any change, or move to Episode 1.` }]);
+    }
     return () => clearTimeout(timer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -147,7 +173,7 @@ export default function ChatPage() {
             <div className="cw-input-row">
               <button type="button" className="mic-btn" aria-label="Voice chat" onClick={() => setToast("Voice input works on the home page in this preview.")}><Mic /></button>
               {thinking
-                ? <button type="button" className="send-btn stop" aria-label="Stop" onClick={() => { clearTimeout(timer.current); setThinking(false); }}><Stop /></button>
+                ? <button type="button" className="send-btn stop" aria-label="Stop" onClick={stopReply}><Stop /></button>
                 : <button type="submit" className={"send-btn" + (draft.trim() ? " on" : "")} aria-label="Send" disabled={!draft.trim()}><ArrowUp /></button>}
             </div>
           </form>

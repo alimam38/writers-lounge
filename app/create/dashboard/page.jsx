@@ -5,7 +5,8 @@ import { Logo, Contests } from "../../ui";
 import { SIGNED_IN_GENRES } from "../../data";
 import { Feather, Headphones, MoneyBag, Question, ChevronRight, ChevronDown } from "../../icons";
 import { getUser } from "../../session";
-import { loadBoard, titleFrom } from "../../story";
+import { loadBoard, titleFrom, loadEpisodeStatus } from "../../story";
+import { JourneyLadder } from "../../journey";
 
 const Chart = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" /></svg>
@@ -15,9 +16,6 @@ const Bell = () => (
 );
 const Plus = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-);
-const Trophy = () => (
-  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 01-8 0z" /><path d="M8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4M12 13v4M9 20h6" /></svg>
 );
 
 /* The signed-in home: the writer's series first, then the live contests. */
@@ -33,7 +31,8 @@ export default function Dashboard() {
       let text = "";
       try { text = localStorage.getItem("storyline-episode-1") || ""; } catch {}
       const words = (text.match(/\S+/g) || []).length;
-      setSeries({ title: titleFrom(board.answers.idea), words, episodes: words ? 1 : 0 });
+      const published = loadEpisodeStatus().status === "published";
+      setSeries({ title: titleFrom(board.answers.idea), words, episodes: published ? 1 : 0, published });
     }
   }, []);
   useEffect(() => {
@@ -84,17 +83,11 @@ export default function Dashboard() {
                 <img className="dash-thumb" alt="" src="/placeholders/cover.svg" />
                 <div className="dash-info">
                   <p className="dash-title">{series.title} <ChevronDown /></p>
-                  <p className="dash-meta">{series.words.toLocaleString()} words <span aria-hidden="true">•</span> {series.episodes} episode{series.episodes === 1 ? "" : "s"}</p>
+                  <p className="dash-meta">{series.words.toLocaleString()} words <span aria-hidden="true">•</span> {series.episodes} episode{series.episodes === 1 ? "" : "s"} <span className={"dash-status " + (series.published ? "published" : "draft")}>{series.published ? "Published" : "Draft"}</span></p>
                 </div>
                 <a className="dash-go" href="/create/episode/">Continue writing</a>
               </div>
-              <div className="dash-goal">
-                <span className="dash-goal-icon"><Trophy /></span>
-                <div>
-                  <p className="dash-goal-title">Write 50K words to qualify for the Gold Contract</p>
-                  <p className="dash-goal-sub">You can submit up to 3 contract applications per show.</p>
-                </div>
-              </div>
+              <JourneyLadder seriesExists={Boolean(series)} ep1Published={series.published} publishedWords={series.published ? series.words : 0} />
             </div>
           ) : (
             <div className="dash-empty">
