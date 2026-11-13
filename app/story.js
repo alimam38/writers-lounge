@@ -61,6 +61,41 @@ export function loadBoard() {
   try { return JSON.parse(localStorage.getItem(BOARD_KEY) || "null"); } catch { return null; }
 }
 
+const EP_STATUS_KEY = "storyline-episode-1-status";
+
+export function loadEpisodeStatus() {
+  try {
+    const raw = localStorage.getItem(EP_STATUS_KEY);
+    if (!raw) return { status: "draft", publishedAt: null };
+    let v;
+    try { v = JSON.parse(raw); } catch { v = { status: raw }; }
+    if (typeof v === "string") v = { status: v };
+    return { status: v.status || "draft", publishedAt: v.publishedAt || null };
+  } catch { return { status: "draft", publishedAt: null }; }
+}
+export function saveEpisodeStatus(s) {
+  try { localStorage.setItem(EP_STATUS_KEY, JSON.stringify(s)); } catch {}
+}
+
+const BIBLE_KEY = "storyline-bible";
+
+export function saveBible(entries) {
+  try { localStorage.setItem(BIBLE_KEY, JSON.stringify(entries)); } catch {}
+}
+export function loadBible() {
+  try { const v = JSON.parse(localStorage.getItem(BIBLE_KEY) || "null"); return Array.isArray(v) ? v : null; } catch { return null; }
+}
+// Seed the bible from the storyboard cast: one entry per named character, so the continuity
+// check has canon to compare against before the writer edits it.
+export function bibleFromAnswers(answers) {
+  return castFrom(answers || {}).filter((c) => c.name && c.name.trim()).map((c, i) => ({
+    id: "b-" + i + "-" + (c.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase().replace(/^-|-$/g, "") || "x"),
+    name: c.name.trim(),
+    aka: "",
+    note: c.about || "",
+  }));
+}
+
 const lower = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1).replace(/[.?!]$/, "") : "");
 const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : "");
 

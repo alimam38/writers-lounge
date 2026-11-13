@@ -183,3 +183,45 @@
 @media (max-width: 599px) { .save-state { display: none; } }
 @media (prefers-reduced-motion: reduce) { .scene li { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .pixel-loader i, .pixel-loader::after, .mini-pixels i, .caret.small { animation: none; } .ed-steps li, .idea-card { animation: none; } }
+
+/* Episode status badges (editor header and dashboard) and the published state of the Publish button.
+   Same size in every state, so nothing shifts when a draft is published. Green is the existing neon-green token. */
+.ep-status, .dash-status { flex: none; align-self: center; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-m); background: var(--c-white-10); color: var(--c-secondary); font-size: 9.5px; font-weight: 700; line-height: 15px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.ep-status.draft, .dash-status.draft { border-color: var(--c-white-20); background: transparent; color: var(--c-neutral-700); }
+.ep-status.published, .dash-status.published { border-color: color-mix(in srgb, var(--c-neongreen-600) 40%, transparent); background: color-mix(in srgb, var(--c-neongreen-600) 14%, transparent); color: var(--c-neongreen-600); }
+/* Placed after .publish.on, which it overrides: the button carries both classes once published. */
+.publish.done { display: inline-flex; align-items: center; gap: 6px; background: var(--c-neongreen-600); color: #000; white-space: nowrap; }
+.publish.done::before { content: ""; width: 9px; height: 5px; border-bottom: 2px solid currentColor; border-left: 2px solid currentColor; transform: translateY(-2px) rotate(-45deg); }
+.publish.done:hover { background: color-mix(in srgb, var(--c-neongreen-600) 88%, transparent); }
+
+/* A4: story bible editor */
+/* The panel scrolls itself when the list is long. max-height resolves against .side-body on desktop and is ignored when
+   the page itself scrolls on narrow screens. Padding keeps the 2px focus rings inside the clip box. */
+.bible { max-height: 100%; overflow-x: hidden; overflow-y: auto; padding: 4px 6px 24px; scrollbar-width: thin; scrollbar-color: var(--c-white-20) transparent; }
+.bible::-webkit-scrollbar { width: 6px; }
+.bible::-webkit-scrollbar-thumb { background: var(--c-white-20); border-radius: 6px; }
+.bible::-webkit-scrollbar-button { display: none; }
+.bible-intro { margin-bottom: var(--sp-2xl); color: var(--c-secondary); font-size: var(--text-md); line-height: 19px; }
+.bible-list { display: flex; flex-direction: column; gap: var(--sp-xl); }
+.bible-entry { display: flex; flex-direction: column; gap: var(--sp-lg); min-width: 0; padding: var(--sp-xl); border: 1px solid var(--c-white-20); border-radius: var(--r-l); background: rgba(255,255,255,.04); }
+.bible-field { display: flex; flex-direction: column; gap: var(--sp-md); min-width: 0; }
+.bible-field > span { color: var(--c-secondary); font-size: var(--text-sm); font-weight: 600; letter-spacing: .02em; line-height: 16px; }
+
+/* Controls: the dark fill and 1px border of the notes textarea, on the tighter --r-m radius. */
+.bible-name, .bible-aka, .bible-note { display: block; box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--c-white-20); border-radius: var(--r-m); background: rgba(255,255,255,.05); color: var(--c-primary); font: inherit; font-size: var(--text-md); line-height: 20px; }
+.bible-note { min-height: 58px; resize: vertical; }
+/* Placeholders stay readable on the darkest and the faintly lit backdrop: --c-secondary at .8 is about 5:1 or better. Firefox dims placeholders by default, so the opacity is set explicitly. */
+.bible-name::placeholder, .bible-aka::placeholder, .bible-note::placeholder { color: var(--c-secondary); opacity: .8; }
+.bible-name:focus-visible, .bible-aka:focus-visible, .bible-note:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 1px; }
+
+/* Remove: a small text button, quiet until hovered. */
+.bible-remove { align-self: flex-end; min-height: 26px; padding: 0 var(--sp-lg); border-radius: var(--r-m); color: var(--c-secondary); font-size: var(--text-sm); line-height: 16px; transition: background-color .15s, color .15s; }
+.bible-remove:hover { background: var(--c-white-10); color: var(--c-primary); }
+
+/* Add and Seed mirror .ep-btn in create.css: 28px pill, neutral fill, secondary text. */
+.bible-actions { display: flex; flex-wrap: wrap; gap: var(--sp-lg); margin-top: var(--sp-2xl); }
+.bible-add, .bible-reseed { height: 28px; padding: 0 12px; border-radius: var(--r-full); background: var(--c-neutral-200); color: var(--c-secondary); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; transition: background .2s, color .2s; }
+.bible-add:hover, .bible-reseed:hover { background: var(--c-neutral-400); color: var(--c-primary); }
+.bible-remove:focus-visible, .bible-add:focus-visible, .bible-reseed:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 2px; }
+
+.bible-empty { padding: var(--sp-5xl) var(--sp-3xl); border: 1px dashed var(--c-white-20); border-radius: var(--r-l); color: var(--c-secondary); font-size: var(--text-md); line-height: 19px; text-align: center; }

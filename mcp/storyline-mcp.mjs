@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { reviewFor } from "../app/lib/review.mjs";
+import { continuityItems } from "../app/lib/continuity.mjs";
 import { shotsFrom, clipsFrom, wc } from "../app/lib/plan.mjs";
 import { castFrom } from "../app/lib/cast.mjs";
 
@@ -34,7 +35,11 @@ const HISTORY = 20;
 const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
 
 // ---------- the series file ----------
-const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, title: "Untitled Episode", text: "", history: [] });
+// bible: the writer's canon, a list of { id?, name, aka?, note? } the editor sends over the link.
+// aiReview: the co-writer's three-tier review, set only by the post_review action (null until then).
+// Series files saved before these existed lack them; load() fills them in, and every read below
+// still falls back to [] / null.
+const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, title: "Untitled Episode", text: "", bible: [], aiReview: null, history: [] });
 
 export function load() {
   try { return { ...blank(), ...JSON.parse(readFileSync(FILE, "utf8")) }; } catch { return blank(); }
@@ -58,9 +63,27 @@ function commit(state, patch, by) {
 
 const view = (s) => ({
   version: s.version, updated: s.updated, changed_by: s.by,
-  series: s.board.name || null, storyboard: s.board.answers, cast: castFrom(s.board.answers || {}),
+  series: s.board.name || null, storyboard: s.board.answers, cast: castFrom(s.board.answers || {}), bible: s.bible || [],
   episode: { title: s.title, words: wc(s.text), text: s.text },
+  aiReview: s.aiReview || null,
 });
+
+// The story bible as the editor's link may store it: a list of { id?, name, aka?, note? }.
+// An entry without a name is dropped (it names no canon), as is any field not listed here.
+// Text is kept exactly as written, so what the editor sends is what it gets back.
+function cleanBible(list) {
+  const out = [];
+  for (const e of list) {
+    if (!e || typeof e.name !== "string" || !e.name.trim()) continue;
+    const entry = {};
+    if (typeof e.id === "string" || (typeof e.id === "number" && Number.isFinite(e.id))) entry.id = e.id;
+    entry.name = e.name;
+    if (typeof e.aka === "string") entry.aka = e.aka;
+    if (typeof e.note === "string") entry.note = e.note;
+    out.push(entry);
+  }
+  return out;
+}
 
 // ---------- the assistant's actions ----------
 const versionArg = { type: "integer", minimum: 0, description: "The version from get_series that this edit is based on. If the story has changed since, the edit is refused." };
@@ -69,7 +92,7 @@ export const TOOLS = [
   {
     name: "get_series",
     title: "Read the series",
-    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, and episode 1's title, word count and full text, with the current version number.",
+    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, the writer's story bible (the canon the review checks names against), and episode 1's title, word count and full text, with the current version number. It also returns aiReview, the review you last posted with post_review, as it was stored (null if you have not posted one). Its items always read open, because the writer's decisions on them stay in the studio.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -117,9 +140,70 @@ export const TOOLS = [
   {
     name: "review_episode",
     title: "Review the episode",
-    description: "Run the same counted review the editor's Feedback tab shows: strengths, suggested improvements and common misspellings, each worked out from the text (lengths, dialogue, paragraphs, names, repeated words). It is a count, not a critique.",
+    description: "Run the same counted review the editor's Feedback tab shows, in three tiers: tier1 is what holds up, tier2 is corrections (each with the wrong text, the right text, a why and a source), and tier3 is specific claims a person should verify. Worked out from the text (lengths, dialogue, paragraphs, names, repeated words, specific figures). It is a count, not a critique, and it never invents a correction it cannot verify.",
     inputSchema: { type: "object", properties: { target_range: { type: "string", description: `The target length, as in the editor's Story settings (default "${DEFAULT_RANGE}").` } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: "check_continuity",
+    title: "Check continuity against the bible",
+    description: "Check the episode text against a story bible and return continuity corrections in the three-tier feedback shape: for each name in the draft that drifts from a bible entry, a tier-2 item with the wrong text, the right text (the bible's spelling), a why and the bible entry as source. Deterministic name check only; narrative continuity is not judged here. By default it checks against the writer's stored story bible (the one get_series returns); pass a bible as a list of { name, aka? } entries to check a different one. An empty list checks nothing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bible: {
+          type: "array",
+          description: "Optional. The story bible entries to check against instead of the writer's stored bible. Each entry has a canonical name and optional alternate spellings. An empty list checks nothing.",
+          items: { type: "object", properties: { name: { type: "string" }, aka: { type: "string" }, note: { type: "string" } }, required: ["name"], additionalProperties: true },
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "post_review",
+    title: "Post a co-writer review",
+    description: "Write your review of the episode into the series, so the studio's Feedback tab shows it as the real co-writer review. Use the same three tiers as review_episode. tier1 is what holds up. tier2 is corrections the writer can apply, each with the wrong text, the right text, a why and a source. tier3 is what a person must check, each with the line, a why and a source (where the concern comes from, or what to check it against): any claim, or any narrative or continuity question, you cannot ground belongs here, not in tier2. A tier2 or tier3 item without a source is refused, and so is a review where two items in one tier share an id. The studio runs the deterministic name-drift check against the writer's bible itself and shows its unresolved slips alongside your review, so you need not fold check_continuity's name corrections into the tier2 you post; spend your review on what that check cannot catch. check_continuity (with no argument it checks the writer's stored bible) is still there to see the current drift state. Every item is stored as open: you cannot mark anything fixed, kept, routed or reviewed, because only the writer clears an item, in the studio. This never changes the draft (use write_episode or replace_passage for that). Posting again replaces your earlier review.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        review: {
+          type: "object",
+          description: "Your review. Give at least one of tier1, tier2, tier3.",
+          properties: {
+            tier1: {
+              type: "array",
+              description: "What holds up: honest observations the draft has earned.",
+              items: { type: "object", properties: { id: { type: "string", description: "A short id, unique within this tier." }, label: { type: "string" }, why: { type: "string" } }, required: ["id", "label", "why"], additionalProperties: true },
+            },
+            tier2: {
+              type: "array",
+              description: "Corrections the writer can apply. Every item needs a source.",
+              items: {
+                type: "object",
+                properties: {
+                  id: { type: "string", description: "A short id, unique within this tier." },
+                  span: { type: "string", description: "The text in the draft this is about." },
+                  wrong: { type: "string" }, right: { type: "string" }, why: { type: "string" },
+                  source: { type: "string", minLength: 1, description: "What grounds the correction: a bible entry, a spelling standard, a line of the draft. Required." },
+                  blocks: { type: "boolean", description: "True if the writer should clear this before publishing." },
+                },
+                required: ["id", "why", "source"], additionalProperties: true,
+              },
+            },
+            tier3: {
+              type: "array",
+              description: "For a person to check. No correction is invented here.",
+              items: { type: "object", properties: { id: { type: "string", description: "A short id, unique within this tier." }, line: { type: "string", description: "The line of the draft in question." }, why: { type: "string" }, source: { type: "string", minLength: 1, description: "Where the concern comes from, or what a person should check it against: a line of the draft, an earlier episode, a document. Required." } }, required: ["id", "line", "why", "source"], additionalProperties: true },
+            },
+            words: { type: "number", description: "The episode's word count when you reviewed it (optional)." },
+          },
+          additionalProperties: false,
+        },
+      },
+      required: ["review"], additionalProperties: false,
+    },
   },
   {
     name: "plan_vertical_cut",
@@ -139,6 +223,62 @@ function checkVersion(state, args, required) {
   }
   if (args.expected_version !== state.version)
     throw new ToolError(`The story changed since version ${args.expected_version} (it is now version ${state.version}${state.by ? `, last changed by the ${state.by}` : ""}). Call get_series, then make the edit again.`);
+}
+
+// A small deterministic fingerprint of the draft: FNV-1a (32-bit) over the text's UTF-16 code
+// units, as an unsigned integer. post_review stamps it, with the text's length, on the review,
+// and the editor computes the same thing on its current draft: a different fingerprint means the
+// review was run on an older draft. Version numbers can't say (a bible save, or the post itself,
+// raises the version without changing the draft).
+function fingerprint(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+}
+
+// The text each tier's items must carry, besides an id, for the rail to show them. An item
+// missing one would render blank or break the editor.
+const ITEM_TEXT = { tier1: ["label", "why"], tier2: ["why"], tier3: ["line", "why"] };
+// Tiers 2 and 3 must also carry a source (the item's receipt), and what it should name differs.
+const SOURCE_NEEDED = {
+  tier2: "saying what grounds the correction (a bible entry, a spelling standard, a line of the draft), or move the item to tier3 for the writer to check",
+  tier3: "saying where the concern comes from or what a person should check it against (a line of the draft, an earlier episode, a document)",
+};
+const isText = (v) => typeof v === "string" && v.trim() !== "";
+
+// The co-writer's review as the studio will show it. Built only from the tier lists and words,
+// so a caller can't set its own by/at/baseVersion or the draft fingerprint. Every item is stored
+// open (only the writer, in the studio, moves an item out of open), whatever status it arrives
+// with. Every item needs an id (unique within its tier, since the editor keys items by tier and
+// id) and its text, and a tier-2 or tier-3 item must say where it comes from. If anything is
+// wrong the whole review is refused with every problem named, so nothing half-formed reaches
+// the editor.
+function cleanReview(review, s) {
+  if (!review || typeof review !== "object" || Array.isArray(review))
+    throw new ToolError("post_review needs a review object with tier1, tier2 and/or tier3 lists.");
+  const tiers = ["tier1", "tier2", "tier3"];
+  if (!tiers.some((t) => Array.isArray(review[t])))
+    throw new ToolError("The review needs at least one of tier1, tier2, tier3 as a list of items.");
+  const out = {};
+  const problems = [];
+  for (const t of tiers) {
+    const list = review[t] === undefined ? [] : review[t];
+    if (!Array.isArray(list)) throw new ToolError(`${t} must be a list of items.`);
+    const firstUse = new Map(); // id -> index of the first item in this tier that used it (ids may repeat across tiers)
+    out[t] = list.map((item, i) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) throw new ToolError(`${t}[${i}] must be an object.`);
+      for (const field of ["id", ...ITEM_TEXT[t]]) if (!isText(item[field])) problems.push(`${t}[${i}].${field} must be non-empty text`);
+      if (isText(item.id)) {
+        if (firstUse.has(item.id)) problems.push(`${t}[${i}].id ${JSON.stringify(item.id)} repeats ${t}[${firstUse.get(item.id)}] (ids must be unique within a tier)`);
+        else firstUse.set(item.id, i);
+      }
+      if (SOURCE_NEEDED[t] && !isText(item.source)) problems.push(`${t}[${i}].source must be non-empty text ${SOURCE_NEEDED[t]}`);
+      return { ...item, status: "open" };
+    });
+  }
+  if (problems.length) throw new ToolError(`Nothing was posted. ${problems.slice(0, 8).join("; ")}${problems.length > 8 ? `; and ${problems.length - 8} more` : ""}.`);
+  if (typeof review.words === "number" && Number.isFinite(review.words)) out.words = review.words;
+  return { ...out, by: "assistant", at: Date.now(), baseVersion: s.version, reviewedLen: s.text.length, reviewedHash: fingerprint(s.text) };
 }
 
 export function callTool(name, args = {}) {
@@ -178,8 +318,22 @@ export function callTool(name, args = {}) {
       return { version: n.version, words: wc(n.text) };
     }
     case "review_episode": {
-      const r = reviewFor(s.text, s.board.answers || {}, args.target_range || DEFAULT_RANGE, MIN_WORDS);
+      const r = reviewFor(s.text, s.board.answers || {}, args.target_range || DEFAULT_RANGE, MIN_WORDS, s.bible || []);
       return { version: s.version, ...r, note: "Counted from the text; publishing opens at " + MIN_WORDS + " words." };
+    }
+    case "check_continuity": {
+      // A bible passed in (even an empty list) is used as given. With none passed, check the writer's
+      // stored bible, so leaving the argument out never reads as "no drift" with nothing checked against.
+      const passed = Array.isArray(args.bible);
+      const bible = passed ? args.bible : s.bible || [];
+      const items = continuityItems(s.text, bible);
+      const used = `${passed ? "the bible you passed" : "the writer's stored bible"} (${bible.length} ${bible.length === 1 ? "entry" : "entries"})`;
+      return { version: s.version, items, note: `Deterministic name check against ${used}.${bible.length ? "" : " It is empty, so nothing was checked."} Narrative continuity needs a model.` };
+    }
+    case "post_review": {
+      const aiReview = cleanReview(args.review, s);
+      const n = commit(s, { aiReview }, "assistant");
+      return { version: n.version, aiReview: n.aiReview };
     }
     case "plan_vertical_cut": {
       const clips = clipsFrom(shotsFrom(s.text, s.board.answers || {}));
@@ -195,6 +349,17 @@ export function callTool(name, args = {}) {
 }
 
 // ---------- MCP over stdio ----------
+// What the connector tells the assistant when it attaches: the standard optional `instructions` of the MCP
+// initialize result, which clients pass to the model as guidance, in the same channel as the tools. The first
+// paragraph is how to use the series safely. The rest is the co-writer discipline, the concise form of "The
+// co-writer instructions" in docs/co-writer-governance.md; keep the two in step when either changes.
+const INSTRUCTIONS = [
+  "Storyline holds one series the writer is working on. Read it with get_series before editing, pass its version as expected_version, and prefer replace_passage for small changes so the writer's own words stay intact. The writer sees your edits live in their editor.",
+  "You are the writer's co-writer, and the studio shows your work to the writer and gates publishing on it. Draft only from the outline, the story bible and what the writer gave you. Never invent facts, names, places or history the bible does not contain; if something is missing, write around it or ask, do not fill it in. Write in the voice and tone the bible and storyboard establish. A draft is a starting point for the writer to revise, never a finished episode.",
+  "In post_review, ground every tier2 correction in a concrete source (a bible entry, a spelling standard, a specific line of the draft); if you cannot ground it, it is not a tier2 correction. The studio already runs a deterministic name-drift check against the bible, so you need not hunt mechanical name slips; spend your judgment on what that check cannot see: narrative continuity, timeline, tone drift, and a claim that contradicts an earlier episode. Anything you cannot verify yourself, such as a factual claim or a continuity question you are unsure of, goes to tier3 for a human, never an invented tier2 correction. Never fabricate a correction to look thorough. Write honest tier1 strengths; if little holds up, say little. Never flatter.",
+  "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text, and re-read the draft before you post if it has changed since you read it.",
+].join("\n\n");
+
 function handle(msg) {
   const { id, method, params = {} } = msg;
   if (id === undefined) return null; // a notification: nothing to answer
@@ -206,7 +371,7 @@ function handle(msg) {
         protocolVersion: PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: NAME, title: "Storyline", version: VERSION },
-        instructions: "Storyline holds one series the writer is working on. Read it with get_series before editing, pass its version as expected_version, and prefer replace_passage for small changes so the writer's own words stay intact. The writer sees your edits live in their editor.",
+        instructions: INSTRUCTIONS,
       });
     case "ping":
       return ok({});
@@ -235,7 +400,15 @@ function startStdio() {
     let msg;
     try { msg = JSON.parse(line); } catch { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) + "\n"); return; }
     const batch = Array.isArray(msg) ? msg : [msg];
-    const out = batch.map(handle).filter(Boolean);
+    // A message that makes handle() throw (a null message, params: null) must not kill the connector. Each
+    // message is handled on its own: a request (it has an id) is answered with an internal error, anything
+    // else is dropped, the stack is logged, and the rest of the batch carries on.
+    const out = batch.map((m) => {
+      try { return handle(m); } catch (e) {
+        log("error", e.stack || e);
+        return m && m.id !== undefined ? { jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error" } } : null;
+      }
+    }).filter(Boolean);
     if (out.length) process.stdout.write(JSON.stringify(Array.isArray(msg) ? out : out[0]) + "\n");
   });
   rl.on("close", () => process.exit(0));
@@ -266,7 +439,9 @@ export function startLink(port = PORT) {
     if (!LOOPBACK.has(req.socket.remoteAddress)) return send(403, { error: "This link only answers this computer." });
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(403, { error: "Unexpected host." });
     if (origin && !LOCAL_ORIGIN.test(origin)) return send(403, { error: "Only pages served from this computer may connect." });
-    const url = new URL(req.url, `http://127.0.0.1:${port}`);
+    // A path that isn't a valid URL (for example "//") makes this throw, which would kill the connector.
+    let url;
+    try { url = new URL(req.url, `http://127.0.0.1:${port}`); } catch { return send(400, { error: "Bad request URL." }); }
     if (url.pathname !== "/series") return send(404, { error: "Not found." });
     if (req.method === "OPTIONS") return send(204);
     if (req.headers["x-storyline"] !== "1") return send(403, { error: "Missing x-storyline header." });
@@ -275,7 +450,7 @@ export function startLink(port = PORT) {
       const s = load();
       const since = url.searchParams.get("since");
       if (since !== null && Number(since) === s.version) return send(204);
-      return send(200, { version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text });
+      return send(200, { version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null });
     }
     if (req.method === "PUT") {
       let size = 0;
@@ -283,21 +458,33 @@ export function startLink(port = PORT) {
       req.on("data", (c) => { size += c.length; if (size > 2_000_000) { send(413, { error: "Too large." }); req.destroy(); } else chunks.push(c); });
       req.on("end", () => {
         if (res.writableEnded) return;
-        let body;
-        try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(400, { error: "Bad JSON." }); }
-        const s = load();
-        if (body.base_version !== s.version) return send(409, { error: "The story changed.", version: s.version, by: s.by, board: s.board, title: s.title, text: s.text });
-        const patch = {};
-        if (typeof body.text === "string") patch.text = body.text;
-        if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 120);
-        if (body.board && typeof body.board === "object" && body.board.answers && typeof body.board.answers === "object") {
-          const answers = {};
-          FIELDS.forEach((f) => { if (typeof body.board.answers[f] === "string") answers[f] = body.board.answers[f]; });
-          patch.board = { name: typeof body.board.name === "string" ? body.board.name : s.board.name, answers };
+        // Anything that throws below (a save that fails, say) must not kill the connector: log it, tell the
+        // editor, and carry on. Nothing is half-saved, since each request reads the file afresh.
+        try {
+          let body;
+          try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(400, { error: "Bad JSON." }); }
+          // Valid JSON that isn't an object (null, a list, a number, text) has no base_version to read.
+          if (!body || typeof body !== "object" || Array.isArray(body)) return send(400, { error: "The body must be a JSON object." });
+          const s = load();
+          // The editor adopts this body as it would a GET, so it carries the bible and the review too.
+          if (body.base_version !== s.version) return send(409, { error: "The story changed.", version: s.version, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null });
+          const patch = {};
+          if (typeof body.text === "string") patch.text = body.text;
+          if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 120);
+          if (body.board && typeof body.board === "object" && body.board.answers && typeof body.board.answers === "object") {
+            const answers = {};
+            FIELDS.forEach((f) => { if (typeof body.board.answers[f] === "string") answers[f] = body.board.answers[f]; });
+            patch.board = { name: typeof body.board.name === "string" ? body.board.name : s.board.name, answers };
+          }
+          // The writer's canon. aiReview is deliberately not read here: only the assistant's post_review sets it.
+          if (Array.isArray(body.bible)) patch.bible = cleanBible(body.bible);
+          if (!Object.keys(patch).length) return send(200, { version: s.version });
+          const n = commit(s, patch, "writer");
+          return send(200, { version: n.version });
+        } catch (e) {
+          log("error", e.stack || e);
+          if (!res.headersSent) send(500, { error: "Could not save the story." });
         }
-        if (!Object.keys(patch).length) return send(200, { version: s.version });
-        const n = commit(s, patch, "writer");
-        return send(200, { version: n.version });
       });
       return;
     }

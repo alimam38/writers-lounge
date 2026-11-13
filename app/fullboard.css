@@ -73,6 +73,12 @@
 .switch span { position: absolute; top: 3px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .switch.on { background: #0d3d1f; border-color: #2ecc71; }
 .switch.on span { transform: translateX(22px); }
+/* A5: ownership panel */
+.own-statement { margin: 10px 0; font-size: 13px; line-height: 18px; color: var(--c-secondary); }
+.own-note { flex-direction: column; align-items: stretch; gap: 8px; }
+.set-textarea { width: 100%; box-sizing: border-box; background: #333; border: 0; border-radius: 10px; color: #fff; font: 400 13px/18px inherit; font-family: inherit; padding: 10px 12px; resize: vertical; }
+.set-textarea::placeholder { color: var(--c-tertiary); }
+.set-textarea:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 1px; }
 
 .laser { width: 100%; max-width: 518px; padding: 24px; border-radius: 14px; border: 1px solid rgba(255,255,255,.1); background: #1c1c1c; text-align: center; }
 .laser-demo { display: flex; flex-direction: column; gap: 6px; height: 240px; padding: 16px 26px; border-radius: 8px; background: radial-gradient(ellipse at 50% 80%, #26304a, #14161c 70%); overflow: hidden; }

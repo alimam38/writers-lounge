@@ -13,7 +13,7 @@ Lets an AI assistant read and edit your series, while the editor in your browser
        "mcpServers": {
          "storyline": {
            "command": "node",
-           "args": ["C:\\Users\\alima\\Dropbox\\Apps\\Cl Cowork\\Craft Anything\\Writer's Lounge\\app\\mcp\\storyline-mcp.mjs"]
+           "args": ["C:\\Users\\alima\\Code\\writers-lounge\\mcp\\storyline-mcp.mjs"]
          }
        }
      }
@@ -22,7 +22,7 @@ Lets an AI assistant read and edit your series, while the editor in your browser
    - **Claude Code:** run this once in a terminal:
 
      ```
-     claude mcp add storyline -- node "C:\Users\alima\Dropbox\Apps\Cl Cowork\Craft Anything\Writer's Lounge\app\mcp\storyline-mcp.mjs"
+     claude mcp add storyline -- node "C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs"
      ```
 
    If the project folder moves, update the path.
@@ -34,12 +34,14 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 
 | Action | What it does |
 |---|---|
-| `get_series` | Reads the storyboard, cast, and episode 1 (title, words, text) with its version number |
+| `get_series` | Reads the storyboard, cast, story bible, and episode 1 (title, words, text) with its version number, plus the last co-writer review the assistant posted |
 | `update_storyboard` | Changes storyboard answers (idea, main character, cast, world, tone, themes, series name) |
 | `set_episode_title` | Renames episode 1 |
 | `write_episode` | Appends to episode 1, or replaces it (replacing needs the current version) |
 | `replace_passage` | Replaces one exact passage that appears once |
 | `review_episode` | The same counted review as the Feedback tab |
+| `check_continuity` | Flags draft names that drift from the story bible, the same check the Feedback rail runs. It uses your stored bible unless the assistant passes a different one |
+| `post_review` | The attached assistant posts its real three-tier review into the series for the studio to show; items stay open until you act on them |
 | `plan_vertical_cut` | The same 9:16 clip plan as the Vertical cut view |
 
 ## Safety and your words
@@ -50,7 +52,9 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 
 ## Check it works
 
-From the `app` folder: `npm run test:mcp` starts the connector, calls every action and checks the link's rules (31 checks).
+From the project root: `npm run test:mcp` starts the connector, calls every action and checks the link's rules (73 checks, or 72 when the computer has no network connection, because one check is skipped).
+
+`npm run test:gate` checks the rules behind the editor's publish gate (`app/lib/gate.mjs`): the name check that keeps gating beside the co-writer's review, which draft a review is current for, and what holds publishing (64 checks).
 
 ## Limits of this version
 

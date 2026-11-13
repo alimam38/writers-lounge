@@ -1,0 +1,49 @@
+// The pure rules behind the publish gate, kept apart from the editor page so they can be tested on their own
+// (npm run test:gate). Each is a plain function of its inputs: no React, no browser storage, no clock. The page
+// (app/create/episode/page.jsx) keeps the state, the storage and the handlers, and calls these.
+
+// A small fingerprint of the draft: FNV-1a (32-bit) over its UTF-16 code units, as an unsigned integer. It
+// must match the connector's (mcp/storyline-mcp.mjs) exactly: post_review stamps the same on its review, so a
+// difference with the current draft says the draft has changed since the review was run.
+export function fingerprint(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+}
+
+/* Which draft the co-writer's review is current for. post_review stamps the draft it was run on (reviewedHash,
+   reviewedLen). The review stays current for that draft, and for the draft after each correction the writer applies
+   exactly as the co-writer suggested; any other edit makes it stale. The second part is the "sanctioned" draft: it
+   starts as the review's own stamp and moves only when the page applies a co-writer correction (fixItem). The page
+   keeps it in this browser as { forHash, forAt, hash, len }, with the review it belongs to (the stamp and the time the
+   review was posted, so a re-review of the very same text starts over too), so a reload does not make a current
+   review look stale. An entry that is for another review, or malformed, is ignored. */
+export const forReview = (s, r) => Boolean(s) && s.forHash === r.reviewedHash && s.forAt === (r.at ?? null) && Number.isInteger(s.hash) && Number.isInteger(s.len);
+export const sanctionOf = (review, stored) => (forReview(stored, review) ? { hash: stored.hash, len: stored.len } : { hash: review.reviewedHash, len: review.reviewedLen });
+export const staleFor = (text, s) => fingerprint(text) !== s.hash || text.length !== s.len;
+
+/* The studio's own name check keeps gating when the co-writer's review is on the rail. Its slips (the draft spells a
+   name differently from the story bible) are worked out from the draft as it is now and put at the top of the
+   co-writer's corrections, tagged floor: they have Fix only, and they go on their own once the drift is gone (the
+   draft changed, or the writer added the draft's spelling to the bible). A slip is not shown twice when the co-writer
+   already shows the same wrong -> right as an open blocker. A co-writer item that blocks nothing, or that the writer
+   has already resolved, does not stand in for it: the draft still drifts, so the slip stays. */
+export const slipKey = (x) => (x.wrong || "") + "|" + (x.right || "");
+export function withFloor(review, slips) {
+  const covered = new Set(review.tier2.filter((x) => x.blocks && x.status === "open" && x.wrong && x.right).map(slipKey));
+  const floor = slips.filter((f) => !covered.has(slipKey(f))).map((f) => ({ ...f, id: "floor:" + f.id, floor: true }));
+  return { ...review, tier2: [...floor, ...review.tier2] };
+}
+// A whole-word match for a span the draft is meant to contain (whole words, so "Marc" doesn't match inside "Marcus").
+export const wordRe = (w, flags) => new RegExp("\\b" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", flags);
+
+/* How many items hold publishing on the review shown (0 when none is). Blocking items hold the gate: tier-3 claims
+   plus tier-2 corrections marked blocks:true (the studio's name slips, or any the co-writer marks). Under the hard
+   gate only a person clears one: Mark reviewed (tier 3), Fix or Keep (tier 2). Routing it to the co-writer does not,
+   so a routed item still holds, and so does any status that isn't one of those. Under the soft gate (a warning only)
+   routing clears it, as it always has, and only an open item counts. */
+export function openBlockersOf(activeReview, hard) {
+  const holds3 = (t) => (hard ? t.status !== "reviewed" : t.status === "open");
+  const holds2 = (t) => t.blocks && (hard ? t.status !== "fixed" && t.status !== "keep" : t.status === "open");
+  return activeReview ? activeReview.tier3.filter(holds3).length + activeReview.tier2.filter(holds2).length : 0;
+}

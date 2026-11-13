@@ -85,3 +85,57 @@
   .voice-list { margin: 0 8px 0 16px; }
   .voice-foot { padding: 16px; }
 }
+
+/* ---------- A3: three-tier feedback rail ---------- */
+/* Card rules use the same `.feedback .fb-list li.` prefix as .fb-row above. `.feedback li` in episode.css sets
+   padding, radius, border and fill at (0,1,1) and would beat a bare .fb-item. */
+.feedback .fb-list li.fb-item { display: flex; flex-direction: column; gap: var(--sp-lg); padding: var(--sp-xl); border: 1px solid var(--c-white-20); border-radius: var(--r-l); background: rgba(255,255,255,.05); }
+/* Tier 3 (needs a person): purple left edge and a faint purple wash. The wash is mixed against transparent, not the
+   white card fill, so the card stays dark enough for --c-tertiary text to hold 4.5:1. The padding offsets the 2px edge. */
+.feedback .fb-list li.fb-item.fb-human { padding-left: calc(var(--sp-xl) - 1px); border-left: 2px solid color-mix(in srgb, var(--c-purple-800) 55%, transparent); background: color-mix(in srgb, var(--c-purple-800) 8%, transparent); }
+/* Resolved: one muted row. Keep this after .fb-human: same specificity, so order lets it reset the edge, wash and padding. */
+.feedback .fb-list li.fb-item.resolved { display: flex; flex-direction: row; align-items: center; gap: var(--sp-lg); padding: 10px var(--sp-xl); border: 1px solid var(--c-white-10); background: rgba(255,255,255,.03); color: var(--c-tertiary); }
+.fb-res-mark { display: inline-flex; flex: none; color: var(--c-neongreen-600); }
+.fb-res-text { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+
+.fb-why { font-size: var(--text-md); line-height: 19px; color: var(--c-primary); overflow-wrap: anywhere; }
+.fb-change { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-lg); font-size: var(--text-sm); line-height: 17px; }
+.fb-wrong { min-width: 0; color: var(--c-tertiary); text-decoration: line-through; overflow-wrap: anywhere; }
+.fb-arrow { flex: none; color: var(--c-tertiary); }
+.fb-right { min-width: 0; color: var(--c-neongreen-600); font-weight: 600; overflow-wrap: anywhere; }
+.fb-line { padding: 6px var(--sp-lg); border-left: 2px solid var(--c-white-20); border-radius: var(--r-m); background: rgba(255,255,255,.04); color: var(--c-secondary); font-size: var(--text-sm); font-style: italic; line-height: 17px; overflow-wrap: anywhere; }
+
+/* Footer wraps on a narrow rail: source on one line, actions under it. */
+.fb-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-lg); }
+.fb-source { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--c-tertiary); font-size: var(--text-xs); letter-spacing: .04em; line-height: 14px; text-transform: uppercase; overflow-wrap: anywhere; }
+.fb-blocks { padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--c-purple-800) 40%, transparent); border-radius: var(--r-full, 9999px); background: color-mix(in srgb, var(--c-purple-800) 14%, transparent); color: var(--c-purple-800); font-size: var(--text-xs); font-weight: 600; letter-spacing: .03em; line-height: 14px; text-transform: uppercase; white-space: nowrap; }
+.fb-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+
+/* Buttons: modifiers layer on .fb-mini. Shape is shared with the bare .fb-mini (Keep) inside .fb-acts so the group matches. */
+.fb-acts .fb-mini, .fb-mini.fb-apply, .fb-mini.fb-ghost, .fb-mini.fb-route { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: auto; min-height: 26px; padding: 0 10px; border-radius: var(--r-m); font-size: var(--text-sm); white-space: nowrap; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+.fb-mini.fb-apply { border-color: var(--c-neongreen-600); color: var(--c-neongreen-600); }
+.fb-mini.fb-apply:hover { background: color-mix(in srgb, var(--c-neongreen-600) 14%, transparent); }
+.fb-mini.fb-ghost { border-color: var(--c-white-20); background: transparent; color: var(--c-secondary); }
+.fb-mini.fb-ghost:hover { background: var(--c-white-10); color: var(--c-primary); }
+.fb-mini.fb-route { border-color: var(--c-purple-800); color: var(--c-purple-800); }
+.fb-mini.fb-route:hover { background: color-mix(in srgb, var(--c-purple-800) 14%, transparent); }
+.fb-mini.fb-ghost svg, .fb-mini.fb-route svg { flex: none; width: 13px; height: 13px; vertical-align: middle; }
+
+/* ---------- A6: provenance banner above the tiers ---------- */
+/* Says which engine produced what follows. The co-writer's read takes the purple accent that the human-held items use; the plain count stays muted.
+   The first .fb-head's 2px top margin only applies when it is the first child, so with a banner above it the normal 14px gives the gap. */
+.fb-prov { padding: var(--sp-lg) var(--sp-xl); border: 1px solid var(--c-white-10); border-radius: var(--r-l); font-size: var(--text-sm); line-height: 17px; overflow-wrap: anywhere; }
+.fb-prov-ai { padding-left: calc(var(--sp-xl) - 1px); border-left: 2px solid color-mix(in srgb, var(--c-purple-800) 55%, transparent); background: color-mix(in srgb, var(--c-purple-800) 8%, transparent); color: var(--c-primary); }
+.fb-prov-counted { background: rgba(255,255,255,.03); color: var(--c-secondary); }
+/* A co-writer review run on an earlier draft: a second line under the banner (it carries both classes, so it shares the box),
+   with a dashed edge and a faint red wash from the existing red token to read as a warning without shouting. */
+.fb-prov-stale { margin-top: var(--sp-lg); border: 1px dashed color-mix(in srgb, var(--c-red-500) 55%, transparent); background: color-mix(in srgb, var(--c-red-500) 8%, transparent); color: var(--c-primary); }
+
+/* ---------- Governance: the studio's name check, and routed items that still hold ---------- */
+/* A neutral tag beside "Holds publishing" so a name slip from the studio's own check is not read as the co-writer's finding. */
+.fb-origin { padding: 1px 7px; border: 1px solid var(--c-white-20); border-radius: var(--r-full, 9999px); color: var(--c-secondary); font-size: var(--text-xs); font-weight: 600; letter-spacing: .03em; line-height: 14px; text-transform: uppercase; white-space: nowrap; }
+/* Under the hard gate an item routed to the co-writer is still a holding card (purple edge and wash from .fb-human); this line says why. */
+.fb-routed { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--c-purple-800); font-size: var(--text-sm); line-height: 17px; overflow-wrap: anywhere; }
+.fb-routed svg { flex: none; }
+/* What else resolves a name slip besides Fix. */
+.fb-hint { margin: 0; color: var(--c-tertiary); font-size: var(--text-sm); line-height: 17px; overflow-wrap: anywhere; }
