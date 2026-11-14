@@ -1,0 +1,28 @@
+# Work log
+
+Append-only. Newest entries at the bottom.
+
+---
+
+## [2026-11-13] setup | docs/ wiki scaffolded
+
+- Categories: concepts - architecture - subsystems - decisions - reference - operations - history
+- Baseline commit: `d9a737e`
+- Created: `docs/{CLAUDE,index,log}.md`, `raw/`, 4 `.claude/commands/docs-*`,
+  and `.claude/scripts/docs-lint.py`
+
+## [2026-11-13] grow | first page: operations/running
+
+- Started in grow mode (`docs-mode: grow`).
+- Wrote `operations/running.md` from the code (not from the existing design docs):
+  `package.json`, `mcp/storyline-mcp.mjs`, `mcp/README.md`, `.claude/launch.json`,
+  `next.config.mjs`, `app/lib/eval/capture.mjs`. Covers running the studio (static export),
+  the MCP connector (stdio + `:4723` link, registration), the eval harness, and the test
+  gates. Verified_at `d9a737e`.
+- Traps recorded: `.claude/launch.json` runs `npm run dev` but no `dev` script exists;
+  `:4723` port-in-use silently drops the editor link; absolute Windows registration path;
+  `capture.mjs` exits 0 even on a CONCERN scorecard.
+- The five pre-existing `docs/*.md` design documents were left as-is (listed under "Design
+  notes" in `index.md`); a later full `/project-docs-setup` would fold them into pages.
+- Filled `CLAUDE.md`: change->page table, security notes, release-commands left empty
+  (static export, no deploy command).

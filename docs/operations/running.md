@@ -1,0 +1,195 @@
+---
+title: Running Storyline
+type: operation
+created: 2026-11-13
+updated: 2026-11-13
+sources:
+  - code: package.json
+  - code: mcp/storyline-mcp.mjs
+  - code: mcp/README.md
+  - code: .claude/launch.json
+  - code: next.config.mjs
+  - code: app/lib/eval/capture.mjs
+verified_at: d9a737e
+---
+
+# Running Storyline
+
+The process sheet for running every part of this repository. "The program" is three
+runnable things, kept separate here because they run differently:
+
+1. **The studio** — the Next.js browser app (a static export).
+2. **The MCP connector** — one Node process that is the co-writer's hands: it speaks MCP
+   to an attached Claude *and* serves the studio's live editor link.
+3. **The eval harness** — scores a model as a co-writer so models can be compared.
+
+Plus the **test gates** that prove a change is sound.
+
+## Prerequisites
+
+- **Node.js 18 or newer** (`node --version`). `mcp/README.md:7`.
+- Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
+  checked in).
+- The npm scripts, verbatim from `package.json:6-10` — there is **no `dev`, `start`, or
+  `lint` script**:
+
+  | Script | Command | What it does |
+  |---|---|---|
+  | `build` | `next build` | Builds the studio as a static export into `out/`. |
+  | `mcp` | `node mcp/storyline-mcp.mjs` | Runs the connector standalone. |
+  | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
+  | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
+  | `test:eval` | `node app/lib/eval/eval.test.mjs` | Eval-scorer self-test. |
+
+## 1. The studio (browser app)
+
+Next.js is configured for **static export** (`next.config.mjs:3` `output: "export"`,
+`trailingSlash: true`), so a build produces a plain static site, not a server.
+
+**Build it:**
+
+```bash
+npm run build
+```
+
+The site lands in `out/` at the repo root (`out/` is gitignored, `.gitignore:6`). Serve
+that folder with any static server to view it, for example `npx serve out`, then open the
+URL it prints.
+
+**For live development** (hot reload), Next.js provides `next dev` even though this repo
+has no script for it:
+
+```bash
+npx next dev -p 3000
+```
+
+> ⚠️ `.claude/launch.json` defines one configuration named `writers-lounge` that runs
+> `npm run dev` on port 3000, but **`package.json` has no `dev` script** — so the editor's
+> Run button / that launch config fails. Use `npx next dev` for a live server, or
+> `npm run build` + serve `out/`. (Fixing this means either adding a `dev` script to
+> `package.json` or pointing the launch config at `npx next dev`.)
+
+> ⚠️ Because the export uses `trailingSlash: true`, routes are directory-style
+> (`/create/`). Opening the built HTML by `file://` can break navigation and asset paths;
+> serve `out/` over http instead.
+
+## 2. The MCP connector
+
+One file, no dependencies: `mcp/storyline-mcp.mjs`. A normal launch starts **two things at
+once** (`mcp/storyline-mcp.mjs:499-503`): MCP over stdio *and* the studio's editor link on
+`127.0.0.1:4723`.
+
+- **MCP over stdio** — how an attached Claude (Claude Code or Desktop) calls the nine
+  tools (`get_series`, `update_storyboard`, `set_episode_title`, `write_episode`,
+  `replace_passage`, `review_episode`, `check_continuity`, `post_review`,
+  `plan_vertical_cut`).
+- **The editor link** — an HTTP server the browser studio talks to so the co-writer's work
+  appears in the editor.
+
+**Run it standalone** (for testing, or to hold the editor link open):
+
+```bash
+npm run mcp
+```
+
+**Register it with an MCP client** — this is a fresh add (the connector is not registered
+anywhere yet), not a repoint. The absolute path must match where the repo lives
+(`mcp/README.md:9-28`).
+
+- **Claude Code**, run once in a terminal:
+
+  ```bash
+  claude mcp add storyline -- node "C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs"
+  ```
+
+- **Claude Desktop** — Settings → Developer → Edit config, merge into `mcpServers`, save,
+  restart:
+
+  ```json
+  {
+    "mcpServers": {
+      "storyline": {
+        "command": "node",
+        "args": ["C:\\Users\\alima\\Code\\writers-lounge\\mcp\\storyline-mcp.mjs"]
+      }
+    }
+  }
+  ```
+
+Registering the server is what spawns the connector; the `:4723` link rides along in the
+same process. Then open the studio editor, choose **⋮ → Connect AI assistant**, and turn
+the switch on — the top bar shows **ASSISTANT LINKED** (`mcp/README.md:29`).
+
+**Series data** lives at `%USERPROFILE%\.storyline\series.json`, keeping the last 20
+versions (`mcp/storyline-mcp.mjs:28-29`, `mcp/README.md:51`). Override with env vars:
+`STORYLINE_DATA` (data dir), `STORYLINE_PORT` (link port — the editor expects 4723),
+`STORYLINE_NO_LINK=1` (start stdio only, no `:4723` link).
+
+> ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
+> "Port … is in use, so the editor link is off in this copy" and **the studio will not
+> link**, though the attached Claude's stdio tools still work
+> (`mcp/storyline-mcp.mjs:493`). If the studio won't link, check that port first.
+
+> ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
+> update the path** in the `claude mcp add` command / Desktop config, or the client will
+> spawn nothing (`mcp/README.md:28`).
+
+> ⚠️ Requests to the `:4723` link must carry an `x-storyline` header and come from
+> `127.0.0.1` only (`mcp/storyline-mcp.mjs:8-9`). It is not reachable off the machine by
+> design; do not expose it.
+
+## 3. The eval harness (compare models)
+
+Scores a model's `post_review` output against the honesty rules so you can compare
+co-writer models. Source: `app/lib/eval/capture.mjs`; design in `docs/co-writer-eval.md`.
+
+**Check the plumbing with no key:**
+
+```bash
+node app/lib/eval/capture.mjs --dry-run
+```
+
+**Run a real model** — set your key first (from `.env`, never committed; it lasts for that
+terminal only):
+
+```bash
+export POE_API_KEY=...            # Git Bash
+```
+```powershell
+$env:POE_API_KEY = "..."          # PowerShell
+```
+```bash
+node app/lib/eval/capture.mjs --model claude-sonnet-4.6
+```
+
+It reviews all seven fixtures, saves `app/lib/eval/runs/<model>.json` (gitignored), and
+prints a scorecard. Repeat per model and read the cards side by side on fabrication
+(must be 0), grounding, catch, and routing. `curl -H "Authorization: Bearer $POE_API_KEY"
+https://api.poe.com/v1/models` lists model names (PowerShell: `curl.exe`).
+
+Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>`,
+`--base-url <url>` (any OpenAI-compatible endpoint; default `https://api.poe.com/v1`),
+`--key-env <NAME>` (names a *different* env var — give the name, never the key).
+`node app/lib/eval/run.mjs <file>` re-scores a saved run.
+
+> ⚠️ `capture.mjs` exits 0 even when the scorecard says CONCERN — it is a *measurement*
+> tool, not a pass/fail gate. Read the scorecard, not just the exit code. The CI gate is
+> `npm run test:eval`, which does exit non-zero on failure.
+
+> ⚠️ The key is read from the env var and only ever enters the `Authorization` header —
+> it is never printed or saved. Keep it that way: never pass a key as a flag value, and
+> never commit `.env`.
+
+## 4. Test gates
+
+Run from the repo root before calling a change done:
+
+```bash
+npm run test:mcp      # 73 checks (72 with no network) — mcp/README.md:55
+npm run test:gate     # 64 checks — mcp/README.md:57
+npm run test:eval     # eval-scorer self-test
+npm run build         # must exit 0
+```
+
+All four green is the bar for the co-writer arc. `test:eval` is the honest gate for the
+eval itself (`capture.mjs --dry-run` only checks plumbing).
