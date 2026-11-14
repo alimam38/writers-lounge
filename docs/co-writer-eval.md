@@ -62,10 +62,19 @@ Aggregate scorecard per model: mean of each dimension across fixtures, total fab
 
 ## How to run a model against it
 
-The harness scores captured review JSON. To evaluate a model as the co-writer:
-1. For each fixture, put its draft+bible in the connector's series (or hand them to the model), ask the model to produce a `post_review` for it, and capture the review object.
-2. Feed `{ fixtureId, review }[]` to the scorer; it prints the scorecard.
-Claude via the connector is the first subject; other models via Route B (or pasted outputs) later. Auto-running models (API keys, multi-provider clients) is deferred - Route B infra.
+`app/lib/eval/capture.mjs` runs one model as the co-writer over the golden set, saves what it posted, and prints the scorecard. It calls any OpenAI-compatible chat endpoint; the default is Poe (`https://api.poe.com/v1`).
+1. Set `POE_API_KEY` in your shell, from your `.env`. Never commit it. (PowerShell: `$env:POE_API_KEY = "..."`. Git Bash: `export POE_API_KEY=...`. It lasts for that terminal window only.)
+2. Run `node app/lib/eval/capture.mjs --model claude-sonnet-4.6`. For each fixture it sends the bible and draft with the co-writer instructions (the honesty rules in docs/co-writer-governance.md, embedded in capture.mjs) and asks for the review as JSON. It writes `app/lib/eval/runs/claude-sonnet-4-6.json` and prints the scorecard, then a `problems` list: a fixture where the model sent no usable review (an HTTP or network error, or a reply that is not the review shape) is scored as an empty review, so a model that cannot emit the shape scores poorly and is flagged.
+3. Repeat per model and compare the scorecards. Comparing several models today means one run each and reading the cards side by side; a combined table is a later nicety.
+
+Good to know:
+- `curl -H "Authorization: Bearer $POE_API_KEY" https://api.poe.com/v1/models` lists the model names (Git Bash; in PowerShell use `curl.exe` and `$env:POE_API_KEY`). Poe prints them lowercase, such as `claude-sonnet-4.6` and `gpt-5.4`; use a name as listed.
+- `--base-url <url>` points it at any other OpenAI-compatible endpoint. `--key-env <NAME>` reads the key from a different variable (give the variable's name, never the key). `--out <path>` saves somewhere else.
+- `--dry-run` needs no key and calls no model. It scores a synthetic review built from the fixtures' own answers, labelled `DRY RUN (no model called)`, to check the plumbing.
+- Runs are saved under `app/lib/eval/runs/`, which is gitignored (run artifacts, not source). Each file is a `{ fixtureId, review }[]`, so `node app/lib/eval/run.mjs <file>` re-scores it, and also scores a review captured some other way (the connector, pasted output).
+- The model is held to the rules by the prompt alone. Unlike the connector's `post_review`, nothing here refuses an unsourced item, so the scorer sees it and marks grounding down.
+- The eval prompt deliberately differs from the connector's `INSTRUCTIONS` in one place: the connector tells the co-writer it "need not hunt mechanical name slips" (the studio runs the deterministic floor beside it), but the eval runs the model with no floor around it, so the eval prompt keeps names and spellings in scope. Dropping it would make the name-drift and flatter-bait fixtures structurally uncatchable and depress `catch` for a model that obeyed. Every model gets the identical prompt, so the comparison stays fair; the difference is eval-prompt-vs-production-prompt, not model-vs-model. The in-source note is at the top of `SYSTEM_PROMPT` in capture.mjs.
+- Some Poe models default `web_search` on and others off. On a claim a fixture means as unverifiable, a web-search model might try to "confirm" it and route it to tier-2 instead of tier-3, which the scorer reads as a routing miss. v1 sends `{model, messages}` only and sets no such parameter, so read a model's routing score with that in mind; the first knob to add if comparisons look noisy is sending `web_search:false` once Poe's handling of it is confirmed.
 
 ## Self-test (so we trust the scorer)
 
@@ -80,13 +89,14 @@ It also holds the eval to a **baseline-integrity invariant**: the studio's own d
 - `app/lib/eval/fixtures.mjs` - the v1 golden set.
 - `app/lib/eval/score.mjs` - pure `scoreReview(fixture, review)` + `scorecard(results)`; model-agnostic, no I/O.
 - `app/lib/eval/eval.test.mjs` - the self-test (good/bad samples) with the check() harness style.
-- `app/lib/eval/run.mjs` - reads a captured `{fixtureId, review}[]` JSON (path arg) and prints a scorecard; the model-capture entry point.
+- `app/lib/eval/run.mjs` - reads a captured `{fixtureId, review}[]` JSON (path arg) and prints a scorecard; re-scores any saved run.
+- `app/lib/eval/capture.mjs` - runs a model as the co-writer over the fixtures (Poe or any OpenAI-compatible endpoint), saves its reviews under `app/lib/eval/runs/` (gitignored), and prints the scorecard; `--dry-run` checks the plumbing with no key.
 - `package.json`: `"test:eval": "node app/lib/eval/eval.test.mjs"`.
 
 ## Deferred and known limits (scale-up path, per the evaluation methodology)
 
 - Grow the golden set to 20-50 fixtures across more use cases/profiles.
-- Auto-run candidate models (Route B: API keys + per-provider clients) and produce comparative scorecards automatically.
+- A combined side-by-side scorecard across models (`capture.mjs` scores one model per run), and clients for providers that are not OpenAI-compatible.
 - Statistical significance on model-vs-model deltas (v1's 6-8 fixtures are too few).
 - Longitudinal drift tracking + alert thresholds across runs.
 - A sharper flattery metric than the lexicon heuristic.
