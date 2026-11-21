@@ -4,7 +4,7 @@
 // Contract and Earnings rungs are honest placeholders, locked and with no figures,
 // until a real signal exists.
 
-const MILESTONES = [10000, 30000, 50000, 70000, 90000, 110000];
+export const MILESTONES = [10000, 30000, 50000, 70000, 90000, 110000];
 const fmtK = (n) => (n % 1000 === 0 ? n / 1000 + "K" : n.toLocaleString());
 
 const Check = () => (

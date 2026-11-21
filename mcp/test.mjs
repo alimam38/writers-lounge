@@ -98,11 +98,25 @@ try {
   check(told.trim() !== "" && unmet.length === 0,
     "initialize returns instructions: the usage guidance plus the co-writer discipline (bible, never invent, tier2 grounded in a source, name check left to the studio, tier3 for the unverifiable, no flattery, items open, routing does not clear, help verify a routed claim, stale and re-read)",
     told.trim() === "" ? "instructions is missing or empty" : `missing: ${unmet.join(", ")}`);
+  // The drafting brief: what a requested draft must be. Each pattern is one rule a rewrite must not drop.
+  const briefUnmet = Object.entries({
+    "draftRequest is the ask": /draftRequest[^.]*the writer's ask/,
+    "fulfil with write_episode, then stop": /fulfil it with write_episode, then stop/,
+    "length 1,800 to 2,000": /1,800 to 2,000 words/,
+    "never under 1,000": /never under 1,000/,
+    "follow the plan in order": /Follow the plan: its scenes in order/,
+    "dramatise beats in action and dialogue": /action and dialogue/,
+    "no summary sentences": /no summary sentences/,
+    "open inside the first scene": /Open inside the first scene/,
+    "end on the cliffhanger": /End on the plan's cliffhanger/,
+    "no headings or beat notes": /Do not include scene headings or beat notes/,
+  }).filter(([, rule]) => !rule.test(told)).map(([name]) => name);
+  check(briefUnmet.length === 0 && !told.includes(String.fromCharCode(0x2014)), "initialize instructions carry the drafting brief (draftRequest, length, plan order, dialogue, cliffhanger, no beat notes) with no em dash", `missing: ${briefUnmet.join(", ")}`);
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name).sort();
-  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "plan_vertical_cut", "post_review", "replace_passage", "review_episode", "set_episode_title", "update_storyboard", "write_episode"]), "nine actions listed", names.join(","));
+  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "plan_vertical_cut", "post_review", "replace_passage", "review_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "ten actions listed", names.join(","));
   check(list.result.tools.every((t) => t.inputSchema?.type === "object" && t.description), "every action has a description and an input schema");
 
   let r = await call("get_series");
@@ -483,6 +497,114 @@ try {
   check(!r.isError && ["tier1", "tier2", "tier3"].every((t) => h.body.aiReview[t][0].id === "x") && h.body.version === beforeDupes.version + 1,
     "the same id in different tiers is allowed, and a clean review still stores", JSON.stringify(r).slice(0, 200));
 
+  // ---- Drafting: the plan and the draft request ----
+  // A series file saved before these existed has neither field: get_series and the link read both as null.
+  const beforePlanFile = JSON.parse(readFileSync(seriesFile, "utf8"));
+  delete beforePlanFile.plan; delete beforePlanFile.draftRequest;
+  writeFileSync(seriesFile, JSON.stringify(beforePlanFile));
+  const gsOld = (await call("get_series")).structuredContent;
+  h = await getLink();
+  const vOld = await currentVersion();
+  r = await call("set_episode_title", { title: "The Letter", expected_version: vOld });
+  const savedOld = JSON.parse(readFileSync(seriesFile, "utf8"));
+  check(gsOld.plan === null && gsOld.draftRequest === null && h.status === 200 && h.body.plan === null && h.body.draftRequest === null
+    && !r.isError && "plan" in savedOld && savedOld.plan === null && "draftRequest" in savedOld && savedOld.draftRequest === null,
+  "a series file with no plan or draftRequest reads both as null (get_series and the link), and the next save writes them as null", JSON.stringify({ plan: gsOld.plan, dr: gsOld.draftRequest, link: [h.body.plan, h.body.draftRequest], saved: [savedOld.plan, savedOld.draftRequest] }));
+
+  const plan = {
+    idea: { title: "The First Crack", setup: "Open in a grey coastal town.", stakes: "Mara could lose the archive.", cliff: "Theo is already on the way." },
+    scenes: [
+      { n: 1, place: "The archive, a grey coastal town", beats: ["We meet Mara on an ordinary day.", "A letter arrives."] },
+      { place: "The lighthouse", beats: ["Mara opens the letter.", "", "She decides to stay."] },
+    ],
+    range: "1,800-2,000 words",
+    chosenAt: "2026-11-16T10:00:00.000Z",
+  };
+  const planStored = { ...plan, scenes: [plan.scenes[0], { n: 2, place: "The lighthouse", beats: ["Mara opens the letter.", "She decides to stay."] }] };
+
+  // set_plan needs the version, and an edit on an old version is refused with nothing stored.
+  const vPlan = await currentVersion();
+  const noVersion = await call("set_plan", { plan });
+  const stalePlan = await call("set_plan", { plan, expected_version: vPlan - 1 });
+  const afterStale = (await call("get_series")).structuredContent;
+  check(noVersion.isError && /expected_version/.test(noVersion.content[0].text) && stalePlan.isError && /changed since version/.test(stalePlan.content[0].text)
+    && afterStale.version === vPlan && afterStale.plan === null,
+  "set_plan without expected_version, or on an old version, is refused and stores nothing", JSON.stringify([noVersion.content?.[0]?.text, stalePlan.content?.[0]?.text]));
+
+  // A round trip: set_plan stores it (scene numbers filled in, blank beats dropped), get_series and the link serve it.
+  r = await call("set_plan", { plan, expected_version: vPlan });
+  const gsPlan = (await call("get_series")).structuredContent;
+  h = await getLink();
+  check(!r.isError && r.structuredContent.version === vPlan + 1 && isDeepStrictEqual(r.structuredContent.plan, planStored) && isDeepStrictEqual(gsPlan.plan, planStored)
+    && isDeepStrictEqual(h.body.plan, planStored) && gsPlan.changed_by === "assistant",
+  "set_plan round-trips through get_series and the link (scene numbers filled in, blank beats dropped)", JSON.stringify(gsPlan.plan).slice(0, 300));
+
+  // A malformed plan is refused whole, every problem named, nothing stored.
+  const badPlan = await call("set_plan", { plan: { idea: { setup: "No title." }, scenes: [] }, expected_version: vPlan + 1 });
+  const badScene = await call("set_plan", { plan: { idea: { title: "T" }, scenes: [{ place: 3, beats: [] }] }, expected_version: vPlan + 1 });
+  const afterBad = (await call("get_series")).structuredContent;
+  check(badPlan.isError && /plan\.idea\.title/.test(badPlan.content[0].text) && /plan\.scenes must be/.test(badPlan.content[0].text)
+    && badScene.isError && /scenes\[0\]\.place/.test(badScene.content[0].text) && /scenes\[0\]\.beats/.test(badScene.content[0].text)
+    && afterBad.version === vPlan + 1 && isDeepStrictEqual(afterBad.plan, planStored),
+  "a malformed plan is refused with every problem named, and nothing is stored", JSON.stringify([badPlan.content?.[0]?.text, badScene.content?.[0]?.text]));
+
+  // The studio's PUT carries the plan and the draft request; the request's minWords never goes under 1,000.
+  const request1 = { id: "dr-1", requestedAt: "2026-11-16T10:05:00.000Z", scenes: "all", mode: "full", range: "1,800-2,000 words", minWords: 400, note: "Write the full episode from the plan." };
+  const studioPlan = { ...plan, idea: { ...plan.idea, title: "A Door Left Open" } };
+  let vNow = await currentVersion();
+  h = await putLink({ base_version: vNow, plan: studioPlan, draftRequest: request1 });
+  const putOk = h.status === 200 && h.body.version === vNow + 1;
+  h = await getLink();
+  const gsReq = (await call("get_series")).structuredContent;
+  check(putOk && h.body.plan?.idea.title === "A Door Left Open" && isDeepStrictEqual(h.body.draftRequest, { ...request1, minWords: 1000 })
+    && isDeepStrictEqual(gsReq.draftRequest, h.body.draftRequest) && isDeepStrictEqual(gsReq.plan, h.body.plan) && gsReq.changed_by === "writer",
+  "a PUT carrying plan and draftRequest is accepted, both are served back, and minWords is raised to 1,000", JSON.stringify(h.body.draftRequest));
+
+  // A malformed plan or request on the link is a 400 and saves nothing (not even the text sent beside it).
+  vNow = await currentVersion();
+  const badPut1 = await putLink({ base_version: vNow, text: "Should not land.", plan: { idea: {}, scenes: "nope" } });
+  const badPut2 = await putLink({ base_version: vNow, draftRequest: { id: "x", mode: "everything", scenes: [0] } });
+  const afterBadPut = (await getLink()).body;
+  check(badPut1.status === 400 && /plan\.idea\.title/.test(badPut1.body?.error || "") && badPut2.status === 400 && /draftRequest\.mode/.test(badPut2.body?.error || "") && /draftRequest\.scenes/.test(badPut2.body?.error || "")
+    && afterBadPut.version === vNow && !afterBadPut.text.includes("Should not land.") && isDeepStrictEqual(afterBadPut.draftRequest, { ...request1, minWords: 1000 }),
+  "a malformed plan or draftRequest on the link gets a 400 naming the problems, and nothing in that PUT is saved", JSON.stringify([badPut1.body, badPut2.body]));
+
+  // A refused (stale) PUT returns the plan and the request, so the editor can adopt them as from a GET.
+  h = await putLink({ base_version: vNow - 1, text: "A stale edit." });
+  check(h.status === 409 && h.body.plan?.idea.title === "A Door Left Open" && h.body.draftRequest?.id === "dr-1",
+    "a refused (stale) editor edit returns the plan and the draft request along with the story");
+
+  // replace_passage does not fulfil a request; write_episode does: it clears the request and logs who fulfilled it.
+  await call("write_episode", { text: "Scene one opens on the archive steps.", mode: "append" }).then(() => null); // fulfils dr-1
+  const cleared1 = (await call("get_series")).structuredContent;
+  const file1 = JSON.parse(readFileSync(seriesFile, "utf8"));
+  vNow = cleared1.version;
+  h = await putLink({ base_version: vNow, draftRequest: { ...request1, id: "dr-2", mode: "scene", scenes: [2, 1, 2] } });
+  const req2Saved = h.status === 200;
+  await call("replace_passage", { find: "archive steps", replace: "archive's front steps" });
+  const stillOpen = (await call("get_series")).structuredContent;
+  r = await call("write_episode", { text: "Mara climbed the lighthouse stair.", mode: "replace", expected_version: stillOpen.version });
+  const cleared2 = (await call("get_series")).structuredContent;
+  const file2 = JSON.parse(readFileSync(seriesFile, "utf8"));
+  const logged = file2.history[0].draftRequest;
+  check(cleared1.draftRequest === null && file1.history[0].draftRequest?.id === "dr-1" && file1.history[0].draftRequest.fulfilledBy === "co-writer"
+    && req2Saved && isDeepStrictEqual(stillOpen.draftRequest?.scenes, [1, 2]) && stillOpen.draftRequest.mode === "scene"
+    && !r.isError && r.structuredContent.fulfilledRequest === "dr-2" && cleared2.draftRequest === null && cleared2.episode.text === "Mara climbed the lighthouse stair."
+    && logged?.id === "dr-2" && logged.fulfilledBy === "co-writer" && logged.fulfilledVersion === cleared2.version && typeof logged.fulfilledAt === "string"
+    && cleared2.plan?.idea.title === "A Door Left Open",
+  "write_episode (append or replace) clears the draftRequest and records fulfilledBy co-writer in history; replace_passage leaves it open; the plan stays", JSON.stringify({ c1: cleared1.draftRequest, h1: file1.history[0].draftRequest, still: stillOpen.draftRequest, logged }));
+
+  // A write with no request open records none, and the writer cancels a request by sending null.
+  r = await call("write_episode", { text: "One more line.", mode: "append" });
+  const file3 = JSON.parse(readFileSync(seriesFile, "utf8"));
+  vNow = await currentVersion();
+  h = await putLink({ base_version: vNow, draftRequest: { ...request1, id: "dr-3" } });
+  const opened3 = (await getLink()).body.draftRequest?.id === "dr-3";
+  h = await putLink({ base_version: vNow + 1, draftRequest: null });
+  const cancelled = (await getLink()).body;
+  check(!r.isError && !("fulfilledRequest" in r.structuredContent) && !("draftRequest" in file3.history[0]) && opened3 && h.status === 200 && cancelled.draftRequest === null && cancelled.plan?.idea.title === "A Door Left Open",
+    "a write with no open request records none, and a PUT with draftRequest null cancels the request (the plan is kept)", JSON.stringify({ hist: file3.history[0].draftRequest, cancelled: cancelled.draftRequest }));
+
   // Valid JSON that isn't an object used to crash the connector (it read base_version off null). This check and
   // the ones after it go last on purpose: if one regresses, the connector dies and nothing after it could run.
   const refusedBodies = [];
@@ -583,7 +705,7 @@ try {
   const waitPing = reply(idPing), waitList = reply(idList);
   child.stdin.write(JSON.stringify([{ jsonrpc: "2.0", id: idPing, method: "ping" }, { jsonrpc: "2.0", id: idList, method: "tools/list" }]) + "\n");
   const [answerPing, answerList] = await Promise.all([waitPing, waitList]).catch(() => [null, null]);
-  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 9,
+  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 10,
     "a batch of well-formed requests still gets one answer for each", JSON.stringify({ answerPing, tools: answerList?.result?.tools?.length }));
 } catch (e) {
   check(false, "test ran to the end", e.stack);

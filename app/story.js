@@ -96,7 +96,18 @@ export function bibleFromAnswers(answers) {
   }));
 }
 
-const lower = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1).replace(/[.?!]$/, "") : "");
+// Fits the writer's words mid-sentence: a trailing full stop goes, and a leading article, pronoun or
+// other word that is never a name is lowercased ("The harbour" -> "the harbour"). Anything else keeps
+// its capital, so a proper noun ("Calder Point") stays as the writer wrote it.
+const LEADING = /^(The|A|An|He|She|They|It|Its|His|Her|Their|Our|My|This|That|These|Those|In|On|At)\b/;
+export const lower = (t) => {
+  if (!t) return "";
+  const s = t.replace(/[.?!]$/, "");
+  return LEADING.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+};
+// Tone and themes are descriptive phrases ("Quiet and tense", "What do we owe the past?"), not names, so
+// their first letter is always lowered to sit mid-sentence.
+export const phrase = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1).replace(/[.?!]$/, "") : "");
 const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : "");
 
 // The words every scripted piece below is built from: only what the writer said.
@@ -111,8 +122,8 @@ function parts(answers) {
     world,
     place: (answers.world || "Their everyday world").split(/[,.;]/)[0].trim(),
     idea: lower(answers.idea) || "the story's big change",
-    tone: lower(answers.tone) || "true to your story",
-    theme: lower(answers.themes),
+    tone: phrase(answers.tone) || "true to your story",
+    theme: phrase(answers.themes),
   };
 }
 
@@ -210,8 +221,10 @@ export function arcsFrom(answers) {
   ];
 }
 
-// A scripted first draft, scene by scene, expanded from the outline's beats. It is a starting
-// point for the writer to rewrite, never a finished episode.
+// A scripted scaffold, scene by scene, laid out from the outline's beats. Each beat is a bracketed
+// note on its own paragraph ("[Beat: ...]") for the writer to write, set among a few fixed lines of
+// prose; it is not a written episode. The real draft is the co-writer's, written through the link.
+export const beatNote = (b) => `[Beat: ${String(b).trim().replace(/[.?!]$/, "")}]`;
 export function draftScenes(outline, answers) {
   const p = parts(answers);
   const feel = p.tone;
@@ -219,7 +232,7 @@ export function draftScenes(outline, answers) {
     const paras = [];
     if (i === 0) paras.push(`The day started like any other in ${p.world}. ${cap(p.lead)} had stopped expecting anything else.`);
     s.beats.forEach((b, j) => {
-      if (!(outline.plan || []).includes(b)) paras.push(b);
+      paras.push(beatNote(b));
       if (j === 0 && i === 0) paras.push(`Nothing about the morning felt important. That was the problem: nothing had felt important for a long time, and ${p.lead} was tired of pretending otherwise.`);
       if (j === 0 && i === 1) paras.push(`For a moment, ${p.lead} didn't move. The air felt different here, ${feel}, as if the place had been waiting for someone and had finally decided who.`);
       if (j === 1 && i === 1) paras.push(`"This isn't happening," ${p.lead} said quietly, to nobody. The silence that answered was worse than any reply.`);
