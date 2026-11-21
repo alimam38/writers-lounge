@@ -12,7 +12,7 @@
 .smap-block { min-width: 0; }
 .smap-svg { display: block; width: 100%; min-width: 800px; height: auto; overflow: visible; }
 /* Phone width: the drawings keep a readable size and scroll sideways; on desktop they fill the panel. */
-.smap-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; padding: 0 var(--sp-md); }
+.smap-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; padding: 0 var(--sp-md); scrollbar-width: thin; scrollbar-color: var(--c-white-20) transparent; }
 .smap-scroll:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 2px; }
 .smap-caption { margin: 0 0 var(--sp-lg); font-size: var(--text-md); line-height: var(--lead-md); color: var(--c-secondary); }
 

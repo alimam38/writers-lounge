@@ -60,7 +60,10 @@ export default function SeriesMapPage() {
 
   return (
     <main className="app-shell dash smap-page">
-      <header className="top"><div className="top-inner">
+      <header className="top">
+        <div className="top-blur" aria-hidden="true" />
+        <div className="top-fade" aria-hidden="true" />
+        <div className="top-inner">
         <section className="top-left"><Logo /></section>
         <div className="top-right dash-right">
           <span className="dash-avatar" aria-label={user?.name ? `Signed in as ${user.name}` : "Your profile"}>{initial}</span>

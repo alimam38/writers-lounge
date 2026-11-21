@@ -52,7 +52,10 @@ export default function Dashboard() {
 
   return (
     <main className="app-shell dash">
-      <header className="top"><div className="top-inner">
+      <header className="top">
+        <div className="top-blur" aria-hidden="true" />
+        <div className="top-fade" aria-hidden="true" />
+        <div className="top-inner">
         <section className="top-left"><Logo /></section>
         <nav className="top-nav" aria-label="Main">
           <div className="top-nav-inner surface">
