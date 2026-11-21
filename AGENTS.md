@@ -5,7 +5,7 @@
 
 ### Implicit Rules
 - Repo C:\Users\alima\Code\writers-lounge is the real A6 home (Next.js 15.5.29 static export, output:export, trailingSlash). Dropbox 'Craft Anything\Writer's Lounge' + C:\Users\alima\Projects\writers-lounge are OTHER copies — canonical-copy unresolved; A6 all in Code. Session env working dir flipped to Dropbox writing-studio (single-HTML studio, DIFFERENT artifact) — do NOT build A6 there
-- Scripts: only build, mcp, test:mcp, test:gate in root package.json; NO dev script (.claude/launch.json references npm run dev which does not exist); test:mcp = node mcp/test.mjs, test:gate = node app/lib/gate.test.mjs, both run from ROOT not app/
+- Scripts: only build, mcp, test:mcp, test:gate in root package.json; NO dev script (.claude/launch.json runs npx next dev -p 3000); test:mcp = node mcp/test.mjs, test:gate = node app/lib/gate.test.mjs, both run from ROOT not app/
 - test:mcp count is machine-conditional: 73 with non-loopback IPv4, 72 without (one SKIP)
 - No em-dashes in UI copy; CSS tokens on :root; no innerHTML (JSX/createElement only)
 - External-facing name = Aliman Neal in full

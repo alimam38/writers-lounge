@@ -68,11 +68,10 @@ has no script for it:
 npx next dev -p 3000
 ```
 
-> ⚠️ `.claude/launch.json` defines one configuration named `writers-lounge` that runs
-> `npm run dev` on port 3000, but **`package.json` has no `dev` script** — so the editor's
-> Run button / that launch config fails. Use `npx next dev` for a live server, or
-> `npm run build` + serve `out/`. (Fixing this means either adding a `dev` script to
-> `package.json` or pointing the launch config at `npx next dev`.)
+> `.claude/launch.json` defines one configuration named `writers-lounge` that runs
+> `npx next dev -p 3000`, the same command as above, so the editor's Run button starts
+> the live server. `package.json` still has **no `dev` script**; use `npx next dev`
+> directly, or `npm run build` and `npm run serve` for the static export.
 
 > ⚠️ Because the export uses `trailingSlash: true`, routes are directory-style
 > (`/create/`). Opening the built HTML by `file://` can break navigation and asset paths;
