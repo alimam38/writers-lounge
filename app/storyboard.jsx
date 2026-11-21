@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { titleFrom, tagsFrom, castFrom, arcsFrom } from "./story";
+import { buildEpisodes } from "./lib/seriesmap.mjs";
 import { Hourglass, PanelLeft, Sparkle } from "./icons2";
 import { ChevronLeft, Close } from "./icons";
 
@@ -121,8 +123,10 @@ export function FullStoryboard({ answers, onClose, onOpenChat }) {
 
 /* The storyboard: cover, title, description, tags and the Story guide / Characters / Arc tabs.
    compact = the narrower version shown beside the episode editor. */
-export function Storyboard({ answers, compact = false, guideFirst = "Story idea", focus = null }) {
+export function Storyboard({ answers, compact = false, guideFirst = "Story idea", focus = null, episode = null }) {
   const [tab, setTab] = useState(focus || "guide");
+  // Episode 1's status and word count come from the series map's own rules; with no episode given, it is empty and planned.
+  const ep1 = buildEpisodes({ legacy: episode || {} })[0];
   // When the flow moves on (e.g. an outline appears), the panel turns to the tab that now matters.
   useEffect(() => { if (focus) setTab(focus); }, [focus]);
   const tags = tagsFrom(Object.values(answers).join(" "));
@@ -171,12 +175,18 @@ export function Storyboard({ answers, compact = false, guideFirst = "Story idea"
           : <CharGrid cast={cast} />
       )}
 
-      {tab === "arc" && (
+      {tab === "arc" && (ep1.words > 0 ? (
+        <>
+          <CurrentArc arc={arcsFrom(answers)[0]} />
+          <p className="arc-text">Episode 1: {ep1.status}, {ep1.words} {ep1.words === 1 ? "word" : "words"}</p>
+          <p className="arc-label teal"><Link href="/create/map/">Open series map</Link></p>
+        </>
+      ) : (
         <div className="arc-empty">
           <span className="arc-icon"><Hourglass /></span>
           <p>Once you write your first episode, your story arc will begin to appear here.</p>
         </div>
-      )}
+      ))}
     </div>
   );
 }

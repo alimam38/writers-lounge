@@ -1,6 +1,9 @@
 /* Signed-in dashboard: "Your series" and live contests on a plain dark page. */
 .dash { background: #000; }
 .dash .scroller { padding-top: 112px; }
+/* The top bar's blur and fade stop above the page heading, so only text scrolling under the bar is softened. */
+.dash .top-blur, .dash .top-fade { height: 84px; }
+.dash .top-blur { -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 60px, #00000000 100%); mask-image: linear-gradient(to bottom, #000 0, #000 60px, #00000000 100%); }
 .dash-col { width: min(1080px, calc(100% - 48px)); margin: 0 auto 80px; }
 .dash-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 16px; }
 .dash-head h1, .dash-head h2 { font: 500 24px/1.2 var(--font-flare); color: #fff; margin: 0; letter-spacing: -0.2px; }

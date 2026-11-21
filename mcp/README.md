@@ -34,10 +34,11 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 
 | Action | What it does |
 |---|---|
-| `get_series` | Reads the storyboard, cast, story bible, and episode 1 (title, words, text) with its version number, plus the last co-writer review the assistant posted |
+| `get_series` | Reads the storyboard, cast, story bible, and episode 1 (title, words, text) with its version number, plus the last co-writer review the assistant posted, the episode plan the writer chose, and any draft the writer has asked for (`draftRequest`) |
 | `update_storyboard` | Changes storyboard answers (idea, main character, cast, world, tone, themes, series name) |
 | `set_episode_title` | Renames episode 1 |
-| `write_episode` | Appends to episode 1, or replaces it (replacing needs the current version) |
+| `write_episode` | Appends to episode 1, or replaces it (replacing needs the current version). A successful write fulfils and clears the writer's draft request and records that in the series history |
+| `set_plan` | Revises the episode plan (scenes, beats, cliffhanger, target length); needs the current version. The writer's next outline choice in the editor replaces it |
 | `replace_passage` | Replaces one exact passage that appears once |
 | `review_episode` | The same counted review as the Feedback tab |
 | `check_continuity` | Flags draft names that drift from the story bible, the same check the Feedback rail runs. It uses your stored bible unless the assistant passes a different one |
@@ -52,7 +53,7 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 
 ## Check it works
 
-From the project root: `npm run test:mcp` starts the connector, calls every action and checks the link's rules (73 checks, or 72 when the computer has no network connection, because one check is skipped).
+From the project root: `npm run test:mcp` starts the connector, calls every action and checks the link's rules (83 checks, or 82 when the computer has no network connection, because one check is skipped).
 
 `npm run test:gate` checks the rules behind the editor's publish gate (`app/lib/gate.mjs`): the name check that keeps gating beside the co-writer's review, which draft a review is current for, and what holds publishing (64 checks).
 

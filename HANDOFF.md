@@ -20,7 +20,8 @@ Written 9 November 2026. This is where the project stands, how to use it, and wh
 
 **The AI assistant connector (MCP).** This lets Claude read and edit your story while the editor stays in step.
 - The connector is `mcp/storyline-mcp.mjs`, and its setup guide is `mcp/README.md`.
-- It gives Claude nine actions: read the series, update the storyboard, rename the episode, write or append to it, replace one exact passage, run the feedback review, check continuity against the story bible, post a co-writer review, and plan the vertical cut.
+- It gives Claude ten actions: read the series, update the storyboard, rename the episode, write or append to it, replace one exact passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, and revise the episode plan.
+- The studio doesn't write prose itself. When you ask for a draft with the assistant linked, the editor saves your chosen outline as the plan and sends a draft request; Claude writes the episode, the request clears, and a "Waiting for co-writer draft" pill shows until it lands (Cancel stops it). With the assistant off, "Scaffold from outline" fills in a demo frame with each beat as a `[Beat: ...]` note for you to replace.
 - It runs on your computer only (127.0.0.1, port 4723) and refuses other websites and other computers.
 - Every change gets a version number. If you and Claude edit at the same moment, your text is copied into Notes.
 - The story is kept in `.storyline/series.json` in your user folder, with its last 20 versions.
@@ -47,8 +48,11 @@ Run these from the project root in a terminal. They need Node.js 18 or newer.
 |---|---|
 | `npm install` | Fetches the building blocks (only needed once, or after copying the folder) |
 | `npm run build` | Rebuilds the site into `out` |
-| `npm run test:mcp` | Tests the assistant connector (73 checks, all passing) |
+| `npm run test:mcp` | Tests the assistant connector (83 checks, all passing; 82 on a computer with no network connection) |
+| `npm run test:scaffold` | Tests the offline scaffold in `app/story.js`: beats as `[Beat: ...]` notes, names keeping their capitals (14 checks, all passing; needs Node.js 22.7 or newer) |
 | `npm run test:gate` | Tests the rules behind the publish gate in `app/lib/gate.mjs`: the name-check floor, which draft a co-writer review is current for, and the hard-gate count (64 checks, all passing) |
+| `npm run test:map` | Tests the rules behind the Series map in `app/lib/seriesmap.mjs`: episode status, published-word totals, the milestone scale, the draft limit, publishing order and card layout (47 checks, all passing) |
+| `npm run serve` | Shows the built site in your browser at http://127.0.0.1:3000/create/dashboard/ (run `npm run build` first; Ctrl+C stops it). Double-clicking `Open Studio.cmd` does build, serve and open in one step |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it for you) |
 
 To put the site online, upload the `out` folder to a static host such as Netlify or Cloudflare Pages. That makes it public, so only do it when you're ready. The connector doesn't go online; it stays on your computer.

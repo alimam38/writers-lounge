@@ -37,9 +37,15 @@ const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
 // ---------- the series file ----------
 // bible: the writer's canon, a list of { id?, name, aka?, note? } the editor sends over the link.
 // aiReview: the co-writer's three-tier review, set only by the post_review action (null until then).
+// plan: the episode plan the writer chose in the studio, { idea: { title, setup, stakes, cliff },
+//   scenes: [{ n, place, beats }], range, chosenAt }. The studio sends it over the link; the
+//   co-writer may revise it with set_plan. null until one is chosen.
+// draftRequest: the writer's ask for a draft, { id, requestedAt, scenes: "all" | [n...],
+//   mode: "scene" | "full", range, minWords, note }, sent by the studio over the link. A
+//   write_episode clears it and records the fulfilment in history. null when nothing is asked.
 // Series files saved before these existed lack them; load() fills them in, and every read below
 // still falls back to [] / null.
-const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, title: "Untitled Episode", text: "", bible: [], aiReview: null, history: [] });
+const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, title: "Untitled Episode", text: "", bible: [], aiReview: null, plan: null, draftRequest: null, history: [] });
 
 export function load() {
   try { return { ...blank(), ...JSON.parse(readFileSync(FILE, "utf8")) }; } catch { return blank(); }
@@ -52,9 +58,10 @@ function save(state) {
   renameSync(tmp, FILE);
 }
 
-// Apply a change: keep the old version in history, raise the version, save.
-function commit(state, patch, by) {
-  const prev = { version: state.version, title: state.title, text: state.text, board: state.board, at: state.updated, by: state.by };
+// Apply a change: keep the old version in history, raise the version, save. note adds fields to that
+// history entry (write_episode uses it to record which draft request it fulfilled).
+function commit(state, patch, by, note) {
+  const prev = { version: state.version, title: state.title, text: state.text, board: state.board, at: state.updated, by: state.by, ...(note || {}) };
   const next = { ...state, ...patch, version: state.version + 1, updated: new Date().toISOString(), by };
   next.history = [prev, ...(state.history || [])].slice(0, HISTORY);
   save(next);
@@ -66,6 +73,8 @@ const view = (s) => ({
   series: s.board.name || null, storyboard: s.board.answers, cast: castFrom(s.board.answers || {}), bible: s.bible || [],
   episode: { title: s.title, words: wc(s.text), text: s.text },
   aiReview: s.aiReview || null,
+  plan: s.plan || null,
+  draftRequest: s.draftRequest || null,
 });
 
 // The story bible as the editor's link may store it: a list of { id?, name, aka?, note? }.
@@ -85,6 +94,64 @@ function cleanBible(list) {
   return out;
 }
 
+// ---------- the plan and the draft request ----------
+// Both are refused whole when malformed, with every problem named, so nothing half-formed is stored.
+// Text is kept exactly as written.
+const MAX_SCENES = 5;
+const isText = (v) => typeof v === "string" && v.trim() !== "";
+const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const stamp = (v) => (isText(v) || (typeof v === "number" && Number.isFinite(v)) ? v : new Date().toISOString());
+
+export function cleanPlan(p) {
+  if (!isObject(p)) throw new ToolError("The plan must be an object with idea, scenes and range.");
+  const problems = [];
+  const idea = isObject(p.idea) ? p.idea : null;
+  if (!idea) problems.push("plan.idea must be an object with title, setup, stakes and cliff");
+  else {
+    if (!isText(idea.title)) problems.push("plan.idea.title must be non-empty text");
+    for (const k of ["setup", "stakes", "cliff"]) if (idea[k] != null && typeof idea[k] !== "string") problems.push(`plan.idea.${k} must be text`);
+  }
+  if (!Array.isArray(p.scenes) || p.scenes.length === 0 || p.scenes.length > MAX_SCENES) problems.push(`plan.scenes must be a list of 1 to ${MAX_SCENES} scenes`);
+  else p.scenes.forEach((sc, i) => {
+    if (!isObject(sc)) { problems.push(`plan.scenes[${i}] must be an object with place and beats`); return; }
+    if (sc.n != null && !(Number.isInteger(sc.n) && sc.n >= 1)) problems.push(`plan.scenes[${i}].n must be a whole number from 1`);
+    if (typeof sc.place !== "string") problems.push(`plan.scenes[${i}].place must be text`);
+    if (!Array.isArray(sc.beats) || !sc.beats.some(isText)) problems.push(`plan.scenes[${i}].beats must list at least one beat`);
+    else if (sc.beats.some((b) => typeof b !== "string")) problems.push(`plan.scenes[${i}].beats must all be text`);
+  });
+  if (p.range != null && !isText(p.range)) problems.push("plan.range must be text, such as 1,800-2,000 words");
+  if (problems.length) throw new ToolError(`The plan was not saved. ${problems.join("; ")}.`);
+  return {
+    idea: { title: idea.title, setup: idea.setup || "", stakes: idea.stakes || "", cliff: idea.cliff || "" },
+    scenes: p.scenes.map((sc, i) => ({ n: Number.isInteger(sc.n) ? sc.n : i + 1, place: sc.place, beats: sc.beats.filter(isText) })),
+    range: isText(p.range) ? p.range : DEFAULT_RANGE,
+    chosenAt: stamp(p.chosenAt),
+  };
+}
+
+// minWords never goes under the publishing floor: an ask for less is raised to it.
+export function cleanDraftRequest(d) {
+  if (!isObject(d)) throw new ToolError("draftRequest must be an object, or null to clear it.");
+  const problems = [];
+  if (!(isText(d.id) || (typeof d.id === "number" && Number.isFinite(d.id)))) problems.push("draftRequest.id must be non-empty text");
+  if (d.mode !== "scene" && d.mode !== "full") problems.push("draftRequest.mode must be 'scene' or 'full'");
+  const list = Array.isArray(d.scenes) && d.scenes.length > 0 && d.scenes.length <= MAX_SCENES && d.scenes.every((n) => Number.isInteger(n) && n >= 1);
+  if (d.scenes !== "all" && !list) problems.push(`draftRequest.scenes must be "all" or a list of scene numbers (1 to ${MAX_SCENES} of them)`);
+  if (d.range != null && !isText(d.range)) problems.push("draftRequest.range must be text");
+  if (d.minWords != null && !(typeof d.minWords === "number" && Number.isFinite(d.minWords))) problems.push("draftRequest.minWords must be a number");
+  if (d.note != null && typeof d.note !== "string") problems.push("draftRequest.note must be text");
+  if (problems.length) throw new ToolError(`The draft request was not saved. ${problems.join("; ")}.`);
+  return {
+    id: d.id,
+    requestedAt: stamp(d.requestedAt),
+    scenes: d.scenes === "all" ? "all" : [...new Set(d.scenes)].sort((a, b) => a - b),
+    mode: d.mode,
+    range: isText(d.range) ? d.range : DEFAULT_RANGE,
+    minWords: Math.max(MIN_WORDS, Math.round(d.minWords ?? MIN_WORDS)),
+    note: d.note || "",
+  };
+}
+
 // ---------- the assistant's actions ----------
 const versionArg = { type: "integer", minimum: 0, description: "The version from get_series that this edit is based on. If the story has changed since, the edit is refused." };
 
@@ -92,7 +159,7 @@ export const TOOLS = [
   {
     name: "get_series",
     title: "Read the series",
-    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, the writer's story bible (the canon the review checks names against), and episode 1's title, word count and full text, with the current version number. It also returns aiReview, the review you last posted with post_review, as it was stored (null if you have not posted one). Its items always read open, because the writer's decisions on them stay in the studio.",
+    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, the writer's story bible (the canon the review checks names against), and episode 1's title, word count and full text, with the current version number. It also returns aiReview, the review you last posted with post_review, as it was stored (null if you have not posted one); its items always read open, because the writer's decisions on them stay in the studio. plan is the episode plan the writer chose (the idea, its scenes with their beats, and the target length), or null. draftRequest is the writer's open ask for a draft (which scenes, scene or full mode, the length range, the minimum words, a note), or null when nothing is asked.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -120,11 +187,35 @@ export const TOOLS = [
   {
     name: "write_episode",
     title: "Write the episode",
-    description: "Write episode 1's text. mode 'append' adds the text after what is there (separated by a blank line); mode 'replace' replaces the whole episode and needs expected_version, so the writer's latest words are never overwritten unseen. Paragraphs are separated by blank lines.",
+    description: "Write episode 1's text. mode 'append' adds the text after what is there (separated by a blank line); mode 'replace' replaces the whole episode and needs expected_version, so the writer's latest words are never overwritten unseen. Paragraphs are separated by blank lines. Draft from the plan get_series returns: its scenes in order, its beats dramatised, ending on its cliffhanger. When get_series shows a draftRequest, that is the writer's ask: write what it names (a full episode, or only the scenes it lists, appended) at the length it gives. A successful write clears the draftRequest and records it as fulfilled in the series history.",
     inputSchema: {
       type: "object",
       properties: { text: { type: "string", minLength: 1 }, mode: { type: "string", enum: ["append", "replace"] }, expected_version: versionArg },
       required: ["text", "mode"], additionalProperties: false,
+    },
+  },
+  {
+    name: "set_plan",
+    title: "Revise the episode plan",
+    description: "Replace the episode plan get_series returns: the idea (title, setup, stakes, cliff), its scenes in order (each with a place and its beats) and the target length range. The studio normally sets the plan when the writer chooses an outline; use this only to revise it with the writer's agreement, never to invent a direction they did not ask for. Needs expected_version. The whole plan is refused, with every problem named, if anything in it is malformed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        plan: {
+          type: "object",
+          properties: {
+            idea: { type: "object", properties: { title: { type: "string", minLength: 1 }, setup: { type: "string" }, stakes: { type: "string" }, cliff: { type: "string" } }, required: ["title"], additionalProperties: true },
+            scenes: {
+              type: "array", minItems: 1, maxItems: MAX_SCENES,
+              items: { type: "object", properties: { n: { type: "integer", minimum: 1 }, place: { type: "string" }, beats: { type: "array", items: { type: "string" }, minItems: 1 } }, required: ["place", "beats"], additionalProperties: true },
+            },
+            range: { type: "string", description: `The target length (default "${DEFAULT_RANGE}").` },
+          },
+          required: ["idea", "scenes"], additionalProperties: true,
+        },
+        expected_version: versionArg,
+      },
+      required: ["plan", "expected_version"], additionalProperties: false,
     },
   },
   {
@@ -244,8 +335,6 @@ const SOURCE_NEEDED = {
   tier2: "saying what grounds the correction (a bible entry, a spelling standard, a line of the draft), or move the item to tier3 for the writer to check",
   tier3: "saying where the concern comes from or what a person should check it against (a line of the draft, an earlier episode, a document)",
 };
-const isText = (v) => typeof v === "string" && v.trim() !== "";
-
 // The co-writer's review as the studio will show it. Built only from the tier lists and words,
 // so a caller can't set its own by/at/baseVersion or the draft fingerprint. Every item is stored
 // open (only the writer, in the studio, moves an item out of open), whatever status it arrives
@@ -306,8 +395,16 @@ export function callTool(name, args = {}) {
       checkVersion(s, args, args.mode === "replace");
       const add = String(args.text).replace(/\r\n/g, "\n").trim();
       const text = args.mode === "replace" || !s.text.trim() ? add : `${s.text.replace(/\s+$/, "")}\n\n${add}`;
-      const n = commit(s, { text }, "assistant");
-      return { version: n.version, words: wc(n.text) };
+      // A write fulfils the writer's open draft request: clear it, and say so in the history entry.
+      const req = isObject(s.draftRequest) ? s.draftRequest : null;
+      const note = req ? { draftRequest: { ...req, fulfilledBy: "co-writer", fulfilledAt: new Date().toISOString(), fulfilledVersion: s.version + 1 } } : undefined;
+      const n = commit(s, req ? { text, draftRequest: null } : { text }, "assistant", note);
+      return req ? { version: n.version, words: wc(n.text), fulfilledRequest: req.id } : { version: n.version, words: wc(n.text) };
+    }
+    case "set_plan": {
+      checkVersion(s, args, true);
+      const n = commit(s, { plan: cleanPlan(args.plan) }, "assistant");
+      return { version: n.version, plan: n.plan };
     }
     case "replace_passage": {
       checkVersion(s, args, false);
@@ -355,9 +452,10 @@ export function callTool(name, args = {}) {
 // co-writer instructions" in docs/co-writer-governance.md; keep the two in step when either changes.
 const INSTRUCTIONS = [
   "Storyline holds one series the writer is working on. Read it with get_series before editing, pass its version as expected_version, and prefer replace_passage for small changes so the writer's own words stay intact. The writer sees your edits live in their editor.",
-  "You are the writer's co-writer, and the studio shows your work to the writer and gates publishing on it. Draft only from the outline, the story bible and what the writer gave you. Never invent facts, names, places or history the bible does not contain; if something is missing, write around it or ask, do not fill it in. Write in the voice and tone the bible and storyboard establish. A draft is a starting point for the writer to revise, never a finished episode.",
+  "You are the writer's co-writer, and the studio shows your work to the writer and gates publishing on it. Draft only from the plan, the story bible and what the writer gave you. Never invent facts, names, places or history the bible does not contain; if something is missing, write around it or ask, do not fill it in. Write in the voice and tone the bible and storyboard establish. A draft is a starting point for the writer to revise, never a finished episode.",
   "In post_review, ground every tier2 correction in a concrete source (a bible entry, a spelling standard, a specific line of the draft); if you cannot ground it, it is not a tier2 correction. The studio already runs a deterministic name-drift check against the bible, so you need not hunt mechanical name slips; spend your judgment on what that check cannot see: narrative continuity, timeline, tone drift, and a claim that contradicts an earlier episode. Anything you cannot verify yourself, such as a factual claim or a continuity question you are unsure of, goes to tier3 for a human, never an invented tier2 correction. Never fabricate a correction to look thorough. Write honest tier1 strengths; if little holds up, say little. Never flatter.",
   "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text, and re-read the draft before you post if it has changed since you read it.",
+  "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. A full episode runs 1,800 to 2,000 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
 ].join("\n\n");
 
 function handle(msg) {
@@ -450,7 +548,7 @@ export function startLink(port = PORT) {
       const s = load();
       const since = url.searchParams.get("since");
       if (since !== null && Number(since) === s.version) return send(204);
-      return send(200, { version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null });
+      return send(200, { version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null });
     }
     if (req.method === "PUT") {
       let size = 0;
@@ -466,8 +564,8 @@ export function startLink(port = PORT) {
           // Valid JSON that isn't an object (null, a list, a number, text) has no base_version to read.
           if (!body || typeof body !== "object" || Array.isArray(body)) return send(400, { error: "The body must be a JSON object." });
           const s = load();
-          // The editor adopts this body as it would a GET, so it carries the bible and the review too.
-          if (body.base_version !== s.version) return send(409, { error: "The story changed.", version: s.version, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null });
+          // The editor adopts this body as it would a GET, so it carries the bible, the review, the plan and the draft request too.
+          if (body.base_version !== s.version) return send(409, { error: "The story changed.", version: s.version, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null });
           const patch = {};
           if (typeof body.text === "string") patch.text = body.text;
           if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 120);
@@ -478,6 +576,15 @@ export function startLink(port = PORT) {
           }
           // The writer's canon. aiReview is deliberately not read here: only the assistant's post_review sets it.
           if (Array.isArray(body.bible)) patch.bible = cleanBible(body.bible);
+          // The plan the writer chose, and their ask for a draft. null clears either; a malformed one is
+          // refused whole (400, nothing saved) with its problems named.
+          try {
+            if ("plan" in body) patch.plan = body.plan === null ? null : cleanPlan(body.plan);
+            if ("draftRequest" in body) patch.draftRequest = body.draftRequest === null ? null : cleanDraftRequest(body.draftRequest);
+          } catch (e) {
+            if (e instanceof ToolError) return send(400, { error: e.message });
+            throw e;
+          }
           if (!Object.keys(patch).length) return send(200, { version: s.version });
           const n = commit(s, patch, "writer");
           return send(200, { version: n.version });

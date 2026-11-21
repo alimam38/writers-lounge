@@ -36,6 +36,7 @@ Plus the **test gates** that prove a change is sound.
   | Script | Command | What it does |
   |---|---|---|
   | `build` | `next build` | Builds the studio as a static export into `out/`. |
+  | `serve` | `node scripts/serve.mjs` | Serves `out/` at `http://127.0.0.1:3000/` (tries 3001, 3002 if busy). |
   | `mcp` | `node mcp/storyline-mcp.mjs` | Runs the connector standalone. |
   | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
@@ -54,7 +55,11 @@ npm run build
 
 The site lands in `out/` at the repo root (`out/` is gitignored, `.gitignore:6`). Serve
 that folder with any static server to view it, for example `npx serve out`, then open the
-URL it prints.
+URL it prints. `npm run serve`, or double-clicking `Open Studio.cmd` in the repo root (it builds first, then opens the browser), does the same with no download.
+
+- **Draft requests:** the studio only queues a request (the card above the episode text, with Cancel) by writing `draftRequest` to the connector; nothing is written until the co-writer is asked.
+- **The prompt:** in the Claude window that runs the connector, send exactly `Write the requested episode.` (the card has a Copy prompt button, and shows the connector's version and when it last answered).
+- **The link header:** the connector's `GET /series` needs the `x-storyline: 1` header (and a `127.0.0.1` origin), or it is refused. A request over 24 hours old that the connector no longer holds is dropped on reload.
 
 **For live development** (hot reload), Next.js provides `next dev` even though this repo
 has no script for it:
@@ -63,11 +68,10 @@ has no script for it:
 npx next dev -p 3000
 ```
 
-> ⚠️ `.claude/launch.json` defines one configuration named `writers-lounge` that runs
-> `npm run dev` on port 3000, but **`package.json` has no `dev` script** — so the editor's
-> Run button / that launch config fails. Use `npx next dev` for a live server, or
-> `npm run build` + serve `out/`. (Fixing this means either adding a `dev` script to
-> `package.json` or pointing the launch config at `npx next dev`.)
+> `.claude/launch.json` defines one configuration named `writers-lounge` that runs
+> `npx next dev -p 3000`, the same command as above, so the editor's Run button starts
+> the live server. `package.json` still has **no `dev` script**; use `npx next dev`
+> directly, or `npm run build` and `npm run serve` for the static export.
 
 > ⚠️ Because the export uses `trailingSlash: true`, routes are directory-style
 > (`/create/`). Opening the built HTML by `file://` can break navigation and asset paths;
@@ -76,13 +80,13 @@ npx next dev -p 3000
 ## 2. The MCP connector
 
 One file, no dependencies: `mcp/storyline-mcp.mjs`. A normal launch starts **two things at
-once** (`mcp/storyline-mcp.mjs:499-503`): MCP over stdio *and* the studio's editor link on
+once** (`mcp/storyline-mcp.mjs:606-610`): MCP over stdio *and* the studio's editor link on
 `127.0.0.1:4723`.
 
-- **MCP over stdio** — how an attached Claude (Claude Code or Desktop) calls the nine
+- **MCP over stdio** — how an attached Claude (Claude Code or Desktop) calls the ten
   tools (`get_series`, `update_storyboard`, `set_episode_title`, `write_episode`,
   `replace_passage`, `review_episode`, `check_continuity`, `post_review`,
-  `plan_vertical_cut`).
+  `plan_vertical_cut`, `set_plan`).
 - **The editor link** — an HTTP server the browser studio talks to so the co-writer's work
   appears in the editor.
 
@@ -121,14 +125,26 @@ same process. Then open the studio editor, choose **⋮ → Connect AI assistant
 the switch on — the top bar shows **ASSISTANT LINKED** (`mcp/README.md:29`).
 
 **Series data** lives at `%USERPROFILE%\.storyline\series.json`, keeping the last 20
-versions (`mcp/storyline-mcp.mjs:28-29`, `mcp/README.md:51`). Override with env vars:
+versions (`mcp/storyline-mcp.mjs:28-29`, `mcp/README.md:52`). Override with env vars:
 `STORYLINE_DATA` (data dir), `STORYLINE_PORT` (link port — the editor expects 4723),
 `STORYLINE_NO_LINK=1` (start stdio only, no `:4723` link).
+
+Two series-file fields carry drafting work between the studio and the co-writer, both
+served by `get_series` and the editor link:
+
+| Field | Written by | Cleared by |
+|---|---|---|
+| `plan` | the studio when the writer chooses an outline (editor link PUT), or the co-writer with `set_plan` (needs `expected_version`) | the studio sending `null` |
+| `draftRequest` | the studio when the writer asks the co-writer for a draft | a successful `write_episode` (append or replace), logged in history as `fulfilledBy: "co-writer"`, or the writer's Cancel (link PUT `null`) |
+
+A series file saved before these fields existed reads both as `null`; nothing to migrate.
+A malformed `plan` or `draftRequest` in a link PUT is refused with 400 and nothing in that
+PUT is saved.
 
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
 > link**, though the attached Claude's stdio tools still work
-> (`mcp/storyline-mcp.mjs:493`). If the studio won't link, check that port first.
+> (`mcp/storyline-mcp.mjs:600`). If the studio won't link, check that port first.
 
 > ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
 > update the path** in the `claude mcp add` command / Desktop config, or the client will
@@ -185,11 +201,13 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 73 checks (72 with no network) — mcp/README.md:55
-npm run test:gate     # 64 checks — mcp/README.md:57
+npm run test:mcp      # 83 checks (82 with no network) — mcp/README.md:56
+npm run test:gate     # 64 checks — mcp/README.md:58
+npm run test:map      # series-map self-test
+npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # eval-scorer self-test
 npm run build         # must exit 0
 ```
 
-All four green is the bar for the co-writer arc. `test:eval` is the honest gate for the
+All green is the bar for the co-writer arc. `test:eval` is the honest gate for the
 eval itself (`capture.mjs --dry-run` only checks plumbing).

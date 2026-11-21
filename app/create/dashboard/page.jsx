@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Logo, Contests } from "../../ui";
 import { SIGNED_IN_GENRES } from "../../data";
 import { Feather, Headphones, MoneyBag, Question, ChevronRight, ChevronDown } from "../../icons";
@@ -51,7 +52,10 @@ export default function Dashboard() {
 
   return (
     <main className="app-shell dash">
-      <header className="top"><div className="top-inner">
+      <header className="top">
+        <div className="top-blur" aria-hidden="true" />
+        <div className="top-fade" aria-hidden="true" />
+        <div className="top-inner">
         <section className="top-left"><Logo /></section>
         <nav className="top-nav" aria-label="Main">
           <div className="top-nav-inner surface">
@@ -88,6 +92,13 @@ export default function Dashboard() {
                 <a className="dash-go" href="/create/episode/">Continue writing</a>
               </div>
               <JourneyLadder seriesExists={Boolean(series)} ep1Published={series.published} publishedWords={series.published ? series.words : 0} />
+              <div className="dash-card dash-map">
+                <div className="dash-info">
+                  <p className="dash-title">Series map</p>
+                  <p className="dash-meta">Every episode, its words and the arcs, in one view.</p>
+                </div>
+                <Link className="dash-go" href="/create/map/">Series map</Link>
+              </div>
             </div>
           ) : (
             <div className="dash-empty">

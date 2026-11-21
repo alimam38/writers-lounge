@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, ChevronLeft, ChevronDown, ArrowUp, Stop, Close, Copy, ThumbUp } from "../../icons";
 import { Pencil, Doc, Undo, Redo, Sliders, Clock, PanelRight, PanelLeft, ChatPlus, Kebab, Board, NoteIcon, Feedback, ChevronsLeft, Sparkle, Pin, LinkIcon, ArrowDown, Target } from "../../icons2";
 import { loadBoard, saveBoard, episodeIdeas, outlineFor, draftScenes, loadEpisodeStatus, saveEpisodeStatus, loadBible, saveBible, bibleFromAnswers } from "../../story";
-import { useAssistantLink, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
+import { useAssistantLink, getLinkBeat, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
 import { AssistantDialog, linkLabel } from "../../assistant";
 import { Storyboard, FullStoryboard } from "../../storyboard";
 import { reviewFor, FeedbackRail } from "../../feedback";
@@ -27,6 +27,8 @@ const SETTINGS_KEY = "storyline-settings";
 const LASER_KEY = "storyline-laser-seen";
 const WORD_RANGES = ["800–1,000 words", "1,000–1,200 words", "1,200–1,500 words", "1,500–1,800 words", "1,800–2,000 words", "2,000–3,000 words"];
 const DEFAULT_SETTINGS = { range: "1,800–2,000 words", scenes: 3, autoFeedback: true, hardGate: false };
+const PLAN_KEY = "storyline-plan"; // the outline the writer chose, as the connector's plan shape
+const REQUEST_KEY = "storyline-draft-request"; // the writer's open ask for a co-writer draft
 const OWNERSHIP_KEY = "storyline-ownership";
 const DEFAULT_OWNERSHIP = { license: "reserved", note: "" };
 const BookIcon = () => (
@@ -114,6 +116,90 @@ function loadSanction() {
 }
 function saveSanction(v) {
   try { localStorage.setItem(SANCTION_KEY, JSON.stringify(v)); } catch {}
+}
+
+/* The plan and the draft request are kept in this browser as objects, or not at all. */
+function loadObject(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || "null");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch { return null; }
+}
+function saveObject(key, v) {
+  try { if (v) localStorage.setItem(key, JSON.stringify(v)); else localStorage.removeItem(key); } catch {}
+}
+
+/* The open draft request as a status card: what is asked, the exact prompt the co-writer has to be given, and
+   whether the connector is answering. It ticks on its own timer; the link's poll is not touched. */
+const REQUEST_PROMPT = "Write the requested episode.";
+const HINT_AFTER_MS = 45000; // pending this long with no change on the connector: say how to unstick it
+const DEAF_AFTER_MS = 5000; // no answer from the connector for this long: say so
+const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function requestTitle(r) {
+  const s = r && Array.isArray(r.scenes) ? r.scenes : [];
+  if (!r || r.mode !== "scene" || !s.length) return "full episode";
+  return s.length === 1 ? `Scene ${s[0]}` : `Scenes ${s[0]} to ${s[s.length - 1]}`;
+}
+function RequestCard({ request, linkOn, linkStatus, onCancel }) {
+  const [, tick] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [canCopy, setCanCopy] = useState(true);
+  const codeRef = useRef(null);
+  const copyTimer = useRef(null);
+  const shownAt = useRef(Date.now());
+  useEffect(() => {
+    setCanCopy(typeof navigator !== "undefined" && !!navigator.clipboard && typeof navigator.clipboard.writeText === "function");
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => { clearInterval(t); clearTimeout(copyTimer.current); };
+  }, []);
+  const selectPrompt = () => {
+    const el = codeRef.current;
+    if (!el || typeof window === "undefined" || !window.getSelection) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  };
+  const copyPrompt = async () => {
+    if (canCopy) {
+      try {
+        await navigator.clipboard.writeText(REQUEST_PROMPT);
+        setCopied(true);
+        clearTimeout(copyTimer.current);
+        copyTimer.current = setTimeout(() => setCopied(false), 2000);
+        return;
+      } catch { setCanCopy(false); }
+    }
+    selectPrompt();
+  };
+  const now = Date.now();
+  const b = getLinkBeat();
+  let beatText;
+  let deaf = false;
+  if (!linkOn) beatText = "Connector: the assistant link is off";
+  else if (b.lastOkAt == null) { deaf = linkStatus === "waiting"; beatText = deaf ? "Connector: not answering" : "Connector: checking"; }
+  else if (now - b.lastOkAt > DEAF_AFTER_MS) { deaf = true; beatText = `Connector: not answering since ${clockTime(b.lastOkAt)}`; }
+  else beatText = `Connector: version ${b.lastVersion ?? "unknown"}, checked ${Math.max(0, Math.round((now - b.lastOkAt) / 1000))}s ago`;
+  const askedAt = Date.parse(request.requestedAt);
+  const since = Math.max(Number.isFinite(askedAt) ? askedAt : shownAt.current, b.versionAt || 0);
+  const hint = now - since > HINT_AFTER_MS;
+  return (
+    <div className="req-card" role="group" aria-label="Co-writer draft request">
+      <div className="req-head">
+        <span className="request-dot" aria-hidden="true" />
+        <p className="req-title" role="status">Waiting for your co-writer: {requestTitle(request)}</p>
+        <button type="button" className="request-cancel" onClick={onCancel}>Cancel</button>
+      </div>
+      <p className="req-line">
+        <span>In the Claude window that runs the connector, send:</span>
+        <code className="req-code" ref={codeRef}>{REQUEST_PROMPT}</code>
+        <button type="button" className="req-copy" onClick={copyPrompt}>{copied ? "Copied" : canCopy ? "Copy prompt" : "Select and copy"}</button>
+      </p>
+      <p className={"req-line req-beat" + (deaf ? " bad" : "")}>{beatText}</p>
+      {hint && <p className="req-line req-hint">Claude only writes when asked. If you already asked, check that the Claude window with the connector is the one you typed in.</p>}
+    </div>
+  );
 }
 
 /* One idea card. While `typing`, its three parts appear letter by letter, then onDone fires. */
@@ -340,6 +426,11 @@ export default function EpisodePage() {
   const [linkOn, setLinkOn] = useState(false); // linked to the AI assistant connector
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [epStatus, setEpStatus] = useState({ status: "draft", publishedAt: null });
+  const [plan, setPlan] = useState(null); // the chosen outline in the connector's plan shape (see the effect below)
+  const [draftRequest, setDraftRequest] = useState(null); // the writer's open ask for a co-writer draft
+  const requestRef = useRef(null);
+  requestRef.current = draftRequest;
+  const pickedAt = useRef(null); // when the writer last chose an idea's outline
   const editorRef = useRef(null);
   const logRef = useRef(null);
   const draftRef = useRef(null);
@@ -367,13 +458,31 @@ export default function EpisodePage() {
     setSanction(loadSanction()); // before any review can arrive: the link only starts once loading is over
     setBible(loadBible() || bibleFromAnswers(b0?.answers || {}));
     setEpStatus(loadEpisodeStatus());
+    // The outline survives a reload: the saved plan names the idea it came from, so it is chosen again and
+    // rebuilt from the storyboard as it is now. The ideas are shown as already written.
+    const savedPlan = loadObject(PLAN_KEY);
+    setPlan(savedPlan);
+    setDraftRequest(loadObject(REQUEST_KEY));
+    const ideaList = b0 ? episodeIdeas(b0.answers || {}) : [];
+    const back = savedPlan ? ideaList.findIndex((x) => x.title === savedPlan.idea?.title) : -1;
+    if (back >= 0) {
+      announced.current = true;
+      setChosen(back);
+      setTypedIdeas(ideaList.length);
+      setStepsShown(STEPS.length);
+      setStepsOpen(false);
+      setOpenCard("outline");
+      setPhase("outline");
+      setLog([{ kind: "bot", text: `Your outline for **${savedPlan.idea.title}** is back from last time.` }, { kind: "outline" }]);
+    }
     later(() => setLoading(false), 1800);
   }, []);
 
   const answers = board?.answers || {};
   // What the connector holds besides the episode: the storyboard, the canon, and the co-writer's review.
   // A field that is missing is left alone, so this serves a whole story and a partial one alike.
-  const ingest = (s) => {
+  // `before` is set only on the adopt path: the text the editor held before the connector's text replaced it.
+  const ingest = (s, before) => {
     if (s.board?.answers && Object.keys(s.board.answers).length) {
       const b = { ...(board || {}), name: s.board.name, answers: s.board.answers };
       setBoard(b); saveBoard(b);
@@ -396,14 +505,27 @@ export default function EpisodePage() {
       const r = s.aiReview && typeof s.aiReview === "object" ? s.aiReview : null;
       setAiReview(r && applyAiStatus(shapeReview(r), loadAiStatus()));
     }
+    // The draft request, when the link says to take it (it is left out while the writer has a newer one of their
+    // own). The connector clears it when the co-writer's write_episode fulfils it.
+    if (s.draftRequest !== undefined) {
+      const next = s.draftRequest && typeof s.draftRequest === "object" ? s.draftRequest : null;
+      const was = requestRef.current;
+      if (JSON.stringify(next) !== JSON.stringify(was)) {
+        changeRequest(next);
+        // A draft landed only if the request cleared AND the episode text changed on adoption. A dropped stale
+        // request (connector has none, text unchanged) just clears.
+        if (was && !next) requestLanded(was, s, typeof before === "string" && typeof s.text === "string" && s.text !== before);
+      }
+    }
   };
   // The AI assistant link: the assistant's edits appear here, the writer's reach the assistant.
   const linkStatus = useAssistantLink({
-    enabled: linkOn && !loading, paused: !!stream, text, title, board, bible, aiReview,
+    enabled: linkOn && !loading, paused: !!stream, text, title, board, bible, aiReview, plan, draftRequest,
     apply: (s) => {
+      const before = textRef.current; // read before the new text replaces it
       setText(s.text || "");
       setTitle(s.title || "Untitled Episode");
-      ingest(s);
+      ingest(s, before);
     },
     ingest,
     keepInNotes: (t, why) => setNotes((n) => `${n ? n.replace(/\s+$/, "") + "\n\n" : ""}Your text ${why} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}):\n${t}`),
@@ -417,6 +539,26 @@ export default function EpisodePage() {
     return { ...o, scenes: o.scenes.slice(0, settings.scenes) };
   }, [chosen, ideas, settings.scenes]); // eslint-disable-line react-hooks/exhaustive-deps
   const scenes = useMemo(() => (outline ? draftScenes(outline, answers) : []), [outline]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scaffoldWords = useMemo(() => countWords(scenes.map((ps) => ps.join("\n\n")).join("\n\n")), [scenes]);
+
+  // The chosen outline as the connector's plan: saved in this browser and, with the link on, sent to the co-writer
+  // (the link sends it when it changes). Only a chosen outline is saved; choosing another replaces it, and the
+  // moment between the two (no outline yet) leaves the saved one alone.
+  useEffect(() => {
+    if (!outline || chosen == null || !ideas[chosen]) return;
+    const idea = ideas[chosen];
+    setPlan((prev) => {
+      const next = {
+        idea: { title: idea.title, setup: idea.setup, stakes: idea.stakes, cliff: idea.cliff },
+        scenes: outline.scenes.map((s, i) => ({ n: i + 1, place: s.place, beats: [...s.beats] })),
+        range: settings.range,
+        chosenAt: pickedAt.current || (prev && prev.idea?.title === idea.title && prev.chosenAt) || new Date().toISOString(),
+      };
+      if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
+      saveObject(PLAN_KEY, next);
+      return next;
+    });
+  }, [outline, settings.range]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (loading || stepsShown >= STEPS.length) return;
@@ -624,6 +766,7 @@ export default function EpisodePage() {
     push({ kind: "me", text: asked || `Generate outline for Idea ${i + 1}` }, { kind: "step", text: "Writing the outline..." });
     later(() => {
       dropSteps();
+      pickedAt.current = new Date().toISOString();
       setChosen(i);
       setTitle(ideas[i].title);
       setOpenCard("outline");
@@ -636,14 +779,58 @@ export default function EpisodePage() {
     setPhase("outline");
     push({ kind: "bot", tools: true, text: `OUTLINE 1 is ready, structured across ${NUM_WORDS[outline?.scenes.length ?? 3] || "three"} scene${(outline?.scenes.length ?? 3) === 1 ? "" : "s"} based on **${ideas[chosen].title}**.\n\nTake a look at the beats, and let me know if you want to tweak anything or jump straight into drafting Scene 1.` });
   };
+  // Write episode. With the assistant link on, the studio does not assemble anything: the choice asks the co-writer
+  // for the draft (requestDraft). With it off, the choice offers the scripted scaffold, labelled for what it is, or
+  // connecting the co-writer. The choice card follows the link as it is when shown, so turning it on there switches.
   const writeEpisode = () => {
     if (busy || !outline) return;
+    if (linkOn && draftRequest) {
+      push({ kind: "me", text: "Let's write this episode" }, { kind: "bot", tools: true, text: "A draft request is already waiting for your co-writer. Cancel it from the request card above the text if you want to ask for something else." });
+      return;
+    }
     setPhase("busy");
     push({ kind: "me", text: "Let's write this episode" });
     later(() => {
-      push({ kind: "bot", tools: true, scripted: true, text: "The episode is ready to be written.\n\nWe can build it one scene at a time, giving you more control over each moment, or generate the full episode in one go and refine it afterward." }, { kind: "choice" });
+      push(linkOn
+        ? { kind: "bot", tools: true, text: `Your co-writer will write this episode from your outline, aiming for ${settings.range}.\n\nAsk for it one scene at a time, giving you more control over each moment, or ask for the full episode in one go and refine it afterward.` }
+        : { kind: "bot", tools: true, text: "The episode is ready to be written.\n\nThis studio does not write prose itself. It can lay out a scaffold from your outline, with each beat marked for you to write, or your co-writer can write the real draft through the assistant link." },
+      { kind: "choice" });
       setPhase("confirm");
     }, 1100);
+  };
+  const changeRequest = (r) => { setDraftRequest(r); requestRef.current = r; saveObject(REQUEST_KEY, r); };
+  // Ask the co-writer for a draft: the next scene, the rest, or the full episode. Nothing is written here; the
+  // request goes to the connector over the link, and the draft arrives through it.
+  const requestDraft = (want) => {
+    if (!outline || requestRef.current) return;
+    const n = outline.scenes.length;
+    const next = sceneDone + 1;
+    const has = textRef.current.trim() !== "";
+    let req;
+    if (want === "scene" && next <= n) req = { mode: "scene", scenes: [next], label: `Request Scene ${next}`, note: `Write Scene ${next} only${has ? ", continuing from the episode text already there" : ""}.` };
+    else if (sceneDone > 0 && next <= n) req = { mode: "scene", scenes: Array.from({ length: n - sceneDone }, (_, k) => next + k), label: "Request the rest", note: `Write ${next === n ? `Scene ${n}` : `Scenes ${next} to ${n}`}, continuing from the episode text already there.` };
+    else req = { mode: "full", scenes: "all", label: "Request full episode", note: "Write the full episode from the plan." + (has ? " The episode already has text. If it is the studio's scaffold, with [Beat: ...] notes, replace it; otherwise add after it." : "") };
+    const r = { id: "dr-" + Date.now().toString(36), requestedAt: new Date().toISOString(), scenes: req.scenes, mode: req.mode, range: settings.range, minWords: MIN_WORDS, note: req.note };
+    changeRequest(r);
+    setLog((l) => l.filter((x) => x.kind !== "choice" && x.kind !== "next"));
+    push({ kind: "me", text: req.label }, { kind: "bot", tools: true, text: "Draft requested from your co-writer. In your Claude window, say: Write the requested episode. It will appear here when it lands."
+      + (linkStatus === "linked" ? "" : "\n\nYour assistant isn't running yet. The request goes across as soon as it starts.") });
+    setPhase(sceneDone ? "done" : "outline");
+  };
+  const cancelRequest = () => {
+    if (!requestRef.current) return;
+    changeRequest(null);
+    setToast("Draft request cancelled.");
+  };
+  // The connector cleared the request: the co-writer's write_episode fulfilled it (or another window cancelled it).
+  const requestLanded = (was, s, textChanged) => {
+    if (s.by !== "assistant" || !textChanged) { push({ kind: "bot", tools: true, text: "The draft request was cleared." }); return; }
+    const total = countWords(typeof s.text === "string" ? s.text : textRef.current);
+    push({ kind: "bot", tools: true, text: `Your co-writer's draft landed in the editor: ${total} words. Read it through and make it yours${total < MIN_WORDS ? `; you need ${MIN_WORDS} words to publish` : ""}.` });
+    const n = outline ? outline.scenes.length : 0;
+    setSceneDone((d) => (was.mode === "scene" && Array.isArray(was.scenes) ? Math.min(n, Math.max(d, ...was.scenes)) : n));
+    setPhase((p) => (p === "busy" || p === "writing" || p === "confirm" ? p : "done"));
+    if (was.mode === "full" && settings.autoFeedback) { setShowSide(true); setSide("feedback"); setReview("running"); }
   };
   const startWriting = (from, to, label) => {
     if (busy || !outline) return;
@@ -833,16 +1020,28 @@ export default function EpisodePage() {
               if (x.kind === "choice") return (
                 <div key={i} className="choice">
                   <p className="choice-q">How would you like to proceed?</p>
-                  <div className="choice-row">
-                    <button type="button" onClick={() => startWriting(0, 1, "Write scene by scene")}>Write scene by scene</button>
-                    <button type="button" onClick={() => startWriting(0, scenes.length, "Write full episode")}>Write full episode</button>
-                  </div>
+                  {linkOn ? (
+                    <div className="choice-row">
+                      {sceneDone < scenes.length && <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("scene")}>{sceneDone ? `Request Scene ${sceneDone + 1}` : "Request scene by scene"}</button>}
+                      <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("full")}>{sceneDone && sceneDone < scenes.length ? "Request the rest" : "Request full episode"}</button>
+                    </div>
+                  ) : (
+                    <div className="choice-row">
+                      <button type="button" onClick={() => startWriting(0, scenes.length, "Scaffold from outline")}>Scaffold from outline (demo, about {Math.max(10, Math.round(scaffoldWords / 10) * 10)} words)</button>
+                      <button type="button" onClick={() => setAssistantOpen(true)}>Connect your co-writer for a real draft</button>
+                    </div>
+                  )}
                 </div>
               );
               if (x.kind === "next" && sceneDone < scenes.length) return (
                 <div key={i} className="choice"><div className="choice-row">
-                  <button type="button" onClick={() => startWriting(sceneDone, sceneDone + 1, `Write Scene ${sceneDone + 1}`)}>Write Scene {sceneDone + 1}</button>
-                  <button type="button" onClick={() => startWriting(sceneDone, scenes.length, "Write the rest")}>Write the rest</button>
+                  {linkOn ? (<>
+                    <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("scene")}>Request Scene {sceneDone + 1}</button>
+                    <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("full")}>Request the rest</button>
+                  </>) : (<>
+                    <button type="button" onClick={() => startWriting(sceneDone, sceneDone + 1, `Write Scene ${sceneDone + 1}`)}>Write Scene {sceneDone + 1}</button>
+                    <button type="button" onClick={() => startWriting(sceneDone, scenes.length, "Write the rest")}>Write the rest</button>
+                  </>)}
                 </div></div>
               );
               return null;
@@ -886,6 +1085,7 @@ export default function EpisodePage() {
           <button type="button" className="icon-btn" aria-label="Version history" onClick={() => setToast("Your draft saves in this browser as you type.")}><Clock /></button>
           <button type="button" className="icon-btn" aria-label={showSide ? "Hide side panel" : "Show side panel"} onClick={() => setShowSide((v) => !v)}><PanelRight /></button>
         </div>
+        {draftRequest && <RequestCard request={draftRequest} linkOn={linkOn} linkStatus={linkStatus} onCancel={cancelRequest} />}
         <label htmlFor="ep-text" className="sr-only">Episode text</label>
         <textarea
           id="ep-text" ref={editorRef} className="ep-text" style={{ fontSize: `${(15 * zoom) / 100}px` }} readOnly={Boolean(stream)}
@@ -908,7 +1108,7 @@ export default function EpisodePage() {
             ))}
           </div>
           <div className="side-body">
-            {side === "board" && <Storyboard answers={answers} compact guideFirst="Summary" focus={outline ? "chars" : null} />}
+            {side === "board" && <Storyboard answers={answers} compact guideFirst="Summary" focus={outline ? "chars" : null} episode={{ text, status: epStatus.status }} />}
             {side === "notes" && (
               <div className="notes">
                 <label htmlFor="notes" className="sr-only">Notes</label>

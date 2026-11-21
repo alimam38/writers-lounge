@@ -1,0 +1,95 @@
+/* Series map: the milestone axis, episode cards, arc bands and the planned-episode list, on the dashboard's dark surface.
+   Colours, type, spacing and radii come from the :root tokens in globals.css. */
+.smap-page { background: var(--c-neutral-50); }
+.smap-page .scroller { padding-top: 112px; }
+.smap-col { width: min(1080px, calc(100% - 48px)); margin: 0 auto 80px; }
+.smap-head { display: flex; align-items: center; gap: var(--sp-2xl); margin: 0 0 var(--sp-2xl); }
+.smap-head h1 { margin: 0; font: 500 var(--text-2xl)/var(--lead-xl) var(--font-flare); color: var(--c-primary); letter-spacing: -0.2px; }
+.smap-back { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--sp-2xl); border-radius: var(--r-full); border: 1px solid var(--c-white-20); color: var(--c-primary); font-size: var(--text-md); font-weight: 600; text-decoration: none; }
+.smap-back:hover { background: var(--c-white-10); }
+
+.smap { display: flex; flex-direction: column; gap: var(--sp-4xl); padding: var(--sp-4xl); border: 1px solid var(--c-white-10); border-radius: var(--r-xl); background: var(--c-neutral-100); color: var(--c-primary); }
+.smap-block { min-width: 0; }
+.smap-svg { display: block; width: 100%; min-width: 800px; height: auto; overflow: visible; }
+/* Phone width: the drawings keep a readable size and scroll sideways; on desktop they fill the panel. */
+.smap-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; padding: 0 var(--sp-md); scrollbar-width: thin; scrollbar-color: var(--c-white-20) transparent; }
+.smap-scroll:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 2px; }
+.smap-caption { margin: 0 0 var(--sp-lg); font-size: var(--text-md); line-height: var(--lead-md); color: var(--c-secondary); }
+
+/* Milestone axis */
+.smap-track { fill: var(--c-white-10); }
+.smap-fill { fill: var(--c-neongreen-600); }
+.smap-tick { stroke: var(--c-white-60); stroke-width: 1; }
+.smap-tick-label { fill: var(--c-secondary); font-size: var(--text-sm); font-family: var(--font-text); }
+
+/* Episode cards: filled by status. Planned is an outline with a dashed edge. */
+.smap-card { cursor: pointer; outline: none; }
+.smap-card-box { stroke: transparent; stroke-width: 2; }
+.smap-card.published .smap-card-box { fill: var(--c-neongreen-600); }
+.smap-card.complete .smap-card-box { fill: var(--c-purple-800); }
+.smap-card.drafting .smap-card-box { fill: var(--c-secondary); }
+.smap-card.planned .smap-card-box { fill: transparent; stroke: var(--c-neutral-400); stroke-dasharray: 6 4; }
+.smap-card-n, .smap-card-t { font-family: var(--font-text); pointer-events: none; }
+.smap-card-n { font-size: var(--text-sm); font-weight: 600; letter-spacing: .04em; }
+.smap-card-t { font-size: var(--text-md); }
+.smap-card.published .smap-card-n, .smap-card.published .smap-card-t,
+.smap-card.complete .smap-card-n, .smap-card.complete .smap-card-t,
+.smap-card.drafting .smap-card-n, .smap-card.drafting .smap-card-t { fill: var(--c-neutral-50); }
+.smap-card.planned .smap-card-n, .smap-card.planned .smap-card-t { fill: var(--c-secondary); }
+.smap-card:hover .smap-card-box { stroke: var(--c-white-60); }
+.smap-card:focus-visible .smap-card-box { stroke: var(--c-primary); stroke-dasharray: none; }
+
+/* Arc bands */
+.smap-band-box { fill: var(--c-white-10); stroke: var(--c-white-20); stroke-width: 1; }
+.smap-band-t { fill: var(--c-neutral-900); font-family: var(--font-flare); font-size: var(--text-sm); }
+
+/* Status line, legend, rules note */
+.smap-status { display: flex; flex-direction: column; gap: var(--sp-lg); }
+.smap-status p, .smap-status ul { margin: 0; }
+.smap-queue { font-size: var(--text-md); font-weight: 600; color: var(--c-primary); }
+.smap-queue.over { color: var(--c-red-500); }
+.smap-warn { padding: 0; list-style: none; color: var(--c-red-500); font-size: var(--text-md); line-height: var(--lead-md); }
+.smap-legend { display: flex; flex-wrap: wrap; gap: var(--sp-xl) var(--sp-4xl); padding: 0; list-style: none; font-size: var(--text-sm); color: var(--c-secondary); }
+.smap-legend li { display: inline-flex; align-items: center; gap: var(--sp-lg); }
+.smap-swatch { width: 14px; height: 14px; border-radius: var(--r-m); border: 1px solid transparent; }
+.smap-swatch.published { background: var(--c-neongreen-600); }
+.smap-swatch.complete { background: var(--c-purple-800); }
+.smap-swatch.drafting { background: var(--c-secondary); }
+.smap-swatch.planned { border: 1px dashed var(--c-neutral-400); }
+.smap-note { font-size: var(--text-sm); line-height: var(--lead-md); color: var(--c-tertiary); max-width: 640px; }
+
+/* Episode list */
+.smap-listwrap { display: flex; flex-direction: column; gap: var(--sp-2xl); border-top: 1px solid var(--c-white-10); padding-top: var(--sp-4xl); }
+.smap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-xl); }
+.smap-row { display: grid; grid-template-columns: 56px minmax(120px, 1.2fr) minmax(160px, 2fr) minmax(120px, 1fr) minmax(96px, 120px) auto; align-items: center; gap: var(--sp-xl); padding: var(--sp-xl); border: 1px solid var(--c-white-10); border-radius: var(--r-l); outline: none; }
+.smap-row:focus, .smap-row:focus-within { border-color: var(--c-white-60); }
+.smap-row.fixed { grid-template-columns: 56px minmax(120px, 1fr) auto auto auto; }
+.smap-n { font-size: var(--text-sm); font-weight: 600; letter-spacing: .04em; color: var(--c-tertiary); }
+.smap-title { font-size: var(--text-lg); color: var(--c-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smap-words { font-size: var(--text-md); color: var(--c-secondary); white-space: nowrap; }
+.smap-badge { font-size: var(--text-sm); font-weight: 600; padding: var(--sp-md) var(--sp-xl); border-radius: var(--r-full); border: 1px solid var(--c-white-20); color: var(--c-secondary); white-space: nowrap; }
+.smap-badge.published { color: var(--c-neongreen-600); border-color: var(--c-neongreen-600); }
+.smap-badge.complete { color: var(--c-purple-800); border-color: var(--c-purple-800); }
+.smap-open { font-size: var(--text-md); font-weight: 600; color: var(--c-primary); text-decoration: underline; white-space: nowrap; }
+.smap-in { min-width: 0; width: 100%; height: 36px; padding: 0 var(--sp-xl); border: 1px solid var(--c-white-20); border-radius: var(--r-l); background: var(--c-neutral-50); color: var(--c-primary); font: inherit; font-size: var(--text-md); }
+.smap-in::placeholder { color: var(--c-tertiary); }
+.smap-in:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+.smap-btn, .smap-add { height: 34px; padding: 0 var(--sp-2xl); border-radius: var(--r-full); border: 1px solid var(--c-white-20); background: transparent; color: var(--c-primary); font: inherit; font-size: var(--text-md); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.smap-btn:hover, .smap-add:hover { background: var(--c-white-10); }
+.smap-add { align-self: flex-start; background: var(--c-primary); color: var(--c-neutral-50); border-color: var(--c-primary); }
+.smap-add:hover { background: var(--c-neutral-900); }
+.smap-btn:focus-visible, .smap-add:focus-visible, .smap-open:focus-visible, .smap-back:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 2px; }
+.smap-empty { margin: 0; padding: var(--sp-4xl); border: 1px dashed var(--c-white-20); border-radius: var(--r-xl); color: var(--c-secondary); font-size: var(--text-md); }
+
+/* Dashboard entry card for the map: it reuses .dash-card, this only adds the hairline above it. */
+.dash-map { border-top: 1px solid var(--c-white-10); }
+.dash-map .dash-title { margin-bottom: var(--sp-md); }
+
+@media (max-width: 767px) {
+  .smap-page .scroller { padding-top: 84px; }
+  .smap { padding: var(--sp-2xl); }
+  .smap-row, .smap-row.fixed { grid-template-columns: 1fr 1fr; }
+  .smap-n, .smap-title { grid-column: 1 / -1; }
+  .smap-in.title, .smap-in.beat { grid-column: 1 / -1; }
+  .dash-map .dash-go { margin-left: 0; }
+}
