@@ -42,7 +42,7 @@ The check also repeats "6 per row vs 3" for the page's outer frame. I couldn't f
 
 ## How to use it
 
-Run these from the project root in a terminal. They need Node.js 18 or newer.
+Run these from the project root in a terminal. They need Node.js 20 or newer.
 
 | Command | What it does |
 |---|---|
@@ -55,11 +55,12 @@ Run these from the project root in a terminal. They need Node.js 18 or newer.
 | `npm run serve` | Shows the built site in your browser at http://127.0.0.1:3000/create/dashboard/ (run `npm run build` first; Ctrl+C stops it). Double-clicking `Open Studio.cmd` does build, serve and open in one step |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it for you) |
 
-To put the site online, upload the `out` folder to a static host such as Netlify or Cloudflare Pages. That makes it public, so only do it when you're ready. The connector doesn't go online; it stays on your computer.
+Hosting: decision taken 2026-11-20 (studio now, Node.js hosting with GitHub push).
+Repo side done: `npm start` serves `out/` on PORT; owner side: connect the repo in GoDaddy, see `docs/operations/running.md`.
 
 ## Open items and risks
 
-1. **Git copy made; GitHub upload still to do.** A copy now lives outside Dropbox in `C:\Users\alima\Projects\writers-lounge`. It builds, passes the 31 connector checks, and has its first Git snapshot (Git saves snapshots you can go back to). The upload was not done, because publishing needs you. To finish it, open a terminal in that folder and run `gh repo create writers-lounge --private --source . --remote origin --push`. Make future changes in that copy, not this Dropbox one.
+1. **The code lives on GitHub.** This repo's `origin` is https://github.com/alimam38/writers-lounge.git and `main` is pushed and matches it. Pull request #3 ("Add the series map and the co-writer draft request flow") was merged on 2026-11-20. The owner commits and opens pull requests from this folder.
 2. **Security notices from npm.** `npm audit` reports 3 known issues (1 moderate, 2 high).
    - **PostCSS** (used by Next.js): fixing it needs Next.js 16, a breaking upgrade.
    - **sharp** (an image tool): `npm audit fix` fixes it without breaking changes.
