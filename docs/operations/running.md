@@ -2,9 +2,10 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-11-13
+updated: 2026-11-20
 sources:
   - code: package.json
+  - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
   - code: mcp/README.md
   - code: .claude/launch.json
@@ -30,13 +31,14 @@ Plus the **test gates** that prove a change is sound.
 - **Node.js 18 or newer** (`node --version`). `mcp/README.md:7`.
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, verbatim from `package.json:6-10` — there is **no `dev`, `start`, or
-  `lint` script**:
+- The npm scripts, verbatim from `package.json:6-11`. There is no `dev` or `lint` script;
+  `start` exists for hosting (see "Putting the studio online" below):
 
   | Script | Command | What it does |
   |---|---|---|
   | `build` | `next build` | Builds the studio as a static export into `out/`. |
   | `serve` | `node scripts/serve.mjs` | Serves `out/` at `http://127.0.0.1:3000/` (tries 3001, 3002 if busy). |
+  | `start` | `node scripts/serve.mjs` | Same as serve, but when the host sets PORT it binds 0.0.0.0 on that port and never opens a browser; this is what hosting runs. |
   | `mcp` | `node mcp/storyline-mcp.mjs` | Runs the connector standalone. |
   | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
@@ -211,3 +213,40 @@ npm run build         # must exit 0
 
 All green is the bar for the co-writer arc. `test:eval` is the honest gate for the
 eval itself (`capture.mjs --dry-run` only checks plumbing).
+
+## Putting the studio online (GoDaddy Node.js Hosting)
+
+The studio is a static export, and `npm start` serves it, so GoDaddy Node.js Hosting can run
+it straight from the GitHub repository.
+
+**What the host runs:** `npm run build`, then `npm start`. It installs only `dependencies`
+(`next`, `react`, `react-dom` and the two fontsource packages are all there). `package.json`
+asks for Node 20 or newer (`engines`).
+
+**The PORT rule:** the host requires the app to listen on `process.env.PORT`. When PORT is
+set, `scripts/serve.mjs` uses exactly that port (no fallback to the next one), binds
+`0.0.0.0` so the host can reach it, and never opens a browser, even with `--open`. Without
+PORT nothing changes: `npm run serve` and `Open Studio.cmd` stay on `127.0.0.1:3000`
+(then 3001, 3002). At start-up the server prints the address it bound; hosted, that is
+`listening on 0.0.0.0:<port>`.
+
+**The owner's clicks:**
+
+1. In GoDaddy, open Node.js Hosting, then Connect GitHub.
+2. Pick the repository `alimam38/writers-lounge`, then the branch `main`.
+3. Press Import & Deploy.
+4. Open the preview URL it gives you and check the studio loads.
+5. To publish to a domain, attach a Web Hosting plan and press Publish Now. Set the domain
+   in Settings.
+
+**Updates are manual.** Pushing to GitHub does not redeploy. To update the live site: in
+GoDaddy choose Pull from GitHub, then press Publish Now.
+
+**Limit:** the AI co-writer link (`127.0.0.1:4723`) stays on the owner's computer by design.
+Hosted visitors can use the studio and their own browser-saved work, but not live AI
+drafting.
+
+Sources (both read 2026-11-20):
+
+- https://developer.godaddy.com/docs/api-users/hosting/app-requirements
+- https://www.godaddy.com/help/deploy-my-cursor-or-claude-app-with-nodejs-hosting-42908

@@ -1,5 +1,5 @@
-// Serves the built studio (the `out/` folder) on this computer only.
-// No downloads needed: uses only Node's own modules. Run with `npm run serve`.
+// Serves the built studio (the `out/` folder): on this computer only, or publicly when a host sets PORT.
+// No downloads needed: uses only Node's own modules. Run with `npm run serve` or `npm start`.
 import http from "node:http";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
@@ -86,13 +86,21 @@ const server = http.createServer((req, res) => {
   send(res, req, 200, type, fs.readFileSync(file));
 });
 
+// A host (such as GoDaddy Node.js Hosting) sets PORT: use exactly that port, bind publicly,
+// and never open a browser. Without PORT, behave as before: local only, 3000 then 3001, 3002.
+const hosted = Boolean(process.env.PORT);
+const host = hosted ? "0.0.0.0" : "127.0.0.1";
 const first = Number.parseInt(process.env.PORT, 10) || 3000;
-const ports = [first, first + 1, first + 2];
+const ports = hosted ? [first] : [first, first + 1, first + 2];
 
 server.once("listening", () => {
   server.removeAllListeners("error");
   const port = server.address().port;
-  console.log(`Studio is at http://127.0.0.1:${port}/create/dashboard/  (press Ctrl+C to stop)`);
+  if (hosted) {
+    console.log(`Studio is listening on ${host}:${port}`);
+    return;
+  }
+  console.log(`Studio is at http://${host}:${port}/create/dashboard/  (listening on ${host}:${port}; press Ctrl+C to stop)`);
   if (process.argv.includes("--open")) {
     // The URL is passed as an argument, never interpolated into a shell string.
     const url = `http://127.0.0.1:${port}/create/dashboard/`;
@@ -112,6 +120,6 @@ function listen(i) {
     console.error(err.code === "EADDRINUSE" ? "No free port found (tried " + ports.join(", ") + ")" : String(err));
     process.exit(1);
   });
-  server.listen(ports[i], "127.0.0.1");
+  server.listen(ports[i], host);
 }
 listen(0);
