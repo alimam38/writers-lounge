@@ -66,3 +66,24 @@
   .dash-card { flex-wrap: wrap; padding: 16px; }
   .dash-go { margin-left: 76px; }
 }
+
+/* Export for Sherpa. The dashboard card reuses .dash-card (hairline above, as .dash-map); the panel reuses .settings. */
+.dash-sherpa { border-top: 1px solid var(--c-white-10); }
+.dash-sherpa .dash-title { margin-bottom: var(--sp-md); }
+button.dash-go { border: 0; font-family: inherit; cursor: pointer; }
+.settings.sherpa .settings-body { padding-bottom: var(--sp-5xl); }
+.sherpa-note { margin: 0 0 var(--sp-xl); font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); }
+.sherpa-size { display: flex; flex-wrap: wrap; gap: var(--sp-lg); margin: 0; font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); }
+.sherpa-size b { color: var(--c-primary); font-weight: 600; word-break: break-all; }
+.sherpa-warns { margin: 0; padding: 0 0 0 var(--sp-3xl); list-style: disc; display: flex; flex-direction: column; gap: var(--sp-lg); font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); }
+.sherpa-warns li.warn { color: var(--c-primary); }
+.sherpa-warns li.error { color: var(--c-red-500); }
+.sherpa-actions { display: flex; flex-wrap: wrap; gap: var(--sp-lg); margin: var(--sp-2xl) 0 var(--sp-xl); }
+.sherpa-actions .ep-btn { height: 32px; padding: 0 var(--sp-2xl); font-size: var(--text-md); font-weight: 600; }
+.sherpa-actions .ep-btn:disabled { opacity: .4; }
+.sherpa-actions .ep-btn:focus-visible, .sherpa-preview:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 1px; }
+.sherpa-preview { display: block; width: 100%; padding: var(--sp-xl); border: 1px solid var(--c-white-10); border-radius: var(--r-l); background: var(--c-neutral-50); color: var(--c-secondary); font: var(--text-sm)/var(--lead-md) var(--font-text); resize: vertical; }
+.sherpa-steps { margin: 0; padding: 0 0 0 var(--sp-3xl); display: flex; flex-direction: column; gap: var(--sp-lg); font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-neutral-900); }
+@media (max-width: 767px) {
+  .dash-sherpa .dash-go { margin-left: 0; }
+}

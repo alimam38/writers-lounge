@@ -2,7 +2,7 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-11-20
+updated: 2026-11-27
 sources:
   - code: package.json
   - code: scripts/serve.mjs
@@ -11,6 +11,9 @@ sources:
   - code: .claude/launch.json
   - code: next.config.mjs
   - code: app/lib/eval/capture.mjs
+  - code: app/lib/sherpa-pack.mjs
+  - code: app/lib/sherpa-pack.test.mjs
+  - code: app/sherpa-export.jsx
 verified_at: d9a737e
 ---
 
@@ -43,6 +46,7 @@ Plus the **test gates** that prove a change is sound.
   | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
   | `test:eval` | `node app/lib/eval/eval.test.mjs` | Eval-scorer self-test. |
+  | `test:pack` | `node app/lib/sherpa-pack.test.mjs` | Export for Sherpa pack builder checks. |
 
 ## 1. The studio (browser app)
 
@@ -208,11 +212,66 @@ npm run test:gate     # 64 checks — mcp/README.md:58
 npm run test:map      # series-map self-test
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # eval-scorer self-test
+npm run test:pack     # Export for Sherpa pack builder
 npm run build         # must exit 0
 ```
 
 All green is the bar for the co-writer arc. `test:eval` is the honest gate for the
 eval itself (`capture.mjs --dry-run` only checks plumbing).
+
+## 5. Export for Sherpa
+
+The studio can write a **story pack** for Sherpa (Pocket FM's writing assistant): one Markdown file that Sherpa reads at its
+"Upload your story" step, so its storyboard starts from this series instead of a blank chat. Nothing is sent anywhere; the
+file is built in the browser and the writer takes it across by hand.
+
+**Where:** the dashboard, on the series card list, as **Export for Sherpa** (it appears once a storyboard exists,
+`app/create/dashboard/page.jsx`). It opens a panel (`app/sherpa-export.jsx`) with the file name and size, the warnings,
+**Download pack (.md)**, **Copy pack** (clipboard, or select-and-copy when the browser blocks it), a preview and the hand-off steps.
+
+**What it produces** (`app/lib/sherpa-pack.mjs`, pure; `buildSherpaPack` returns `{ fileName, markdown, bytes, warnings }`):
+headings in this order: Title, Logline, Genre, Themes, Tone and style, Synopsis, Characters, World and setting, Series arc and
+cliffhanger plan, then "Episode 1 full text" and any later episode that has text. The file is named `<title-slug>-sherpa-pack.md`.
+
+| Pack section | Read from the studio |
+|---|---|
+| Title | the series title: the chosen plan's idea title, else the storyboard idea's first words (`storyline-plan`, `storyline-storyboard`); Episode 1's own title (`storyline-episode-1-title`) is added only as an "Episode title:" line |
+| Logline | the first sentences of the storyboard idea (the studio keeps no logline), else the plan's setup |
+| Genre | the studio's genre tags (`tagsFrom` in `app/story.js`) read from the idea, cast and world only, and flagged as inferred |
+| Themes, World and setting | `answers.themes`, `answers.world` |
+| Tone and style | `answers.tone`, plus point of view and tense: stated in the tone text, else read from the episode text (dialogue ignored) and flagged |
+| Synopsis | 150 to 250 words of prose assembled from your storyboard and plan: the idea, the plan's setup, stakes and scene beats, with the cliffhanger as the last sentence (cut to the first 250 words, with a warning, if it overflows) |
+| Characters | the story bible (`storyline-bible`), one line each with a role taken from the storyboard cast; cast members the bible lacks are added |
+| Series arc and cliffhanger plan | the plan as a list (premise, stakes, cliffhanger, length, scenes) and any planned later episodes (`storyline-episodes`) |
+| Episode 1 full text | `storyline-episode-1`, word for word |
+
+**Limits Sherpa enforces** (read from its code and a real upload on 26 Nov 2026; those notes live outside this repo, so treat the
+numbers as (unverified) until re-checked): at most 3 files, 5 MB each, types .txt .doc .docx .tex .pdf .md .rtf (and images);
+no epub. A title over 25 characters is shortened in the pack and the panel warns with the short form. A pack over 5 MB is
+refused with a warning (shorten the episode text; the panel does not split packs).
+
+**Warnings the panel can show:** title over 25 characters; a missing section (logline, genre, themes, tone, synopsis,
+characters, world, arc); point of view and tense inferred or unknown; a synopsis under 150 words or topped up from the opening of
+Episode 1; a synopsis cut to 250 words; genre inferred; the saved story could not be read; no episode text; pack over 5 MB.
+
+**The steps, once the file is downloaded:**
+
+1. In Sherpa, choose **New series**, then **Upload your story**.
+2. Add the .md file (it shows as a chip labelled MD, with no file name).
+3. Press **Let's start**. About 7 seconds later the chat opens, and about a minute after that Sherpa has built its Story guide and Characters.
+4. Move on to Episode 1 in Sherpa's editor and paste your episodes there, 1,500 to 1,800 words each, three drafts at a time, in order.
+
+> ⚠️ **The Arc tab stays empty.** Sherpa uses the pack as context for its chat; it does not import episodes. Its Arc fills only
+> from episodes written in its own editor. Do not expect the exported Episode 1 to count as written there.
+
+> ⚠️ **Sherpa ignores bullet lists of beats.** That is why the pack folds the arc and the cliffhanger into the synopsis as prose and
+> keeps the list only as a second copy. Keep it that way when changing the builder.
+
+> ⚠️ **The studio's saved series holds one written episode.** Episodes 2 and up exist only as a plan (title and beat), so the pack
+> carries Episode 1's text and lists the rest in the arc section. Later episodes with text are included if the studio ever stores them.
+
+Check it with `npm run test:pack` (heading order, title rule, synopsis length, folded cliffhanger, warnings, size guard, file name,
+characters and a round trip of a sample shaped like the saved series).
 
 ## Putting the studio online (GoDaddy Node.js Hosting)
 
