@@ -87,3 +87,24 @@ button.dash-go { border: 0; font-family: inherit; cursor: pointer; }
 @media (max-width: 767px) {
   .dash-sherpa .dash-go { margin-left: 0; }
 }
+
+/* Backup. The card follows .dash-sherpa (hairline above); with no series yet it sits alone in its own .dash-series
+   below the empty state. The panel reuses .settings and the Sherpa panel's note, list and action styles. */
+.dash-backup { border-top: 1px solid var(--c-white-10); }
+.dash-backup-only { margin-top: var(--sp-2xl); }
+.dash-backup-only .dash-backup { border-top: 0; }
+.dash-backup .dash-title { margin-bottom: var(--sp-md); }
+.settings.backup .settings-body { padding-bottom: var(--sp-5xl); }
+.backup-file { display: none; }
+.backup-review { margin-top: var(--sp-2xl); padding-top: var(--sp-2xl); border-top: 1px solid var(--c-white-10); }
+.backup-review .sherpa-warns { margin-bottom: var(--sp-xl); }
+.backup-link { color: var(--c-primary); }
+.backup-label { display: block; font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); }
+.backup-confirm { height: 32px; width: 160px; padding: 0 var(--sp-xl); border: 1px solid var(--c-white-20); border-radius: var(--r-l); background: var(--c-neutral-50); color: var(--c-primary); font: 600 var(--text-md)/1 var(--font-text); letter-spacing: .04em; }
+.backup-confirm:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 1px; }
+.backup-fail { color: var(--c-red-500); }
+.backup-check { display: flex; gap: var(--sp-md); align-items: flex-start; margin-bottom: var(--sp-xl); font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); cursor: pointer; }
+.backup-check input { accent-color: var(--c-neongreen-600); }
+@media (max-width: 767px) {
+  .dash-backup .dash-go { margin-left: 0; }
+}

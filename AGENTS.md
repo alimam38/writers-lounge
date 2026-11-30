@@ -6,11 +6,11 @@
 ### Implicit Rules
 - Repo C:\Users\alima\Code\writers-lounge is the real A6 home (Next.js 15.5.29 static export, output:export, trailingSlash). Dropbox 'Craft Anything\Writer's Lounge' + C:\Users\alima\Projects\writers-lounge are OTHER copies — canonical-copy unresolved; A6 all in Code. Session env working dir flipped to Dropbox writing-studio (single-HTML studio, DIFFERENT artifact) — do NOT build A6 there
 - Scripts: only build, mcp, test:mcp, test:gate in root package.json; NO dev script (.claude/launch.json runs npx next dev -p 3000); test:mcp = node mcp/test.mjs, test:gate = node app/lib/gate.test.mjs, both run from ROOT not app/
-- test:mcp count is machine-conditional: 73 with non-loopback IPv4, 72 without (one SKIP)
+- test:mcp count is machine-conditional: 92 with non-loopback IPv4, 91 without (one SKIP)
 - No em-dashes in UI copy; CSS tokens on :root; no innerHTML (JSX/createElement only)
 - External-facing name = Aliman Neal in full
 - Connector FNV-1a fingerprint (editor must match byte-for-byte): h=0x811c9dc5; for charCode: h=Math.imul(h^c,0x01000193); return h>>>0. Vectors: ''=0x811c9dc5, 'foobar'=0xbf9cf968
-- localStorage keys: storyline-episode-1(+-title/-status), storyline-notes, storyline-settings, storyline-storyboard, storyline-bible, storyline-ownership, storyline-assistant-link, storyline-ai-review-status(NEW A6), storyline-episodes(planned episodes 2+: JSON array of {id,n,title,beat,arc,status}; Series map)
+- localStorage keys: the registry is KEYS in app/lib/store-core.mjs, and every write goes through app/store.js (write returns false, never throws). Keys: storyline-episode-1(+-title/-status), storyline-notes, storyline-settings, storyline-ownership, storyline-storyboard, storyline-storyboard-prev, storyline-bible, storyline-plan, storyline-draft-request, storyline-episodes(planned episodes 2+: JSON array of {id,n,title,beat,arc,status}; Series map), storyline-ai-review-status, storyline-ai-sanctioned-hash, storyline-voice, storyline-recent-chats, storyline-demo-user, storyline-assistant-link, storyline-link-sync, storyline-laser-seen, storyline-tip-seen. Backups (dashboard) hold the durable ones
 - Connector link: http://127.0.0.1:4723/series, x-storyline:1 header, localhost-only; MCP stdio via node mcp/storyline-mcp.mjs; STORYLINE_DATA env overrides data dir (default ~/.storyline)
 - e2e harness exists at scratchpad/harness/serve.mjs (serves out/ on 3111, link 4723, control /tool on 4724) — reusable for future browser verification
 - Orchestration (fable-baton): delegate search->scout, edit/test->executor, verify->verifier; design/judgment/safety-critical stays with main Opus; executors did excellent mutation + e2e testing this session

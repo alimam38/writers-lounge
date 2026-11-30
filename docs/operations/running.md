@@ -47,6 +47,8 @@ Plus the **test gates** that prove a change is sound.
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
   | `test:eval` | `node app/lib/eval/eval.test.mjs` | Eval-scorer self-test. |
   | `test:pack` | `node app/lib/sherpa-pack.test.mjs` | Export for Sherpa pack builder checks. |
+  | `test:store` | `node app/lib/store.test.mjs` | Browser storage registry and write checks. |
+  | `test:backup` | `node app/lib/backup.test.mjs` | Backup file builder, reader and restore diff checks. |
 
 ## 1. The studio (browser app)
 
@@ -82,6 +84,57 @@ npx next dev -p 3000
 > ⚠️ Because the export uses `trailingSlash: true`, routes are directory-style
 > (`/create/`). Opening the built HTML by `file://` can break navigation and asset paths;
 > serve `out/` over http instead.
+
+### Where your writing lives
+
+The rule of truth:
+
+- **Assistant link off: the browser's storage is the record.** Everything the studio keeps is in this browser's
+  localStorage, under the `storyline-*` keys listed in `app/lib/store-core.mjs` (`KEYS`); every write goes through
+  `app/store.js`. Another browser, another computer or a private window has none of it, and clearing the site's data
+  deletes it. When the browser refuses a write (storage full or blocked), the editor's top bar says **NOT SAVED** in
+  red instead of SAVED.
+- **Assistant link on: the connector's file is the record for what it syncs, and version numbers decide.** On linking
+  (unless the connector holds no story yet, or nothing changed there since the last sync, when the writer's copy is
+  sent), and whenever the connector is found on a lower version, or on the same version with different content (its
+  `hash`), the studio shows the connector's copy. If the writer's episode text or title differed, that text and title are
+  copied into Notes first ("Title before linking: ...", "Title before the assistant's change: ..."). An edit sent on
+  an old version is refused (409) and the same copy into Notes happens. A storyboard written in the chat that never
+  reached the connector is kept as the previous storyboard (`storyline-storyboard-prev`) before the connector's
+  replaces it, and the editor says so.
+- **Backups are the recovery path.** Dashboard, **Backup**: **Download backup (.json)** saves every durable key to
+  `storyline-backup-YYYY-MM-DD-HHMM.json` (`app/lib/backup.mjs`, `npm run test:backup`). **Restore from backup**
+  reads one, shows what would change (Episode 1's words, episodes, story bible entries, what is replaced, added
+  back or removed) and any warnings, asks you to type `RESTORE` (and, when the file has warnings, to tick
+  **Restore anyway**), downloads what you have now as `...-before-restore.json`, then writes. It is all or nothing:
+  if the browser refuses any write, every key it touched is put back exactly as it was and the panel says the
+  restore rolled back and nothing changed. A file from a newer Storyline (schema above 1) is refused with nothing
+  changed; a part with the wrong shape is skipped, named, and your current one stays. The previous storyboard, your
+  name and the narrator voice are kept when the backup lacks them (listed as "Kept as they are"). With the link on,
+  the panel has **Turn the assistant link off before restoring (recommended)**, ticked: the link is switched off
+  first (in an open editor too), so the restored story stays. Unticked, it warns in red: at the next link the
+  connector's version wins as above, over the restored bible and storyboard.
+  The dashboard also asks the browser once to keep the studio's storage under storage pressure
+  (`navigator.storage.persist()`); the browser may say no.
+
+What the link syncs: Episode 1's text and title, the story bible, the chosen plan and the draft request (both ways);
+the storyboard (sent from the studio only when the connector holds no story yet, then shown from the connector); the
+co-writer review (from the connector only). Never synced, so kept in this browser and its backups only: notes, story
+settings, ownership, published status, the series map's episodes 2 and up, narrator voice, your decisions on review
+items, and the previous storyboard.
+
+The connector's own copies sit beside `series.json` in its data folder (`%USERPROFILE%\.storyline\`, or
+`STORYLINE_DATA`): `series.bak` (the file as it was before the latest save), `snapshots/series-YYYY-MM-DD.json` (the
+first save of each day; the newest 14 are kept) and, if the file was ever damaged, `series.corrupt-<time>.json` (the
+damaged file, renamed and never overwritten). The file's `history` holds the last 20 versions. Details in
+`mcp/README.md` ("Safety and your words").
+
+Changes that replace work ask first: a new idea in the chat when a storyboard exists (the old one is kept as the
+previous storyboard), **Clear episode** (it also sets the episode back to Draft), and **Remove** on the series map.
+The new idea leaves the address once asked, so a reload or Back does not ask again. The previous storyboard is one
+copy: a kept copy with more answers than the board being replaced is never written over. If the browser refuses to
+keep the copy, nothing is replaced (the chat says so; the editor keeps your storyboard and does not show the
+assistant's).
 
 ## 2. The MCP connector
 
@@ -130,8 +183,9 @@ Registering the server is what spawns the connector; the `:4723` link rides alon
 same process. Then open the studio editor, choose **⋮ → Connect AI assistant**, and turn
 the switch on — the top bar shows **ASSISTANT LINKED** (`mcp/README.md:29`).
 
-**Series data** lives at `%USERPROFILE%\.storyline\series.json`, keeping the last 20
-versions (`mcp/storyline-mcp.mjs:28-29`, `mcp/README.md:52`). Override with env vars:
+**Series data** lives at `%USERPROFILE%\.storyline\series.json`, with its last 20 versions in
+the file's `history`, `series.bak` and daily `snapshots/` beside it (see "Where your writing lives" above,
+`mcp/README.md`). Override with env vars:
 `STORYLINE_DATA` (data dir), `STORYLINE_PORT` (link port — the editor expects 4723),
 `STORYLINE_NO_LINK=1` (start stdio only, no `:4723` link).
 
@@ -140,7 +194,7 @@ served by `get_series` and the editor link:
 
 | Field | Written by | Cleared by |
 |---|---|---|
-| `plan` | the studio when the writer chooses an outline (editor link PUT), or the co-writer with `set_plan` (needs `expected_version`) | the studio sending `null` |
+| `plan` | the studio when the writer chooses an outline (editor link PUT), or the co-writer with `set_plan` (needs `expected_version`) | nothing in the studio today: a new outline choice replaces it. The link accepts `plan: null`, but the studio never sends one |
 | `draftRequest` | the studio when the writer asks the co-writer for a draft | a successful `write_episode` (append or replace), logged in history as `fulfilledBy: "co-writer"`, or the writer's Cancel (link PUT `null`) |
 
 A series file saved before these fields existed reads both as `null`; nothing to migrate.
@@ -207,7 +261,9 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 83 checks (82 with no network) — mcp/README.md:56
+npm run test:mcp      # 92 checks (91 with no network): mcp/README.md:56
+npm run test:store    # 29 checks on the browser storage registry
+npm run test:backup   # 30 checks on backup files and restore
 npm run test:gate     # 64 checks — mcp/README.md:58
 npm run test:map      # series-map self-test
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)

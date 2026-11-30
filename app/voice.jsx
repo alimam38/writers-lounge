@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Close } from "./icons";
+import { KEYS } from "./store";
 
-export const VOICE_KEY = "storyline-voice";
+export const VOICE_KEY = KEYS.voice;
 
 // Narrator voices for this preview. Samples are read aloud by the browser's own speech
 // engine with each voice's pitch and pace, so they show the difference, not a studio voice.

@@ -56,8 +56,8 @@ export function AssistantDialog({ on, status, onToggle, onClose, onCopy }) {
             <li><b>Restart the assistant and turn the switch on.</b> Then ask it, for example, to read your series and tighten the opening.</li>
           </ol>
           <h3>What it can do</h3>
-          <p className="assistant-note">Read the storyboard and episode, update the storyboard, rename or write the episode, replace one exact passage, run the same review as the Feedback tab, and plan the vertical cut. Each change carries a version number: if you both edit at once, you see its version and your words are kept in Notes.</p>
-          <p className="assistant-note">The link only answers this computer. The connector keeps the series in a file in your user folder, with its last 20 versions.</p>
+          <p className="assistant-note">Read the storyboard and episode, update the storyboard, rename or write the episode, replace one exact passage, run the same review as the Feedback tab, and plan the vertical cut. Each change carries a version number: if you both edit at once, you see its version and your episode text and title are kept in Notes.</p>
+          <p className="assistant-note">The link only answers this computer. The connector keeps the series in a file in your user folder, with a copy of the previous save and a daily snapshot. For your own copy of everything, use Backup on the dashboard.</p>
         </div>
       </div>
     </div>

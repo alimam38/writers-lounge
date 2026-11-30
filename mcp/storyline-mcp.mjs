@@ -12,7 +12,7 @@
 //   versions are kept in the file's history.
 
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -21,6 +21,7 @@ import { reviewFor } from "../app/lib/review.mjs";
 import { continuityItems } from "../app/lib/continuity.mjs";
 import { shotsFrom, clipsFrom, wc } from "../app/lib/plan.mjs";
 import { castFrom } from "../app/lib/cast.mjs";
+import { MAX_SCENES, isText, isObject, planProblems, draftRequestProblems } from "../app/lib/shapes.mjs";
 
 const NAME = "storyline";
 const VERSION = "0.1.0";
@@ -47,25 +48,103 @@ const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
 // still falls back to [] / null.
 const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, title: "Untitled Episode", text: "", bible: [], aiReview: null, plan: null, draftRequest: null, history: [] });
 
+// Reading the file. A missing file is a new series. A file that is there but is not a series (it doesn't parse, or
+// has no version number) is moved aside as series.corrupt-<time>.json and the connector starts blank: it is never
+// written over. A file that is there but can't be read at all (a folder, no permission, locked by another program)
+// is not treated as empty either: the state is marked UNREADABLE and save() refuses, so nothing replaces it.
+const UNREADABLE = Symbol("unreadable");
+let lastUnreadable = null; // the last read error logged, so a 1 s poll doesn't repeat it
+let lastStuck = null; // likewise the last damaged file that could not be moved aside (why it is damaged, and why it stayed)
 export function load() {
-  try { return { ...blank(), ...JSON.parse(readFileSync(FILE, "utf8")) }; } catch { return blank(); }
+  let raw;
+  try { raw = readFileSync(FILE, "utf8"); } catch (e) {
+    if (e && e.code === "ENOENT") { lastStuck = null; return blank(); }
+    const why = (e && (e.code || e.message)) || String(e);
+    if (lastUnreadable !== why) { lastUnreadable = why; log(`could not read ${FILE} (${why}); nothing will be saved over it until it can be read`); }
+    return { ...blank(), [UNREADABLE]: true };
+  }
+  lastUnreadable = null;
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
+  if (isObject(parsed) && Number.isInteger(parsed.version) && parsed.version >= 0) { lastStuck = null; return { ...blank(), ...parsed }; }
+  return quarantine(parsed === undefined ? "is not valid JSON" : "has no version number") ? blank() : { ...blank(), [UNREADABLE]: true };
+}
+
+// Move a damaged series file aside (never delete it). The time has ':' replaced by '-', which Windows needs in a name.
+function quarantine(why) {
+  const stamp = new Date().toISOString().replace(/:/g, "-");
+  let dest = join(DATA_DIR, `series.corrupt-${stamp}.json`);
+  for (let i = 2; existsSync(dest); i++) dest = join(DATA_DIR, `series.corrupt-${stamp}-${i}.json`);
+  try {
+    renameSync(FILE, dest);
+    lastStuck = null;
+    log(`${FILE} ${why}; it was moved to ${dest} and a blank series started. Nothing in it was changed.`);
+    return true;
+  } catch (e) {
+    const stuck = `${why}|${(e && (e.code || e.message)) || e}`;
+    if (lastStuck !== stuck) { lastStuck = stuck; log(`${FILE} ${why}, and it could not be moved aside (${(e && (e.code || e.message)) || e}); nothing will be saved over it`); }
+    return false;
+  }
+}
+
+// Before each save: the file as it was goes to series.bak (one rolling copy), and the first save of each day also
+// copies it to snapshots/series-YYYY-MM-DD.json (this computer's date), keeping the newest SNAPSHOTS of those.
+// A copy that fails is logged and the save goes ahead: the copies are a safety net, not a condition.
+const BAK = join(DATA_DIR, "series.bak");
+const SNAP_DIR = join(DATA_DIR, "snapshots");
+const SNAPSHOTS = 14;
+const SNAP_NAME = /^series-\d{4}-\d{2}-\d{2}\.json$/;
+function keepCopies() {
+  if (!existsSync(FILE)) return;
+  try { copyFileSync(FILE, BAK); } catch (e) { log(`could not copy the series to ${BAK} (${(e && (e.code || e.message)) || e})`); }
+  try {
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const snap = join(SNAP_DIR, `series-${day}.json`);
+    if (existsSync(snap)) return;
+    mkdirSync(SNAP_DIR, { recursive: true });
+    copyFileSync(FILE, snap);
+    const old = readdirSync(SNAP_DIR).filter((n) => SNAP_NAME.test(n)).sort().reverse().slice(SNAPSHOTS);
+    for (const n of old) rmSync(join(SNAP_DIR, n), { force: true });
+  } catch (e) { log(`could not keep today's snapshot in ${SNAP_DIR} (${(e && (e.code || e.message)) || e})`); }
 }
 
 function save(state) {
+  if (state[UNREADABLE]) throw new Error(`${FILE} could not be read, so it was not replaced`);
   mkdirSync(DATA_DIR, { recursive: true });
+  keepCopies();
   const tmp = FILE + ".tmp";
   writeFileSync(tmp, JSON.stringify(state, null, 2));
   renameSync(tmp, FILE);
 }
 
+// What the series holds, as opposed to when and by whom it was last saved.
+const CONTENT = ["board", "title", "text", "bible", "aiReview", "plan", "draftRequest"];
+const sameContent = (a, b) => CONTENT.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+// A cheap hash of that content (FNV-1a over its JSON, 8 hex digits). The link serves it, so the editor can tell a file
+// that changed without a new version number (restored or edited by hand) from one that did not change.
+export const contentHash = (s) => fingerprint(JSON.stringify(CONTENT.map((k) => s[k] ?? null))).toString(16).padStart(8, "0");
+
 // Apply a change: keep the old version in history, raise the version, save. note adds fields to that
-// history entry (write_episode uses it to record which draft request it fulfilled).
+// history entry (write_episode uses it to record which draft request it fulfilled). A change that leaves the
+// content as it was (only the time and author move) adds no history entry, so it can't push a real one out.
 function commit(state, patch, by, note) {
-  const prev = { version: state.version, title: state.title, text: state.text, board: state.board, at: state.updated, by: state.by, ...(note || {}) };
+  const prev = { version: state.version, title: state.title, text: state.text, board: state.board, bible: state.bible || [], plan: state.plan ?? null, aiReview: state.aiReview ?? null, at: state.updated, by: state.by, ...(note || {}) };
   const next = { ...state, ...patch, version: state.version + 1, updated: new Date().toISOString(), by };
-  next.history = [prev, ...(state.history || [])].slice(0, HISTORY);
+  next.history = note || !sameContent(state, next) ? [prev, ...(state.history || [])].slice(0, HISTORY) : state.history || [];
   save(next);
   return next;
+}
+
+// The version the assistant last read with get_series (or proved it knew, by passing expected_version), in this
+// process. An edit sent without expected_version after the writer changed the series since then still goes ahead,
+// as it always has, but says so.
+let lastReadVersion = null;
+const UNCHECKED = "written without a version check; the writer changed the series since your last read";
+function writerChangedSinceRead(s) {
+  const since = lastReadVersion ?? -1;
+  if (s.by === "writer" && s.version > since) return true;
+  return (s.history || []).some((h) => h && h.by === "writer" && typeof h.version === "number" && h.version > since);
 }
 
 const view = (s) => ({
@@ -96,31 +175,14 @@ function cleanBible(list) {
 
 // ---------- the plan and the draft request ----------
 // Both are refused whole when malformed, with every problem named, so nothing half-formed is stored.
-// Text is kept exactly as written.
-const MAX_SCENES = 5;
-const isText = (v) => typeof v === "string" && v.trim() !== "";
-const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+// Text is kept exactly as written. The shape rules are shared with the studio (app/lib/shapes.mjs).
 const stamp = (v) => (isText(v) || (typeof v === "number" && Number.isFinite(v)) ? v : new Date().toISOString());
 
 export function cleanPlan(p) {
   if (!isObject(p)) throw new ToolError("The plan must be an object with idea, scenes and range.");
-  const problems = [];
-  const idea = isObject(p.idea) ? p.idea : null;
-  if (!idea) problems.push("plan.idea must be an object with title, setup, stakes and cliff");
-  else {
-    if (!isText(idea.title)) problems.push("plan.idea.title must be non-empty text");
-    for (const k of ["setup", "stakes", "cliff"]) if (idea[k] != null && typeof idea[k] !== "string") problems.push(`plan.idea.${k} must be text`);
-  }
-  if (!Array.isArray(p.scenes) || p.scenes.length === 0 || p.scenes.length > MAX_SCENES) problems.push(`plan.scenes must be a list of 1 to ${MAX_SCENES} scenes`);
-  else p.scenes.forEach((sc, i) => {
-    if (!isObject(sc)) { problems.push(`plan.scenes[${i}] must be an object with place and beats`); return; }
-    if (sc.n != null && !(Number.isInteger(sc.n) && sc.n >= 1)) problems.push(`plan.scenes[${i}].n must be a whole number from 1`);
-    if (typeof sc.place !== "string") problems.push(`plan.scenes[${i}].place must be text`);
-    if (!Array.isArray(sc.beats) || !sc.beats.some(isText)) problems.push(`plan.scenes[${i}].beats must list at least one beat`);
-    else if (sc.beats.some((b) => typeof b !== "string")) problems.push(`plan.scenes[${i}].beats must all be text`);
-  });
-  if (p.range != null && !isText(p.range)) problems.push("plan.range must be text, such as 1,800-2,000 words");
+  const problems = planProblems(p);
   if (problems.length) throw new ToolError(`The plan was not saved. ${problems.join("; ")}.`);
+  const idea = p.idea;
   return {
     idea: { title: idea.title, setup: idea.setup || "", stakes: idea.stakes || "", cliff: idea.cliff || "" },
     scenes: p.scenes.map((sc, i) => ({ n: Number.isInteger(sc.n) ? sc.n : i + 1, place: sc.place, beats: sc.beats.filter(isText) })),
@@ -132,14 +194,7 @@ export function cleanPlan(p) {
 // minWords never goes under the publishing floor: an ask for less is raised to it.
 export function cleanDraftRequest(d) {
   if (!isObject(d)) throw new ToolError("draftRequest must be an object, or null to clear it.");
-  const problems = [];
-  if (!(isText(d.id) || (typeof d.id === "number" && Number.isFinite(d.id)))) problems.push("draftRequest.id must be non-empty text");
-  if (d.mode !== "scene" && d.mode !== "full") problems.push("draftRequest.mode must be 'scene' or 'full'");
-  const list = Array.isArray(d.scenes) && d.scenes.length > 0 && d.scenes.length <= MAX_SCENES && d.scenes.every((n) => Number.isInteger(n) && n >= 1);
-  if (d.scenes !== "all" && !list) problems.push(`draftRequest.scenes must be "all" or a list of scene numbers (1 to ${MAX_SCENES} of them)`);
-  if (d.range != null && !isText(d.range)) problems.push("draftRequest.range must be text");
-  if (d.minWords != null && !(typeof d.minWords === "number" && Number.isFinite(d.minWords))) problems.push("draftRequest.minWords must be a number");
-  if (d.note != null && typeof d.note !== "string") problems.push("draftRequest.note must be text");
+  const problems = draftRequestProblems(d);
   if (problems.length) throw new ToolError(`The draft request was not saved. ${problems.join("; ")}.`);
   return {
     id: d.id,
@@ -314,7 +369,12 @@ function checkVersion(state, args, required) {
   }
   if (args.expected_version !== state.version)
     throw new ToolError(`The story changed since version ${args.expected_version} (it is now version ${state.version}${state.by ? `, last changed by the ${state.by}` : ""}). Call get_series, then make the edit again.`);
+  lastReadVersion = state.version; // it knew the current version
 }
+// The result of an edit made without expected_version, with the warning when the writer changed the series since the
+// assistant's last read. unchecked is worked out before the edit is saved.
+const withWarning = (result, unchecked) => (unchecked ? { ...result, warning: UNCHECKED } : result);
+const uncheckedEdit = (s, args) => args.expected_version == null && writerChangedSinceRead(s);
 
 // A small deterministic fingerprint of the draft: FNV-1a (32-bit) over the text's UTF-16 code
 // units, as an unsigned integer. post_review stamps it, with the text's length, on the review,
@@ -374,32 +434,36 @@ export function callTool(name, args = {}) {
   const s = load();
   switch (name) {
     case "get_series":
+      lastReadVersion = s.version;
       return view(s);
     case "update_storyboard": {
       checkVersion(s, args, false);
+      const unchecked = uncheckedEdit(s, args);
       const answers = { ...(s.board.answers || {}) };
       const changed = [];
       FIELDS.forEach((f) => { if (typeof args[f] === "string") { answers[f] = args[f].trim(); changed.push(f); } });
       const name = typeof args.name === "string" ? args.name.trim() : s.board.name;
       if (!changed.length && name === s.board.name) throw new ToolError(`Give at least one of: name, ${FIELDS.join(", ")}.`);
       const n = commit(s, { board: { ...s.board, name, answers } }, "assistant");
-      return { version: n.version, changed: name !== s.board.name ? ["name", ...changed] : changed, storyboard: n.board.answers };
+      return withWarning({ version: n.version, changed: name !== s.board.name ? ["name", ...changed] : changed, storyboard: n.board.answers }, unchecked);
     }
     case "set_episode_title": {
       checkVersion(s, args, false);
+      const unchecked = uncheckedEdit(s, args);
       const n = commit(s, { title: String(args.title).trim() }, "assistant");
-      return { version: n.version, title: n.title };
+      return withWarning({ version: n.version, title: n.title }, unchecked);
     }
     case "write_episode": {
       if (args.mode !== "append" && args.mode !== "replace") throw new ToolError("mode must be 'append' or 'replace'.");
       checkVersion(s, args, args.mode === "replace");
+      const unchecked = uncheckedEdit(s, args);
       const add = String(args.text).replace(/\r\n/g, "\n").trim();
       const text = args.mode === "replace" || !s.text.trim() ? add : `${s.text.replace(/\s+$/, "")}\n\n${add}`;
       // A write fulfils the writer's open draft request: clear it, and say so in the history entry.
       const req = isObject(s.draftRequest) ? s.draftRequest : null;
       const note = req ? { draftRequest: { ...req, fulfilledBy: "co-writer", fulfilledAt: new Date().toISOString(), fulfilledVersion: s.version + 1 } } : undefined;
       const n = commit(s, req ? { text, draftRequest: null } : { text }, "assistant", note);
-      return req ? { version: n.version, words: wc(n.text), fulfilledRequest: req.id } : { version: n.version, words: wc(n.text) };
+      return withWarning(req ? { version: n.version, words: wc(n.text), fulfilledRequest: req.id } : { version: n.version, words: wc(n.text) }, unchecked);
     }
     case "set_plan": {
       checkVersion(s, args, true);
@@ -408,11 +472,12 @@ export function callTool(name, args = {}) {
     }
     case "replace_passage": {
       checkVersion(s, args, false);
+      const unchecked = uncheckedEdit(s, args);
       const count = s.text.split(args.find).length - 1;
       if (count === 0) throw new ToolError("That passage isn't in the episode. Copy it exactly from get_series.");
       if (count > 1) throw new ToolError(`That passage appears ${count} times. Include more of the surrounding text so it appears once.`);
       const n = commit(s, { text: s.text.replace(args.find, () => args.replace) }, "assistant");
-      return { version: n.version, words: wc(n.text) };
+      return withWarning({ version: n.version, words: wc(n.text) }, unchecked);
     }
     case "review_episode": {
       const r = reviewFor(s.text, s.board.answers || {}, args.target_range || DEFAULT_RANGE, MIN_WORDS, s.bible || []);
@@ -546,9 +611,12 @@ export function startLink(port = PORT) {
 
     if (req.method === "GET") {
       const s = load();
+      const hash = contentHash(s);
+      // 204 (nothing new) needs the version to match and, when the editor sends the hash it last had, the content too.
       const since = url.searchParams.get("since");
-      if (since !== null && Number(since) === s.version) return send(204);
-      return send(200, { version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null });
+      const hadHash = url.searchParams.get("hash");
+      if (since !== null && Number(since) === s.version && (hadHash === null || hadHash === hash)) return send(204);
+      return send(200, { version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null, hash });
     }
     if (req.method === "PUT") {
       let size = 0;
@@ -565,7 +633,7 @@ export function startLink(port = PORT) {
           if (!body || typeof body !== "object" || Array.isArray(body)) return send(400, { error: "The body must be a JSON object." });
           const s = load();
           // The editor adopts this body as it would a GET, so it carries the bible, the review, the plan and the draft request too.
-          if (body.base_version !== s.version) return send(409, { error: "The story changed.", version: s.version, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null });
+          if (body.base_version !== s.version) return send(409, { error: "The story changed.", version: s.version, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null, hash: contentHash(s) });
           const patch = {};
           if (typeof body.text === "string") patch.text = body.text;
           if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 120);
@@ -585,9 +653,9 @@ export function startLink(port = PORT) {
             if (e instanceof ToolError) return send(400, { error: e.message });
             throw e;
           }
-          if (!Object.keys(patch).length) return send(200, { version: s.version });
+          if (!Object.keys(patch).length) return send(200, { version: s.version, hash: contentHash(s) });
           const n = commit(s, patch, "writer");
-          return send(200, { version: n.version });
+          return send(200, { version: n.version, hash: contentHash(n) });
         } catch (e) {
           log("error", e.stack || e);
           if (!res.headersSent) send(500, { error: "Could not save the story." });

@@ -200,6 +200,9 @@
 .ed-bar .icon-btn { border-radius: 50%; border: 1px solid rgba(255,255,255,.25); }
 .chars-title { width: 100%; margin-top: 8px; text-align: left; font-size: var(--text-lg); line-height: 24px; font-weight: 400; }
 @media (max-width: 599px) { .save-state { display: none; } }
+/* NOT SAVED: the browser refused the write. Red, the error token, and shown on phones too, where the quiet states hide. */
+.save-state.bad { color: var(--c-red-500); }
+@media (max-width: 599px) { .save-state.bad { display: inline; } }
 @media (prefers-reduced-motion: reduce) { .scene li { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .pixel-loader i, .pixel-loader::after, .mini-pixels i, .caret.small { animation: none; } .ed-steps li, .idea-card { animation: none; } }
 

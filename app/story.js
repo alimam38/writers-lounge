@@ -1,7 +1,10 @@
 // The scripted chat for this preview: no AI is called. Each answer the writer
 // gives fills one part of the storyboard, in their own words.
 
-const CHATS_KEY = "storyline-recent-chats";
+import { KEYS, read, write } from "./store.js";
+import { planArchive } from "./lib/store-core.mjs";
+
+const CHATS_KEY = KEYS.recentChats;
 
 export const QUESTIONS = [
   { key: "characters", ask: "Who is at the centre of it? Tell me about your main character: their name, what they want, and what stands in their way." },
@@ -45,23 +48,35 @@ export function rememberChat(idea) {
   const title = titleFrom(idea);
   const list = recentChats().filter((c) => c.idea !== idea);
   list.unshift({ id: Date.now(), idea, title });
-  try { localStorage.setItem(CHATS_KEY, JSON.stringify(list.slice(0, 6))); } catch {}
+  return write(CHATS_KEY, list.slice(0, 6));
 }
 
 import { castFrom } from "./lib/cast.mjs";
 
 export { castFrom };
 
-const BOARD_KEY = "storyline-storyboard";
+const BOARD_KEY = KEYS.storyboard;
 
+// Returns true when the browser kept it (see write in store.js).
 export function saveBoard(board) {
-  try { localStorage.setItem(BOARD_KEY, JSON.stringify(board)); } catch {}
+  return write(BOARD_KEY, board);
+}
+// The storyboard a new chat or the assistant's board replaced, kept so it is never simply gone (it travels in backups).
+// A kept copy with more answers than this board is never written over (planArchive in lib/store-core.mjs): the call
+// then returns true, because the fuller board is the one kept. false only when the browser refused to store it.
+// out.reason, when out is given, says which: "kept", "better-kept", "empty" or "refused".
+export function archiveBoard(board, out = {}) {
+  const decision = planArchive(read(KEYS.storyboardPrev, null), board);
+  if (!decision.write) { out.reason = decision.reason; return true; }
+  const ok = write(KEYS.storyboardPrev, { ...board, archivedAt: new Date().toISOString() });
+  out.reason = ok ? "kept" : "refused";
+  return ok;
 }
 export function loadBoard() {
   try { return JSON.parse(localStorage.getItem(BOARD_KEY) || "null"); } catch { return null; }
 }
 
-const EP_STATUS_KEY = "storyline-episode-1-status";
+const EP_STATUS_KEY = KEYS.episodeStatus;
 
 export function loadEpisodeStatus() {
   try {
@@ -74,13 +89,13 @@ export function loadEpisodeStatus() {
   } catch { return { status: "draft", publishedAt: null }; }
 }
 export function saveEpisodeStatus(s) {
-  try { localStorage.setItem(EP_STATUS_KEY, JSON.stringify(s)); } catch {}
+  return write(EP_STATUS_KEY, s);
 }
 
-const BIBLE_KEY = "storyline-bible";
+const BIBLE_KEY = KEYS.bible;
 
 export function saveBible(entries) {
-  try { localStorage.setItem(BIBLE_KEY, JSON.stringify(entries)); } catch {}
+  return write(BIBLE_KEY, entries);
 }
 export function loadBible() {
   try { const v = JSON.parse(localStorage.getItem(BIBLE_KEY) || "null"); return Array.isArray(v) ? v : null; } catch { return null; }
