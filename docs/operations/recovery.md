@@ -1,0 +1,260 @@
+---
+title: Recovering your writing
+type: operation
+created: 2026-11-30
+updated: 2026-11-30
+sources:
+  - code: mcp/storyline-mcp.mjs
+  - code: mcp/restore.mjs
+  - code: app/assistant-link.js
+  - code: app/backup.jsx
+  - code: app/lib/backup.mjs
+verified_at: 06ea77c
+---
+
+# Recovering your writing
+
+This page is for you, the writer, when something you wrote has gone missing or looks wrong. Each scenario says when
+it applies, what to check first, the steps, and how to tell it worked. The sentences in quotes are what you type to
+Claude (the assistant attached to Storyline); type them as shown, with your own dates and numbers.
+
+Why the studio works this way (which copy wins, and when) is in
+`docs/decisions/0001-rule-of-truth-for-series-data.md`; the rule itself is in [[running]], "Where your writing lives".
+
+## Before anything else
+
+- **Stop writing in the studio** until you have checked. Every save makes a new copy and can push an older one out.
+- **Make a backup of what you have now**, even if it looks wrong: in the studio, open the Dashboard, find **Backup**,
+  and press **Download backup (.json)**. The file lands in your Downloads folder as
+  `storyline-backup-YYYY-MM-DD-HHMM.json`.
+- **Open the connector's folder** to see its files: press Windows key + R, type `%USERPROFILE%\.storyline` and press
+  Enter. (If you set `STORYLINE_DATA`, it is that folder instead.)
+
+## The connector's files
+
+All of these sit in `%USERPROFILE%\.storyline\`. "The connector" is the small program Claude starts to read and edit
+your series (`mcp/storyline-mcp.mjs`).
+
+| File | What it is | What writes it, and when | How long it is kept |
+|---|---|---|---|
+| `series.json` | Your series as the connector holds it now: episode 1's text and title, the storyboard, the story bible, the plan, the co-writer review, the open draft request, and inside it `history`, the last 20 earlier versions | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
+| `series.bak` | `series.json` as it was just before the latest save | Copied before every save | Until the next save replaces it (one copy only) |
+| `snapshots/series-YYYY-MM-DD.json` | `series.json` as it was before the first save of that day (this computer's date) | Copied at the first save of each day | The newest 14 are kept; older ones are deleted at the next day's first save |
+| `series.corrupt-<time>.json` | A `series.json` that was damaged (failed to parse as a series), moved aside untouched; never directly restorable (see scenario 3) | The connector, the moment it finds the damage; it then starts a blank series | Never deleted by the connector; delete it yourself once you are sure |
+| `series.pre-restore-<time>.json` | A full copy of `series.json` taken just before a restore through Claude | Every real restore (`restore_series`), before it changes anything | Never deleted by the connector; delete old ones yourself |
+
+`<time>` is when it happened, in world time (UTC), with `-` in place of `:`, for example
+`2026-11-30T10-15-30.123Z`. A `series.json.tmp` may appear for a moment during a save; ignore it.
+
+## What to say to Claude
+
+| You want | Type | What Claude does |
+|---|---|---|
+| See every earlier state | "List the restore points." | `list_restore_points`: the series now first, then every point newest first, with its id, version, title, words, story bible entries and plan scenes |
+| See what a restore would change | "Dry-run a restore from snapshot 2026-11-29." | `restore_series` with `dry_run`: shows the words, title, bible entries and scenes before and after; writes nothing |
+| Restore it | "RESTORE from snapshot 2026-11-29 at version 57." | `restore_series` with `confirm: "RESTORE"` at version 57; answers with the new version and the undo |
+| Restore one part only | "Dry-run a restore of only the title from history version 55." | the same, with `parts: ["title"]` (parts are text, title, board, bible, plan) |
+| Restore from a history entry | "Dry-run a restore from history version 55." | source `history:55` |
+| Restore from the previous save | "Dry-run a restore from the bak." | source `bak` |
+| Restore from a file | "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." | source `file:<that path>`; a studio backup or a connector series file, on this computer (a network path such as `\servershare` is refused: copy the file first) |
+| Undo a restore | "Undo the last restore." then "RESTORE from pre-restore 2026-11-30T10-15-30.123Z at version 58." | source `pre-restore:<time>`, which the restore's answer named |
+| Check where things stand | "Read my series and tell me the version, title and word count." | `get_series` |
+
+Claude must show you a dry run first and restores only after you type the word **RESTORE**. It never restores on its
+own. The version in your RESTORE sentence must be the current one (the dry run and the list show it); if the series
+changed since, Claude is refused, tells you the new version, and you look at a fresh dry run.
+
+## 1. Your text vanished after the assistant edited
+
+**When this happens:** Claude wrote, replaced or edited the episode, and words of yours are gone.
+
+**What to check first:**
+
+1. In the editor, open **Notes**. If you were typing while Claude changed the story, your text and title were copied
+   there, under "Your text before the assistant's change (time):" and "Title before the assistant's change: ...".
+   Copy them back from Notes if that is all you need.
+2. Make a backup of what you have now (see "Before anything else").
+
+**Steps:**
+
+1. Type: "List the restore points."
+2. Find the newest point from before Claude's edit: a `history` entry whose `by` is `writer`, or `bak` (the save just
+   before the latest one). Note its id and the current version (the first line, `current`).
+3. Type: "Dry-run a restore from history version 55." (with that entry's number). Read the summary: the words now and
+   after, and what is replaced.
+4. If it is right, type: "RESTORE from history version 55 at version 57." (57 being the current version).
+5. Claude answers with the new version and a sentence like "The writer can undo this with restore_series
+   source=pre-restore:2026-11-30T10-15-30.123Z." Keep that time.
+
+**How to confirm it worked:** with the link on, the editor shows the restored text within a few seconds (the top bar
+says ASSISTANT LINKED). If you had typed anything new meanwhile, it is in Notes. Type "List the restore points." and
+the newest `history` entry's note reads "restored from history:55".
+
+## 2. The browser's storage was cleared, or you are in a different browser or at a different address
+
+**When this happens:** the studio opens empty, or shows an old story. Each browser keeps its own copy, and so does
+each address: `http://127.0.0.1:3000` and `http://localhost:3000` are two different stores, and a private window
+keeps none after it closes.
+
+**What to check first:**
+
+1. The address bar. Go back to the address you normally use (Open Studio.cmd opens
+   `http://127.0.0.1:3000/create/dashboard/`) and the browser you normally use. If your story is there, nothing is
+   lost.
+2. Your Downloads folder for a `storyline-backup-...json` file.
+
+**Steps (from a backup file, the fullest recovery):**
+
+1. Dashboard, **Backup**, **Restore from backup**, and pick the newest backup file.
+2. Read what would change. Leave **Turn the assistant link off before restoring (recommended)** ticked if it shows.
+3. Type `RESTORE` in the box and confirm.
+
+**Steps (with no backup file, from the connector):**
+
+1. In the editor, open the ⋮ menu, choose **Connect AI assistant** and turn the switch on.
+2. The editor shows the connector's copy: episode 1's text and title, the story bible, the plan, the storyboard and
+   the co-writer review.
+3. Notes, story settings, ownership, published status, the series map's episodes 2 and up, the narrator voice and
+   your review decisions are not in the connector; only a backup file has them.
+
+**How to confirm it worked:** the Dashboard shows your story's title and word count, and the editor shows your text.
+Make a fresh backup straight away.
+
+## 3. The connector says the file was quarantined (series.corrupt-...)
+
+**When this happens:** Claude or the connector's log says `series.json` "is not valid JSON" or "has no version
+number" and "was moved to ...series.corrupt-<time>.json and a blank series started". Claude now sees an empty series.
+
+**Read this first:** a file the connector quarantined is never directly restorable. It was moved aside because it failed
+to parse (cut off, empty, or not a series), so the connector cannot read it as it stands. The real routes back are
+`series.bak`, the newest snapshot, or a browser backup file. A hand-repaired copy of the quarantined file can be used
+too, through `file:<path>` (see step 4).
+
+**What to check first:**
+
+1. Act before more saves: the first save after this leaves `series.bak` alone (there was no file to copy), but the
+   second replaces it with whatever the first save wrote.
+2. If the studio is open with the link on and still shows your story, it sends your copy to the blank connector by
+   itself (the connector is at version 0, so your words win). Check: "Read my series and tell me the version, title
+   and word count."
+
+**Steps:**
+
+1. Type: "List the restore points."
+2. Look at the `corrupt` line. It always says it failed to parse and is usable only through `file:<path>` after
+   repair. It is listed as unreadable with the reason when it still cannot be read (the usual case). It shows
+   `usable: true` only if the file turns out to be a studio browser backup that was copied over `series.json`.
+3. Pick the newest usable point that holds your story: `bak`, else the newest snapshot, else a browser backup file
+   (Downloads, `storyline-backup-...json`). Do not pick the corrupt file unless step 4 applies.
+4. Only if you repaired a copy of the quarantined file by hand (copy it elsewhere first, fix it so it is valid JSON
+   with a `version` number, and keep the original): "Dry-run a restore from the file C:UsersyouDocumentsepaired.json."
+5. Type: "Dry-run a restore from the bak." (or the point you picked), read it, then "RESTORE from the bak at version
+   0." (use the current version the list shows: 0 right after the quarantine, higher once anything was saved).
+
+**How to confirm it worked:** "Read my series and tell me the version, title and word count." shows your title and
+words. Keep the `series.corrupt-...json` file until you are sure, then delete it yourself.
+
+## 4. Go back to the start of today (or of yesterday)
+
+**When this happens:** today's work went wrong and you want the series as it was at the start of the day.
+
+**What to check first:** `snapshots/series-<date>.json` holds the series as it was before the first save of that
+date, so **today's snapshot is the state at the start of today**. Today is 2026-11-30 in the examples below; use your
+computer's date. Yesterday's snapshot (`series-2026-11-29.json`) is for "yesterday's work went wrong": it is the state
+at the start of yesterday, and restoring it also throws away everything you did today. Make a backup of what you have
+now.
+
+**Steps:**
+
+1. Type: "List the restore points." Find `snapshot:2026-11-30` (today's date) and the current version.
+2. Type: "Dry-run a restore from snapshot 2026-11-30."
+3. Read the summary. To bring back only some parts, say so: "Dry-run a restore of only the text and title from
+   snapshot 2026-11-30."
+4. Type: "RESTORE from snapshot 2026-11-30 at version 57."
+
+**How to confirm it worked:** Claude's answer says `restored: true`, the new version, and the pre-restore file it kept.
+The editor shows the restored text at its next check.
+
+## 5. Undo a restore
+
+**When this happens:** a restore brought back the wrong thing.
+
+**What to check first:** the restore's answer named the undo, for example `restore_series
+source=pre-restore:2026-11-30T10-15-30.123Z`. If you lost it, "List the restore points." shows every `pre-restore`
+point, newest first.
+
+**Steps:**
+
+1. Type: "Undo the last restore." Claude dry-runs the newest pre-restore point and shows the summary.
+2. Type: "RESTORE from pre-restore 2026-11-30T10-15-30.123Z at version 58."
+
+**How to confirm it worked:** the text, title, board (storyboard), bible and plan are back as they were before the
+restore: those five parts, and only those. **The open draft request is not restored by undo**: a restore clears it (the
+dry run says so, "The open draft request (id ...) will be cleared; undo does not bring it back."), and the undo does
+not bring it back. If you need it, ask Claude for the draft again. The undo is itself a restore, so it kept its own
+pre-restore copy: you can undo the undo the same way.
+
+## 6. Move the studio to a new computer
+
+**When this happens:** you are changing computers.
+
+**What to check first:** Node.js 20 or newer on the new computer (`node --version` in a terminal).
+
+**Steps:**
+
+1. On the old computer: Dashboard, **Backup**, **Download backup (.json)**.
+2. On the old computer: copy the whole `%USERPROFILE%\.storyline` folder (series.json and everything beside it) to a
+   USB stick or cloud folder.
+3. On the new computer: get the project (clone the repository from GitHub), then in its folder run `npm install` and
+   `npm run build`.
+4. Register the connector with Claude again, with the new folder's path (`mcp/README.md`, "Set it up once").
+5. Put the copied `.storyline` folder at `%USERPROFILE%\.storyline` on the new computer.
+6. Open the studio (Open Studio.cmd) at the same address as before, `http://127.0.0.1:3000/create/dashboard/`.
+7. Dashboard, **Backup**, **Restore from backup**, pick the file from step 1, leave the link-off box ticked, type
+   `RESTORE`.
+8. In the editor, turn the assistant link on.
+
+**How to confirm it worked:** the Dashboard shows your story, the top bar says ASSISTANT LINKED, and "Read my series
+and tell me the version, title and word count." matches the editor. If the two copies differed, the connector's is
+shown and yours is in Notes.
+
+## 7. Move a story between the browser and the connector
+
+### 7a. Restore the connector from a browser backup file
+
+**When this happens:** the connector's file is lost or wrong, and you have a studio backup file.
+
+**Steps:**
+
+1. Type: "List the restore points." to see the current version.
+2. Type: "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." (the full
+   path of the file). Only episode 1's text and title, the storyboard, the story bible and the plan are taken; the
+   summary lists the rest (notes, settings and so on) as ignored, because the connector does not keep them.
+3. Type: "RESTORE from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json at version 12."
+
+**How to confirm it worked:** "Read my series and tell me the version, title and word count." matches the backup.
+
+### 7b. Restore the browser from a connector file (through the link)
+
+**When this happens:** the browser's copy is lost or wrong, and the connector holds the story (now, or in one of its
+restore points).
+
+**Steps:**
+
+1. Make a backup of the browser's copy first (Dashboard, **Download backup (.json)**).
+2. If the story you want is an older connector state, restore the connector to it first (scenario 4 or 1).
+3. In the editor, turn the assistant link on (⋮, **Connect AI assistant**). If it is already on, wait a few seconds.
+4. The editor shows the connector's copy. Words of yours it did not have go to Notes.
+
+**How to confirm it worked:** the editor shows the connector's text and title, and the top bar says ASSISTANT LINKED.
+
+> ⚠️ A restore in the browser while the link is on is replaced by the connector's copy at the next link, because
+> with the link on the connector's version wins. The browser's restore panel turns the link off first (the ticked
+> box); leave it ticked unless you mean the connector's copy to win.
+
+> ⚠️ A restore through Claude raises the version, so an open editor takes the restored copy at its next check (about
+> a second) and puts any words you typed meanwhile into Notes. Stop typing before you say RESTORE.
+
+> ⚠️ `series.bak` is replaced at every save, and the connector keeps only 20 history entries and 14 daily snapshots.
+> When you need an older state, restore it before more saves push it out; the pre-restore copies and your own backup
+> files are never pruned.

@@ -2,11 +2,12 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-11-27
+updated: 2026-11-30
 sources:
   - code: package.json
   - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
+  - code: mcp/restore.mjs
   - code: mcp/README.md
   - code: .claude/launch.json
   - code: next.config.mjs
@@ -116,6 +117,13 @@ The rule of truth:
   connector's version wins as above, over the restored bible and storyboard.
   The dashboard also asks the browser once to keep the studio's storage under storage pressure
   (`navigator.storage.persist()`); the browser may say no.
+- **Restore through the connector requires the writer's explicit RESTORE.** The assistant's `list_restore_points`
+  lists every earlier state the connector holds, and `restore_series` puts one back (or a connector file or a
+  browser backup you name), only when you ask: a dry run first, then only after you type `RESTORE`, at the current
+  version. It keeps the series it replaces as `series.pre-restore-<time>.json` and tells you the undo. The restored
+  story is a new, higher version, so with the link on the studio shows it at its next check, and your differing
+  episode text and title go to Notes as above. Step by step for every loss: [[recovery]]
+  (`docs/operations/recovery.md`); why the rule is this way: `docs/decisions/0001-rule-of-truth-for-series-data.md`.
 
 What the link syncs: Episode 1's text and title, the story bible, the chosen plan and the draft request (both ways);
 the storyboard (sent from the studio only when the connector holds no story yet, then shown from the connector); the
@@ -125,9 +133,11 @@ items, and the previous storyboard.
 
 The connector's own copies sit beside `series.json` in its data folder (`%USERPROFILE%\.storyline\`, or
 `STORYLINE_DATA`): `series.bak` (the file as it was before the latest save), `snapshots/series-YYYY-MM-DD.json` (the
-first save of each day; the newest 14 are kept) and, if the file was ever damaged, `series.corrupt-<time>.json` (the
-damaged file, renamed and never overwritten). The file's `history` holds the last 20 versions. Details in
-`mcp/README.md` ("Safety and your words").
+first save of each day; the newest 14 are kept), `series.pre-restore-<time>.json` (the series as it was before each
+restore through the connector; never deleted by the connector) and, if the file was ever damaged,
+`series.corrupt-<time>.json` (the damaged file, renamed and never overwritten). The file's `history` holds the last 20
+versions. Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
+it is kept is in [[recovery]].
 
 Changes that replace work ask first: a new idea in the chat when a storyboard exists (the old one is kept as the
 previous storyboard), **Clear episode** (it also sets the episode back to Draft), and **Remove** on the series map.
@@ -142,10 +152,10 @@ One file, no dependencies: `mcp/storyline-mcp.mjs`. A normal launch starts **two
 once** (`mcp/storyline-mcp.mjs:606-610`): MCP over stdio *and* the studio's editor link on
 `127.0.0.1:4723`.
 
-- **MCP over stdio** — how an attached Claude (Claude Code or Desktop) calls the ten
+- **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the twelve
   tools (`get_series`, `update_storyboard`, `set_episode_title`, `write_episode`,
   `replace_passage`, `review_episode`, `check_continuity`, `post_review`,
-  `plan_vertical_cut`, `set_plan`).
+  `plan_vertical_cut`, `set_plan`, `list_restore_points`, `restore_series`).
 - **The editor link** — an HTTP server the browser studio talks to so the co-writer's work
   appears in the editor.
 
@@ -261,7 +271,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 92 checks (91 with no network): mcp/README.md:56
+npm run test:mcp      # 114 checks (113 with no network), restore included: mcp/README.md
 npm run test:store    # 29 checks on the browser storage registry
 npm run test:backup   # 30 checks on backup files and restore
 npm run test:gate     # 64 checks — mcp/README.md:58

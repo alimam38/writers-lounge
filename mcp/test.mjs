@@ -7,6 +7,9 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { PARTS, CONFIRM, PRE_RESTORE_NAME, parseSource, parseParts, normalizeBoard, partsFromSeries, partsFromBackupText, readSourceText, summaryOf, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, undoSentence } from "./restore.mjs";
+import { buildBackup } from "../app/lib/backup.mjs";
+import { KEYS, serialize } from "../app/lib/store-core.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failed = 0;
@@ -66,6 +69,7 @@ const http = (method, path, { headers = {}, body, raw } = {}) => new Promise((re
   req.end();
 });
 const H = { "x-storyline": "1", origin: "http://127.0.0.1:5555" };
+let restoreChild = null; // the second connector the restore checks start, stopped and removed at the end
 
 try {
   // Wait for the link to open.
@@ -116,7 +120,7 @@ try {
 
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name).sort();
-  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "plan_vertical_cut", "post_review", "replace_passage", "review_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "ten actions listed", names.join(","));
+  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "list_restore_points", "plan_vertical_cut", "post_review", "replace_passage", "restore_series", "review_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "twelve actions listed", names.join(","));
   check(list.result.tools.every((t) => t.inputSchema?.type === "object" && t.description), "every action has a description and an input schema");
 
   let r = await call("get_series");
@@ -827,14 +831,290 @@ try {
   const waitPing = reply(idPing), waitList = reply(idList);
   child.stdin.write(JSON.stringify([{ jsonrpc: "2.0", id: idPing, method: "ping" }, { jsonrpc: "2.0", id: idList, method: "tools/list" }]) + "\n");
   const [answerPing, answerList] = await Promise.all([waitPing, waitList]).catch(() => [null, null]);
-  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 10,
+  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 12,
     "a batch of well-formed requests still gets one answer for each", JSON.stringify({ answerPing, tools: answerList?.result?.tools?.length }));
+
+  // ---- Restore through the connector: the pure rules (mcp/restore.mjs), then list_restore_points and restore_series ----
+  {
+    // parseSource names every kind of source and refuses anything else with the forms it takes.
+    const winAbs = (p) => /^[A-Za-z]:[\\/]/.test(p);
+    const src = (x) => parseSource(x, winAbs);
+    check(isDeepStrictEqual(src("bak"), { ok: true, kind: "bak" }) && isDeepStrictEqual(src("snapshot:2026-11-29"), { ok: true, kind: "snapshot", date: "2026-11-29" })
+      && isDeepStrictEqual(src("history:57"), { ok: true, kind: "history", version: 57 }) && isDeepStrictEqual(src("pre-restore:2026-11-30T10-15-30.123Z"), { ok: true, kind: "pre-restore", stamp: "2026-11-30T10-15-30.123Z" })
+      && isDeepStrictEqual(src("file:C:\\Users\\me\\backup.json"), { ok: true, kind: "file", path: "C:\\Users\\me\\backup.json" })
+      && ["", null, "snapshot:yesterday", "history:x", "history:", "pre-restore:../series", "pre-restore:a/b", "pre-restore:..\\..\\x", "file:relative\\x.json", "file:", "current", "nonsense"].every((x) => { const r = src(x); return r.ok === false && /bak, snapshot:YYYY-MM-DD/.test(r.error); }),
+    "parseSource reads bak, snapshot:<date>, history:<version>, pre-restore:<time> and file:<absolute path>, and refuses anything else (a path in a pre-restore time, a backslash traversal, a relative file) naming the forms");
+    const unc = [src("file:\\\\server\\share\\x.json"), src("file://server/share/x.json"), src("file:\\\\?\\C:\\x.json")];
+    check(unc.every((r) => r.ok === false && /network \(UNC\) path/.test(r.error) && /bak, snapshot:YYYY-MM-DD/.test(r.error)) && src("file:C:\\Users\\me\\x.json").ok,
+      "parseSource refuses a network (UNC) path for file: (two backslashes, two slashes, the \\\\?\\ form) with a clear message, and still takes a local absolute path", JSON.stringify(unc));
+
+    // parseParts: every part by default, known names in a fixed order, unknown ones named.
+    const pp = [parseParts(undefined), parseParts(["plan", "text"]), parseParts(["text", "notes", "voice"]), parseParts([]), parseParts("text")];
+    check(pp[0].ok && pp[0].parts === null && isDeepStrictEqual(pp[1].parts, ["text", "plan"]) && !pp[2].ok && /"notes", "voice"/.test(pp[2].error) && !pp[3].ok && !pp[4].ok && isDeepStrictEqual(PARTS, ["text", "title", "board", "bible", "plan"]),
+      "parseParts: left out means every part, names come back in the order text, title, board, bible, plan, and unknown or empty lists are refused with the names", JSON.stringify(pp));
+
+    // partsFromSeries and normalizeBoard: what a connector-format file holds, with bad shapes left out and named.
+    const goodPlan = { idea: { title: "T", setup: "", stakes: "", cliff: "" }, scenes: [{ n: 1, place: "P", beats: ["b"] }], range: "1,800-2,000 words", chosenAt: "2026-11-01T00:00:00.000Z" };
+    const fromFull = partsFromSeries({ version: 3, text: "Hello there.", title: "  T1  ", board: { name: "N", answers: { idea: "i", extra: "x", tone: 5 }, more: 1 }, bible: [{ name: "Mara" }], plan: goodPlan });
+    const fromBad = partsFromSeries({ version: 3, text: 7, title: 9, board: "x", bible: "x", plan: { idea: {}, scenes: [] } });
+    const fromOld = partsFromSeries({ version: 2, text: "Old.", title: "Old", board: { name: "", answers: {} } });
+    check(isDeepStrictEqual(fromFull.parts, { text: "Hello there.", title: "T1", board: { name: "N", answers: { idea: "i" } }, bible: [{ name: "Mara" }], plan: goodPlan }) && fromFull.warnings.length === 0
+      && isDeepStrictEqual(fromBad.parts, {}) && fromBad.warnings.length === 5 && fromBad.warnings.some((w) => /plan is left out/.test(w))
+      && isDeepStrictEqual(Object.keys(fromOld.parts), ["text", "title", "board"]) && normalizeBoard(null) === null && normalizeBoard({ name: "x" }) === null,
+    "partsFromSeries takes text, title (trimmed), board (six answers, text only), bible and a plan that passes shapes.mjs; bad shapes are left out and named; an old file without bible or plan offers neither", JSON.stringify({ fromFull, fromBad, fromOld }));
+
+    // partsFromBackupText: a studio browser backup maps its five keys onto the parts and lists the rest as ignored.
+    const raw = (key, value) => serialize(key, value).raw;
+    const backup = buildBackup({
+      [KEYS.episode]: "Backup words here.", [KEYS.episodeTitle]: "From the browser", [KEYS.notes]: "A note.",
+      [KEYS.storyboard]: raw(KEYS.storyboard, { name: "S", answers: { idea: "An idea" } }), [KEYS.bible]: raw(KEYS.bible, [{ name: "Mara" }, { name: "Theo" }]),
+      [KEYS.plan]: raw(KEYS.plan, goodPlan), [KEYS.settings]: raw(KEYS.settings, { range: "1,800-2,000 words" }),
+    }, { exportedAt: "2026-11-29T09:00:00.000Z" });
+    const fb = partsFromBackupText(backup.text);
+    const fbEmpty = partsFromBackupText(buildBackup({ [KEYS.notes]: "Only notes." }).text);
+    check(fb.ok && fb.parts.text === "Backup words here." && fb.parts.title === "From the browser" && isDeepStrictEqual(fb.parts.board, { name: "S", answers: { idea: "An idea" } })
+      && fb.parts.bible.length === 2 && isDeepStrictEqual(fb.parts.plan, goodPlan) && isDeepStrictEqual(fb.ignored, ["storyline-notes", "storyline-settings"]) && fb.exportedAt === "2026-11-29T09:00:00.000Z"
+      && !fbEmpty.ok && /none of the parts/.test(fbEmpty.errors.join(" ")),
+    "partsFromBackupText maps storyline-episode-1, -title, storyboard, bible and plan onto text, title, board, bible, plan, lists the other keys as ignored, and refuses a backup with none of them", JSON.stringify({ fb, fbEmpty }));
+
+    // readSourceText tells the two formats apart and refuses anything else.
+    const rs = [readSourceText(JSON.stringify({ version: 4, updated: "2026-11-28T00:00:00.000Z", text: "x" })), readSourceText(backup.text), readSourceText("{not json"), readSourceText("{}"), readSourceText(""), readSourceText(JSON.stringify({ app: "storyline", schema: 9, keys: {} }))];
+    check(rs[0].ok && rs[0].format === "series" && rs[0].version === 4 && rs[0].updated === "2026-11-28T00:00:00.000Z" && rs[1].ok && rs[1].format === "backup" && rs[1].version === null
+      && rs.slice(2).every((r) => r.ok === false && typeof r.error === "string") && /newer Storyline/.test(rs[5].error),
+    "readSourceText reads a connector series file or a browser backup, and refuses invalid JSON, a file with neither shape, an empty file and a newer backup schema", JSON.stringify(rs.map((r) => r.error || r.format)));
+
+    // summaryOf and planRestore: what would change, the noop, a part the source lacks.
+    const now = { version: 9, title: "Now", text: "one two three", board: { name: "", answers: {} }, bible: [{ name: "A" }], plan: null };
+    const pr = planRestore(now, { text: "one two", title: "Now", bible: [{ name: "A" }, { name: "B" }], plan: goodPlan }, null);
+    const prTitle = planRestore(now, { text: "one two", title: "Then" }, ["title"]);
+    const prSame = planRestore(now, { title: "Now", bible: [{ name: "A" }] }, null);
+    const prMissing = planRestore(now, { title: "Then" }, ["board", "title"]);
+    const prNothing = planRestore(now, {}, null);
+    // Key order never counts as a change: a board with answers in another order, a bible entry or plan with keys in another order.
+    const orderNow = { version: 4, title: "T", text: "x", board: { name: "N", answers: { tone: "t", idea: "i" }, extra: 1 }, bible: [{ name: "Mara", role: "lead" }], plan: goodPlan };
+    const orderSrc = { title: "T", text: "x", board: { name: "N", answers: { idea: "i", tone: "t" } }, bible: [{ role: "lead", name: "Mara" }], plan: { chosenAt: goodPlan.chosenAt, range: goodPlan.range, scenes: [{ beats: ["b"], place: "P", n: 1 }], idea: { cliff: "", stakes: "", setup: "", title: "T" } } };
+    const prOrder = planRestore(orderNow, orderSrc, null);
+    const prOrderDiff = planRestore(orderNow, { ...orderSrc, bible: [{ role: "lead", name: "Theo" }], board: { name: "N", answers: { idea: "i", tone: "other" } } }, null);
+    // An open draft request is named in the summary when a restore will clear it, and only then.
+    const dr = { id: "dr-9", scenes: "all", mode: "full" };
+    const prDraft = planRestore({ ...now, draftRequest: dr }, { text: "one two" }, null);
+    const prDraftNoop = planRestore({ ...now, draftRequest: dr }, { title: "Now" }, null);
+    check(prOrder.ok && prOrder.noop && prOrder.changes.length === 0 && prOrder.after.version === 4 && !prOrderDiff.noop && isDeepStrictEqual(prOrderDiff.changes, ["board", "bible"])
+      && prDraft.lines.includes("The open draft request (id dr-9) will be cleared; undo does not bring it back.") && !prDraftNoop.lines.some((l) => /draft request/.test(l)) && !pr.lines.some((l) => /draft request/.test(l)),
+    "planRestore compares boards (answers in any order, extra keys dropped), the bible and the plan without regard to key order, so a reordered copy is a no-op; a real difference still counts; an open draft request is named when a restore will clear it", JSON.stringify({ prOrder: prOrder.changes, prOrderDiff: prOrderDiff.changes, lines: prDraft.lines }));
+    check(isDeepStrictEqual(summaryOf(now), { version: 9, title: "Now", words: 3, bible: 1, scenes: 0 })
+      && pr.ok && isDeepStrictEqual(pr.changes, ["text", "bible", "plan"]) && isDeepStrictEqual(pr.unchanged, ["title"]) && isDeepStrictEqual(Object.keys(pr.patch), ["text", "bible", "plan"])
+      && isDeepStrictEqual(pr.after, { version: 10, title: "Now", words: 2, bible: 2, scenes: 1 }) && !pr.noop && pr.lines.some((l) => /3 words now, 2 after the restore \(1 fewer\)/.test(l)) && pr.lines.some((l) => /from 9 to 10/.test(l))
+      && isDeepStrictEqual(prTitle.patch, { title: "Then" }) && prTitle.after.words === 3 && prTitle.lines.some((l) => /Not touched: text, board, bible, plan/.test(l))
+      && prSame.ok && prSame.noop && prSame.after.version === 9 && prSame.lines.some((l) => /Nothing would change/.test(l))
+      && !prMissing.ok && /no board/.test(prMissing.error) && !prNothing.ok,
+    "planRestore lists the parts that change, patches only those, counts words, bible entries and scenes before and after, says when nothing would change, and refuses a part the source lacks", JSON.stringify({ pr, prTitle, prSame, prMissing }));
+
+    // describePoint, sortPoints and the pre-restore name.
+    const dp = describePoint({ id: "snapshot:2026-11-02", kind: "snapshot", file: "x.json", problem: "the file is not valid JSON" });
+    const ok1 = describePoint({ id: "bak", kind: "bak", when: "2026-11-29T00:00:00.000Z", version: 3, parts: { text: "a b", title: "T" } });
+    const sorted = sortPoints([
+      { id: "a", kind: "history", when: "2026-11-01T00:00:00.000Z", version: 1 }, { id: "b", kind: "bak", when: null, version: 5 },
+      { id: "c", kind: "snapshot", when: "2026-11-03T00:00:00.000Z", version: 2 }, { id: "current", kind: "current", when: "2026-10-01T00:00:00.000Z", version: 9 },
+    ]).map((p) => p.id);
+    const stamp = preRestoreStamp(new Date("2026-11-30T10:15:30.123Z"));
+    check(dp.usable === false && dp.unreadable === true && dp.problem === "the file is not valid JSON" && dp.title === null && ok1.usable === true && ok1.words === 2 && isDeepStrictEqual(ok1.parts, ["text", "title"])
+      && isDeepStrictEqual(sorted, ["current", "c", "a", "b"])
+      && stamp === "2026-11-30T10-15-30.123Z" && preRestoreName(stamp) === "series.pre-restore-2026-11-30T10-15-30.123Z.json" && PRE_RESTORE_NAME.test(preRestoreName(stamp))
+      && undoSentence(stamp) === "The writer can undo this with restore_series source=pre-restore:2026-11-30T10-15-30.123Z." && CONFIRM === "RESTORE",
+    "describePoint marks an unreadable point unusable with its reason; sortPoints puts the series now first, then newest first, then points with no time; the pre-restore name has no ':' and the undo sentence names it", JSON.stringify({ dp, sorted, stamp }));
+
+    // The co-writer's instructions carry the restore discipline.
+    check(/offer a restore only when the writer asks/.test(told) && /never restore on your own initiative/.test(told) && /list_restore_points/.test(told) && /dry_run/.test(told) && /type RESTORE/.test(told),
+      "initialize instructions say: offer a restore only when asked, list the points and dry-run first, the writer types RESTORE, never on your own initiative");
+
+    // ---- A second connector with its own folder and port, so the restore checks start from a known series ----
+    const data2 = mkdtempSync(join(tmpdir(), "storyline-restore-"));
+    const port2 = await freePort();
+    const c2 = spawn(process.execPath, [join(here, "storyline-mcp.mjs")], { env: { ...process.env, STORYLINE_DATA: data2, STORYLINE_PORT: String(port2) }, stdio: ["pipe", "pipe", "pipe"] });
+    restoreChild = { child: c2, data: data2 };
+    let err2 = "";
+    c2.stderr.on("data", (d) => { err2 += d; });
+    c2.stdin.on("error", () => {});
+    const wait2 = new Map();
+    let buf2 = "";
+    c2.stdout.on("data", (d) => {
+      buf2 += d;
+      let i;
+      while ((i = buf2.indexOf("\n")) >= 0) { const line = buf2.slice(0, i); buf2 = buf2.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); const a = wait2.get(m.id); if (a) { wait2.delete(m.id); a(m); } }
+    });
+    c2.on("exit", () => { for (const [id, a] of wait2) { wait2.delete(id); a(null); } });
+    let id2 = 1;
+    const call2 = (name, args = {}) => new Promise((res, rej) => {
+      const id = id2++;
+      const t = setTimeout(() => rej(new Error(`timeout on ${name}`)), 5000);
+      wait2.set(id, (m) => { clearTimeout(t); res(m && m.result); });
+      c2.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
+    });
+    const link2 = (method, body) => new Promise((res, rej) => {
+      const req = request({ host: "127.0.0.1", port: port2, method, path: "/series", headers: { host: `127.0.0.1:${port2}`, ...H, "content-type": "application/json" } }, (r) => {
+        let t = ""; r.on("data", (c) => { t += c; }); r.on("end", () => res({ status: r.statusCode, body: t ? JSON.parse(t) : null }));
+      });
+      req.on("error", rej);
+      if (body !== undefined) req.write(JSON.stringify(body));
+      req.end();
+    });
+    for (let i = 0; i < 50 && !err2.includes("Editor link on"); i++) await new Promise((r) => setTimeout(r, 100));
+    const file2 = join(data2, "series.json");
+    const read2 = () => JSON.parse(readFileSync(file2, "utf8"));
+    const preFiles = () => readdirSync(data2).filter((n) => PRE_RESTORE_NAME.test(n)).sort();
+    const d = new Date();
+    const todayDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+    // Seed: two writer saves (v1 Alpha, v2 Beta), an assistant rewrite (v3), and an open draft request (v4).
+    const textA = "Alpha words, the first version of the episode.";
+    const textB = "Beta words, the second version.";
+    const textC = "Gamma words written by the assistant, the third version of it all.";
+    const planA = { idea: { title: "The First Crack", setup: "s", stakes: "t", cliff: "c" }, scenes: [{ n: 1, place: "The archive", beats: ["Mara finds the letter."] }], range: "1,800-2,000 words", chosenAt: "2026-11-28T10:00:00.000Z" };
+    const seeded = [];
+    seeded.push((await link2("PUT", { base_version: 0, text: textA, title: "Alpha", bible: [{ name: "Mara" }], plan: planA })).status);
+    seeded.push((await link2("PUT", { base_version: 1, text: textB, title: "Beta", bible: [{ name: "Mara" }, { name: "Theo" }] })).status);
+    seeded.push((await call2("write_episode", { text: textC, mode: "replace", expected_version: 2 }))?.structuredContent?.version);
+    seeded.push((await link2("PUT", { base_version: 3, draftRequest: { id: "dr-r", scenes: "all", mode: "full" } })).status);
+    // Points a list must survive: an older snapshot, an unreadable one, a folder where a snapshot should be, two corrupt files.
+    writeFileSync(join(data2, "snapshots", "series-2026-11-01.json"), JSON.stringify({ version: 1, updated: "2026-11-01T08:00:00.000Z", text: "An old snapshot.", title: "Old", bible: [], plan: null, board: { name: "", answers: {} } }));
+    writeFileSync(join(data2, "snapshots", "series-2026-11-02.json"), "{not json");
+    mkdirSync(join(data2, "snapshots", "series-2026-11-03.json"));
+    writeFileSync(join(data2, "series.corrupt-2026-11-04T00-00-00.000Z.json"), '{"version": 2, "updated": "2026-11-04T00:00:00.000Z", "text": "A series cut off in the mid'); // truncated JSON, the usual damage
+    writeFileSync(join(data2, "series.corrupt-2026-11-05T00-00-00.000Z.json"), backup.text); // a browser backup copied over series.json has no version number, so it was quarantined
+    writeFileSync(join(data2, "lacks-plan.json"), JSON.stringify({ version: 2, text: "A file with no plan.", title: "No plan" }));
+    const s4 = read2();
+    check(isDeepStrictEqual(seeded, [200, 200, 3, 200]) && s4.version === 4 && s4.text === textC && s4.draftRequest?.id === "dr-r" && JSON.parse(readFileSync(join(data2, "series.bak"), "utf8")).version === 3
+      && JSON.parse(readFileSync(join(data2, "snapshots", `series-${todayDate}.json`), "utf8")).text === textA,
+    "restore fixture: two writer saves, an assistant rewrite and a draft request (version 4); series.bak holds version 3 and today's snapshot holds version 1", JSON.stringify({ seeded, v: s4.version }));
+
+    // Refusals: each writes nothing (same version, no pre-restore copy).
+    const refuse = async (args, pattern) => { const r = await call2("restore_series", args); return r?.isError === true && pattern.test(r.content[0].text) && read2().version === 4 && preFiles().length === 0 ? r : null; };
+    const noConfirm = await refuse({ source: "history:2", expected_version: 4 }, /needs confirm "RESTORE"/);
+    const wrongConfirm = await refuse({ source: "history:2", expected_version: 4, confirm: "restore" }, /must be exactly "RESTORE" \(got "restore"\)/);
+    const wrongVersion = await refuse({ source: "history:2", expected_version: 3, confirm: "RESTORE" }, /changed since version 3 \(it is now version 4/);
+    const unknownPart = await refuse({ source: "history:2", expected_version: 4, confirm: "RESTORE", parts: ["text", "notes"] }, /Unknown part: "notes"/);
+    const unreadable = await refuse({ source: "snapshot:2026-11-02", expected_version: 4, confirm: "RESTORE" }, /snapshot:2026-11-02 can't be used: the file is not valid JSON/);
+    const folder = await refuse({ source: "snapshot:2026-11-03", expected_version: 4, confirm: "RESTORE" }, /could not be read/);
+    const missing = await refuse({ source: "snapshot:1999-01-01", expected_version: 4, confirm: "RESTORE" }, /no such file/);
+    const noHistory = await refuse({ source: "history:99", expected_version: 4, confirm: "RESTORE" }, /history has no version 99 \(it holds 3, 2, 1, 0\)/);
+    const badSource = await refuse({ source: "yesterday", expected_version: 4, confirm: "RESTORE" }, /not a restore source/);
+    const relFile = await refuse({ source: "file:series.json", expected_version: 4, confirm: "RESTORE" }, /absolute path/);
+    const lacks = await refuse({ source: `file:${join(data2, "lacks-plan.json")}`, expected_version: 4, confirm: "RESTORE", parts: ["plan"] }, /The source has no plan \(it has text, title\)/);
+    check(!!noConfirm && !!wrongConfirm && !!wrongVersion && wrongVersion.structuredContent?.version === 4 && wrongVersion.structuredContent.text === textC && /^[0-9a-f]{8}$/.test(wrongVersion.structuredContent.hash) && !!unknownPart,
+      "restore_series refuses with nothing written: no confirm, a confirm that is not exactly RESTORE, an old expected_version (returning the current state with its hash, like the link's 409), an unknown part", JSON.stringify({ noConfirm: !!noConfirm, wrongConfirm: !!wrongConfirm, wrongVersion: wrongVersion?.structuredContent?.version, unknownPart: !!unknownPart }));
+    check(!!unreadable && !!folder && !!missing && !!noHistory && !!badSource && !!relFile,
+      "restore_series refuses an unreadable source (bad JSON, a folder, a missing file, a history version that isn't there, a malformed source, a relative file path) with the reason, and writes nothing", JSON.stringify({ unreadable: !!unreadable, folder: !!folder, missing: !!missing, noHistory: !!noHistory, badSource: !!badSource, relFile: !!relFile }));
+
+    // A no-op: series.bak (version 3) holds the same text, title, board, bible and plan as now, so nothing is written.
+    const noop = await call2("restore_series", { source: "bak", expected_version: 4, confirm: "RESTORE" });
+    check(!noop?.isError && noop.structuredContent.restored === false && noop.structuredContent.changes.length === 0 && /Nothing would change/.test(noop.structuredContent.note) && read2().version === 4 && preFiles().length === 0 && !!lacks,
+      "a restore that would change nothing (series.bak matches every part) says so and writes nothing; a part the source lacks is refused", JSON.stringify(noop?.structuredContent));
+
+    // A dry run reports the change and writes nothing.
+    const before4 = readFileSync(file2, "utf8");
+    const dry = await call2("restore_series", { source: "history:2", expected_version: 4, dry_run: true });
+    const ds = dry?.structuredContent;
+    check(!dry?.isError && ds.dry_run === true && ds.restored === false && isDeepStrictEqual(ds.changes, ["text"]) && ds.before.words === 12 && ds.after.words === 5 && ds.before.version === 4 && ds.after.version === 5
+      && ds.source_version === 2 && ds.noop === false && ds.lines.some((l) => /Replaced: text/.test(l)) && ds.lines.includes("The open draft request (id dr-r) will be cleared; undo does not bring it back.") && readFileSync(file2, "utf8") === before4 && preFiles().length === 0,
+    "a dry run (no confirm needed) reports what would change, the words and versions before and after, and writes nothing", JSON.stringify(ds));
+
+    // Restore from history:2: the text comes back, the pre-restore copy is the file as it was, the history says so.
+    const fromHistory = await call2("restore_series", { source: "history:2", expected_version: 4, confirm: "RESTORE" });
+    const rh = fromHistory?.structuredContent;
+    const s5 = read2();
+    const pre1 = preFiles();
+    check(!fromHistory?.isError && rh.restored === true && rh.version === 5 && s5.version === 5 && s5.text === textB && s5.title === "Beta" && s5.by === "assistant" && s5.draftRequest === null
+      && pre1.length === 1 && rh.pre_restore === pre1[0] && readFileSync(join(data2, pre1[0]), "utf8") === before4 && !pre1[0].includes(":")
+      && rh.lines.includes("The open draft request (id dr-r) will be cleared; undo does not bring it back.") && s5.history[0].version === 4 && s5.history[0].note === "restored from history:2" && s5.history[0].preRestore === pre1[0]
+      && rh.undo === `The writer can undo this with restore_series source=pre-restore:${pre1[0].match(PRE_RESTORE_NAME)[1]}.`,
+    "restore from history:<version>: the text comes back (version 5, by assistant, draft request cleared), series.pre-restore-<time>.json is a byte-for-byte copy of the file it replaced, and the history entry says restored from history:2", JSON.stringify({ rh, pre1, note: s5.history[0].note }));
+
+    // The link shows the restored version and a new hash.
+    const got = await link2("GET");
+    check(got.status === 200 && got.body.version === 5 && got.body.text === textB && got.body.hash === rh.hash && got.body.hash !== wrongVersion.structuredContent.hash,
+      "after a restore, GET /series shows the new version, the restored text and the new hash", JSON.stringify({ status: got.status, v: got.body?.version, hash: got.body?.hash }));
+
+    // Restore from bak (now version 4: textC), from today's snapshot (version 1: Alpha), and a partial restore.
+    const fromBak = (await call2("restore_series", { source: "bak", expected_version: 5, confirm: "RESTORE" }))?.structuredContent;
+    const s6 = read2();
+    const fromSnap = (await call2("restore_series", { source: `snapshot:${todayDate}`, expected_version: 6, confirm: "RESTORE" }))?.structuredContent;
+    const s7 = read2();
+    check(fromBak?.restored && s6.version === 6 && s6.text === textC && s6.history[0].note === "restored from bak"
+      && fromSnap?.restored && s7.version === 7 && s7.text === textA && s7.title === "Alpha" && s7.bible.length === 1 && s7.plan?.idea.title === "The First Crack" && isDeepStrictEqual(fromSnap.changes, ["text", "title", "bible"]) && s7.history[0].note === `restored from snapshot:${todayDate}`,
+    "restore from bak and from a snapshot:<date> bring back that file's text, title and bible, each with its history note", JSON.stringify({ fromBak: fromBak?.changes, fromSnap: fromSnap?.changes }));
+    const partial = (await call2("restore_series", { source: "history:2", expected_version: 7, confirm: "RESTORE", parts: ["title"] }))?.structuredContent;
+    const s8 = read2();
+    check(partial?.restored && isDeepStrictEqual(partial.parts, ["title"]) && s8.version === 8 && s8.title === "Beta" && s8.text === textA && s8.bible.length === 1,
+      "parts: a restore of only the title changes the title and leaves the text and bible as they were", JSON.stringify({ partial: partial?.changes, title: s8.title }));
+
+    // Restore from a studio browser backup file (buildBackup), with the other keys listed as ignored.
+    const backupPath = join(data2, "storyline-backup-test.json");
+    writeFileSync(backupPath, backup.text);
+    const fromBackup = (await call2("restore_series", { source: `file:${backupPath}`, expected_version: 8, confirm: "RESTORE" }))?.structuredContent;
+    const s9 = read2();
+    check(fromBackup?.restored && s9.version === 9 && s9.text === "Backup words here." && s9.title === "From the browser" && isDeepStrictEqual(s9.board, { name: "S", answers: { idea: "An idea" } })
+      && s9.bible.length === 2 && s9.plan?.idea.title === "T" && isDeepStrictEqual(fromBackup.ignored, ["storyline-notes", "storyline-settings"]) && s9.history[0].note === `restored from file:${backupPath}`,
+    "restore from a browser backup file maps the episode text, title, storyboard, bible and plan, and lists notes and settings as ignored", JSON.stringify(fromBackup));
+
+    // The list: every kind, newest first, unreadable points marked, nothing thrown.
+    const listed = (await call2("list_restore_points"))?.structuredContent;
+    const pts = listed?.points || [];
+    const kinds = new Set(pts.map((p) => p.kind));
+    const byId = (id) => pts.find((p) => p.id === id);
+    const times = pts.slice(1).map((p) => (p.when ? Date.parse(p.when) : -Infinity));
+    const corrupt = pts.filter((p) => p.kind === "corrupt");
+    check(listed?.version === 9 && pts[0].id === "current" && pts[0].usable === false && pts[0].words === 3
+      && ["bak", "snapshot", "history", "pre-restore", "corrupt", "current"].every((k) => kinds.has(k)) && pts.filter((p) => p.kind === "pre-restore").length === 5
+      && times.every((t, i) => i === 0 || t <= times[i - 1])
+      && byId("snapshot:2026-11-02")?.unreadable === true && byId("snapshot:2026-11-02").usable === false && byId("snapshot:2026-11-03")?.unreadable === true
+      && byId("snapshot:2026-11-01")?.usable === true && byId("snapshot:2026-11-01").title === "Old" && byId("history:8")?.note === "restored from file:" + backupPath
+      && corrupt.length === 2 && corrupt.some((p) => p.usable === false && p.unreadable) && corrupt.some((p) => p.usable === true && p.title === "From the browser" && p.id.startsWith("file:")) && corrupt.every((p) => /failed to parse as a series/.test(p.note) && /after it has been repaired/.test(p.note)),
+    "list_restore_points lists the series now first, then bak, snapshots, history, pre-restore copies and corrupt files newest first; unreadable ones are marked; every corrupt point says it failed to parse and is usable only through file:<path> after repair, and a browser backup in that slot reads and is usable through its file: id", JSON.stringify(pts.map((p) => [p.id.replace(data2, "~"), p.kind, p.version, p.usable, p.unreadable || false])));
+
+    // Undo: the pre-restore copy written by the backup restore brings back what was there before it.
+    const undoStamp = fromBackup.pre_restore.match(PRE_RESTORE_NAME)[1];
+    const preCountBeforeUndo = preFiles().length;
+    const undone = (await call2("restore_series", { source: `pre-restore:${undoStamp}`, expected_version: 9, confirm: "RESTORE" }))?.structuredContent;
+    const s10 = read2();
+    check(undone?.restored && s10.version === 10 && s10.text === textA && s10.title === "Beta" && s10.bible.length === 1 && s10.history[0].note === `restored from pre-restore:${undoStamp}` && fromBackup.undo.includes(`pre-restore:${undoStamp}`)
+      && isDeepStrictEqual(s10.plan, s8.plan) && isDeepStrictEqual(s10.board, s8.board) && isDeepStrictEqual(s10.bible, s8.bible) && s10.draftRequest === null
+      && existsSync(join(data2, pre1[0])) && readFileSync(join(data2, pre1[0]), "utf8") === before4 && preFiles().length === preCountBeforeUndo + 1,
+      "undo: restore_series source=pre-restore:<time> brings back the text, title, board, bible and plan from before the restore (the draft request stays cleared), keeps the first pre-restore file byte for byte and writes exactly one more", JSON.stringify({ text: s10.text, title: s10.title, plan: isDeepStrictEqual(s10.plan, s8.plan), board: isDeepStrictEqual(s10.board, s8.board), draft: s10.draftRequest, pre: [preCountBeforeUndo, preFiles().length] }));
+
+    // Key order: answers saved as tone then idea (two update_storyboard calls) are not a change against a copy that holds them as idea, tone.
+    await call2("update_storyboard", { tone: "Quiet and tense", expected_version: 10 });
+    await call2("update_storyboard", { idea: "A letter that should not exist", expected_version: 11 });
+    const s12 = read2();
+    const reordered = { ...s12, board: { ...s12.board, answers: { idea: s12.board.answers.idea, tone: s12.board.answers.tone } } };
+    const orderStamp = "2026-12-01T00-00-00.000Z";
+    writeFileSync(join(data2, preRestoreName(orderStamp)), JSON.stringify(reordered, null, 2));
+    const filesBeforeOrder = readdirSync(data2).sort().join("|");
+    const bytesBeforeOrder = readFileSync(file2, "utf8");
+    const orderNoop = (await call2("restore_series", { source: `pre-restore:${orderStamp}`, expected_version: 12, confirm: "RESTORE" }))?.structuredContent;
+    check(isDeepStrictEqual(Object.keys(s12.board.answers), ["tone", "idea"]) && isDeepStrictEqual(Object.keys(reordered.board.answers), ["idea", "tone"]) && s12.version === 12
+      && orderNoop?.noop === true && orderNoop.restored === false && orderNoop.changes.length === 0 && read2().version === 12 && readFileSync(file2, "utf8") === bytesBeforeOrder && readdirSync(data2).sort().join("|") === filesBeforeOrder,
+    "a restore from a copy with identical content but the storyboard answers in another key order is a no-op: noop true, nothing restored, no pre-restore file written, version unchanged", JSON.stringify({ keys: Object.keys(s12.board.answers), orderNoop }));
+
+    // Refusals that write nothing: a file over 20 MB, a network path, and a backslash traversal in a pre-restore time.
+    const bigPath = join(data2, "too-big.json");
+    writeFileSync(bigPath, Buffer.alloc(20 * 1024 * 1024 + 1, 0x20));
+    const filesBeforeRefusals = readdirSync(data2).sort().join("|");
+    const refuse2 = async (source, pattern) => { const r = await call2("restore_series", { source, expected_version: 12, confirm: "RESTORE" }); return r?.isError === true && pattern.test(r.content[0].text) && read2().version === 12 && readFileSync(file2, "utf8") === bytesBeforeOrder && readdirSync(data2).sort().join("|") === filesBeforeRefusals; };
+    const bigRefused = await refuse2(`file:${bigPath}`, /larger than 20 MB/);
+    const uncRefused = await refuse2("file:\\\\server\\share\\series.json", /network \(UNC\) path/);
+    const slashRefused = await refuse2("file://server/share/series.json", /network \(UNC\) path/);
+    const traversalRefused = await refuse2("pre-restore:..\\..\\x", /pre-restore needs the time/);
+    check(bigRefused && uncRefused && slashRefused && traversalRefused,
+      "restore_series refuses, writing nothing: a file of 20 MB + 1 byte (larger than 20 MB), a UNC path (two backslashes and two slashes) and pre-restore:..\\..\\x", JSON.stringify({ bigRefused, uncRefused, slashRefused, traversalRefused }));
+  }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {
   child.stdin.end();
   child.kill();
   rmSync(data, { recursive: true, force: true });
+  if (restoreChild) { restoreChild.child.stdin.end(); restoreChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(restoreChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

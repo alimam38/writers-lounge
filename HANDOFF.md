@@ -20,7 +20,8 @@ Written 9 November 2026. This is where the project stands, how to use it, and wh
 
 **The AI assistant connector (MCP).** This lets Claude read and edit your story while the editor stays in step.
 - The connector is `mcp/storyline-mcp.mjs`, and its setup guide is `mcp/README.md`.
-- It gives Claude ten actions: read the series, update the storyboard, rename the episode, write or append to it, replace one exact passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, and revise the episode plan.
+- It gives Claude twelve actions: read the series, update the storyboard, rename the episode, write or append to it, replace one exact passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the episode plan, list the restore points, and restore the series (only when you ask, after a dry run and your typed RESTORE).
+- When something is lost, follow `docs/operations/recovery.md`: each case with its steps and the exact sentences to type to Claude.
 - The studio doesn't write prose itself. When you ask for a draft with the assistant linked, the editor saves your chosen outline as the plan and sends a draft request; Claude writes the episode, the request clears, and a "Waiting for co-writer draft" pill shows until it lands (Cancel stops it). With the assistant off, "Scaffold from outline" fills in a demo frame with each beat as a `[Beat: ...]` note for you to replace.
 - It runs on your computer only (127.0.0.1, port 4723) and refuses other websites and other computers.
 - Every change gets a version number. If you and Claude edit at the same moment, your episode text and title are copied into Notes (only those two).
@@ -50,7 +51,7 @@ Run these from the project root in a terminal. They need Node.js 20 or newer.
 |---|---|
 | `npm install` | Fetches the building blocks (only needed once, or after copying the folder) |
 | `npm run build` | Rebuilds the site into `out` |
-| `npm run test:mcp` | Tests the assistant connector (83 checks, all passing; 82 on a computer with no network connection) |
+| `npm run test:mcp` | Tests the assistant connector, restore included (114 checks, all passing; 113 on a computer with no network connection) |
 | `npm run test:scaffold` | Tests the offline scaffold in `app/story.js`: beats as `[Beat: ...]` notes, names keeping their capitals (14 checks, all passing; needs Node.js 22.7 or newer) |
 | `npm run test:gate` | Tests the rules behind the publish gate in `app/lib/gate.mjs`: the name-check floor, which draft a co-writer review is current for, and the hard-gate count (64 checks, all passing) |
 | `npm run test:map` | Tests the rules behind the Series map in `app/lib/seriesmap.mjs`: episode status, published-word totals, the milestone scale, the draft limit, publishing order and card layout (47 checks, all passing) |

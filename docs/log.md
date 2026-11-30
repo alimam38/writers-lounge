@@ -26,3 +26,11 @@ Append-only. Newest entries at the bottom.
   notes" in `index.md`); a later full `/project-docs-setup` would fold them into pages.
 - Filled `CLAUDE.md`: change->page table, security notes, release-commands left empty
   (static export, no deploy command).
+
+## [2026-11-30] grow | restore through the connector: decisions/0001, operations/recovery
+
+- `mcp/restore.mjs` (pure) and two connector tools, `list_restore_points` and `restore_series` (dry run, then confirm
+  RESTORE at expected_version; `series.pre-restore-<time>.json` written first). `npm run test:mcp` 114 checks.
+- New pages: `decisions/0001-rule-of-truth-for-series-data.md` (first ADR, `decisions/README.md` explains the
+  folder) and `operations/recovery.md` (owner runbook). `running.md` "Where your writing lives" gains the RESTORE rule
+  and links both. Plan: `docs/plans/2026-11-30-connector-restore/plan.md`.
