@@ -26,6 +26,8 @@ Written 9 November 2026. This is where the project stands, how to use it, and wh
 - Every change gets a version number. If you and Claude edit at the same moment, your text is copied into Notes.
 - The story is kept in `.storyline/series.json` in your user folder, with its last 20 versions.
 
+**Export for Sherpa.** The dashboard card builds a Markdown story pack to upload to Sherpa (`app/lib/sherpa-pack.mjs`, `npm run test:pack`; steps and limits in `docs/operations/running.md`).
+
 **Research.** `docs/site-comparison.md` compares DramaBox, ReelShort, NetShort, ShortTV (shown as ShortMax), DesignCraft and FilmCraft with Storyline. It keeps what the sites showed apart from my suggestions.
 
 **Artwork.** `public/art/night.svg` is my own drawing of a lighthouse at night, used behind the home page. The poster tiles are blurred colour placeholders.

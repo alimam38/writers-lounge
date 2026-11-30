@@ -8,6 +8,7 @@ import { Feather, Headphones, MoneyBag, Question, ChevronRight, ChevronDown } fr
 import { getUser } from "../../session";
 import { loadBoard, titleFrom, loadEpisodeStatus } from "../../story";
 import { JourneyLadder } from "../../journey";
+import { SherpaExportDialog } from "../../sherpa-export";
 
 const Chart = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" /></svg>
@@ -24,6 +25,7 @@ export default function Dashboard() {
   const [user, setUser] = useState(null);
   const [series, setSeries] = useState(null);
   const [toast, setToast] = useState("");
+  const [sherpaOpen, setSherpaOpen] = useState(false);
 
   useEffect(() => {
     setUser(getUser());
@@ -99,6 +101,13 @@ export default function Dashboard() {
                 </div>
                 <Link className="dash-go" href="/create/map/">Series map</Link>
               </div>
+              <div className="dash-card dash-sherpa">
+                <div className="dash-info">
+                  <p className="dash-title">Export for Sherpa</p>
+                  <p className="dash-meta">A story pack to upload to Sherpa, with your details and Episode 1.</p>
+                </div>
+                <button type="button" className="dash-go" onClick={() => setSherpaOpen(true)}>Export for Sherpa</button>
+              </div>
             </div>
           ) : (
             <div className="dash-empty">
@@ -114,6 +123,7 @@ export default function Dashboard() {
           <Contests bare genres={SIGNED_IN_GENRES} onJoin={() => setToast("Contest entry opens once your first episode is published.")} />
         </div>
       </div>
+      {sherpaOpen && <SherpaExportDialog onClose={() => setSherpaOpen(false)} onNotice={setToast} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );
