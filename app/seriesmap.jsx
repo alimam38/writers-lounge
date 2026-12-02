@@ -54,7 +54,11 @@ export default function SeriesMap({ episodes = [], arcs = [], onChangePlanned })
     el.focus({ preventScroll: true });
   };
   const update = (id, patch) => emit(planned.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-  const remove = (id) => emit(planned.filter((p) => p.id !== id));
+  const remove = (id) => {
+    const p = planned.find((x) => x.id === id);
+    const name = p && p.title.trim() ? `“${p.title.trim()}”` : "this planned episode";
+    if (window.confirm(`Remove ${name} from the series map? Its title and beat are deleted.`)) emit(planned.filter((x) => x.id !== id));
+  };
   const add = () => {
     const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
     emit([...planned, { id, n: planned.length + 2, title: "", beat: "", arc: 0, status: "planned" }]);

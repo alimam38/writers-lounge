@@ -1,7 +1,7 @@
 // Starts the connector as an assistant would, calls every action, and checks the editor link's
 // rules (this computer only, local pages only, versioned edits). Run: npm run test:mcp
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -637,8 +637,130 @@ try {
   check(badUrls.every(Boolean) && h.status === 200 && child.exitCode === null,
     "a request whose path isn't a valid URL (//, ///, //[, //x:99999, http://) gets a 400, and the connector keeps running (the next request is served)", JSON.stringify({ badUrls, status: h.status, exited: child.exitCode }));
 
+  // ---- Data layer: copies before each save, fuller history, unchecked-edit warning, content hash, damaged files ----
+  {
+    const readSeries = () => JSON.parse(readFileSync(seriesFile, "utf8"));
+    const bakFile = join(data, "series.bak");
+    const snapDir = join(data, "snapshots");
+    const d = new Date();
+    const today = `series-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.json`;
+
+    // series.bak holds the file as it was before the last save; today's snapshot exists.
+    let before = readFileSync(seriesFile, "utf8");
+    let cur = readSeries();
+    h = await putLink({ base_version: cur.version, text: cur.text + "\n\nA gull cried once." });
+    const bak = existsSync(bakFile) ? readFileSync(bakFile, "utf8") : "";
+    check(h.status === 200 && bak === before && JSON.parse(bak).version === h.body.version - 1 && existsSync(join(snapDir, today)),
+      "before each save the old file is copied to series.bak, and the first save of the day to snapshots/series-<date>.json", JSON.stringify({ status: h.status, bakVersion: bak && JSON.parse(bak).version, snaps: existsSync(snapDir) && readdirSync(snapDir) }));
+
+    // Only the newest 14 snapshots are kept.
+    rmSync(join(snapDir, today), { force: true });
+    for (let i = 1; i <= 16; i++) writeFileSync(join(snapDir, `series-2020-01-${String(i).padStart(2, "0")}.json`), "{}");
+    writeFileSync(join(snapDir, "notes.txt"), "not a snapshot");
+    cur = readSeries();
+    h = await putLink({ base_version: cur.version, title: "The Gull" });
+    const snaps = readdirSync(snapDir).filter((n) => n.startsWith("series-")).sort();
+    check(h.status === 200 && snaps.length === 14 && snaps.includes(today) && !snaps.includes("series-2020-01-03.json") && snaps.includes("series-2020-01-04.json") && existsSync(join(snapDir, "notes.txt")),
+      "snapshots keep the newest 14 (older ones are pruned, other files are left alone)", JSON.stringify(snaps));
+
+    // History entries now carry the bible, the plan and the review.
+    const entry = readSeries().history[0];
+    check(["bible", "plan", "aiReview", "text", "title", "board"].every((k) => k in entry) && Array.isArray(entry.bible),
+      "each history entry carries the bible, the plan and the review besides the text, title and board", JSON.stringify(Object.keys(entry)));
+
+    // A save that changes nothing but the time and author adds no history entry.
+    cur = readSeries();
+    h = await putLink({ base_version: cur.version, text: cur.text, title: cur.title });
+    const after = readSeries();
+    check(h.status === 200 && after.version === cur.version + 1 && after.history.length === cur.history.length && after.history[0].version === cur.history[0].version,
+      "a save with identical content raises the version but adds no history entry", JSON.stringify({ v: [cur.version, after.version], top: [cur.history[0].version, after.history[0].version] }));
+
+    // An edit without expected_version after the writer changed the series since the assistant's last read carries a warning.
+    const warning = "written without a version check; the writer changed the series since your last read";
+    await call("get_series");
+    r = await call("set_episode_title", { title: "The Gull Again" });
+    const quietAfterRead = !r.isError && !("warning" in r.structuredContent);
+    cur = readSeries();
+    h = await putLink({ base_version: cur.version, text: cur.text + " The writer added this." });
+    r = await call("replace_passage", { find: "The writer added this.", replace: "The writer added this line." });
+    const warnedReplace = !r.isError && r.structuredContent.warning === warning;
+    r = await call("update_storyboard", { tone: "Quiet and tense" });
+    const warnedAgain = r.structuredContent?.warning === warning; // still unread: the writer's change is newer than the last get_series
+    r = await call("write_episode", { mode: "append", text: "The tide turned." });
+    const warnedAppend = r.structuredContent?.warning === warning;
+    const s2 = (await call("get_series")).structuredContent;
+    r = await call("write_episode", { mode: "append", text: "Then it was quiet." });
+    const quietAppend = !r.isError && !("warning" in r.structuredContent);
+    cur = readSeries();
+    h = await putLink({ base_version: cur.version, title: "Writer's Title" });
+    r = await call("set_episode_title", { title: "Checked Title", expected_version: h.body.version });
+    const quietVersioned = !r.isError && !("warning" in r.structuredContent);
+    check(quietAfterRead && warnedReplace && warnedAgain && warnedAppend && s2.version > 0 && quietAppend && quietVersioned,
+      "an edit without expected_version warns when the writer changed the series since get_series (replace_passage, update_storyboard, append); none after a fresh read or with a version", JSON.stringify({ quietAfterRead, warnedReplace, warnedAgain, warnedAppend, quietAppend, quietVersioned }));
+
+    // The link serves a content hash: 204 needs the version and, when sent, the hash to match.
+    h = await getLink();
+    const v = h.body.version, hash = h.body.hash;
+    const same = await getLink(`?since=${v}&hash=${hash}`);
+    const noHash = await getLink(`?since=${v}`);
+    const otherHash = await getLink(`?since=${v}&hash=deadbeef`);
+    const edited = { ...readSeries(), text: "Edited by hand, same version." };
+    writeFileSync(seriesFile, JSON.stringify(edited));
+    const afterEdit = await getLink(`?since=${v}&hash=${hash}`);
+    check(/^[0-9a-f]{8}$/.test(hash) && same.status === 204 && noHash.status === 204 && otherHash.status === 200
+      && afterEdit.status === 200 && afterEdit.body.version === v && afterEdit.body.text === edited.text && afterEdit.body.hash !== hash,
+      "GET /series serves a content hash; a file changed without a new version answers 200 to the old hash instead of 204", JSON.stringify({ hash, same: same.status, noHash: noHash.status, other: otherHash.status, afterEdit: [afterEdit.status, afterEdit.body?.hash] }));
+    h = await putLink({ base_version: v, title: "Hash Check" });
+    const stale = await putLink({ base_version: v, title: "Too late" });
+    check(h.status === 200 && /^[0-9a-f]{8}$/.test(h.body.hash) && stale.status === 409 && stale.body.hash === h.body.hash,
+      "a saved PUT returns the new hash, and a refused one returns the current hash with the story", JSON.stringify({ put: h.body, stale: stale.body?.hash }));
+
+    // A damaged series file is moved aside, never written over; the connector starts blank.
+    const corruptFiles = () => readdirSync(data).filter((n) => /^series\.corrupt-.*\.json$/.test(n));
+    const damaged = '{"version": 7, "text": "half a sentence';
+    writeFileSync(seriesFile, damaged);
+    h = await getLink();
+    const moved = corruptFiles();
+    const blankServed = h.status === 200 && h.body.version === 0 && h.body.text === "";
+    const put = await putLink({ base_version: 0, text: "A fresh start." });
+    const keptIntact = moved.length === 1 && readFileSync(join(data, moved[0]), "utf8") === damaged && !moved[0].includes(":");
+    check(blankServed && keptIntact && put.status === 200 && readSeries().text === "A fresh start." && corruptFiles().length === 1,
+      "a series file that doesn't parse is renamed series.corrupt-<time>.json (content intact, no ':' in the name), a blank series is served, and the next save does not touch it", JSON.stringify({ moved, blankServed, status: put.status }));
+    writeFileSync(seriesFile, JSON.stringify({ text: "No version here." }));
+    r = await call("get_series");
+    check(corruptFiles().length === 2 && r.structuredContent.version === 0 && stderr.includes("has no version number"),
+      "a series file without a version number is moved aside too, and the move is logged", JSON.stringify(corruptFiles()));
+
+    // A snapshot that can't be kept does not stop the save: `snapshots` is a file here, so the folder can't be made.
+    const waitLog = async (needle) => { for (let i = 0; i < 20 && !stderr.includes(needle); i++) await new Promise((res) => setTimeout(res, 50)); return stderr.includes(needle); };
+    h = await putLink({ base_version: 0, text: "Saved before the snapshot folder broke." }); // the damaged file was moved aside: a new one to copy from
+    rmSync(snapDir, { recursive: true, force: true });
+    writeFileSync(snapDir, "not a folder");
+    cur = readSeries();
+    const noSnap = await putLink({ base_version: cur.version, text: "Saved without a snapshot." });
+    const snapLogged = await waitLog("could not keep today's snapshot");
+    check(h.status === 200 && noSnap.status === 200 && readSeries().text === "Saved without a snapshot." && snapLogged,
+      "when today's snapshot can't be kept (snapshots is a file), the save still lands (200) and the failure is logged", JSON.stringify({ status: noSnap.status, snapLogged }));
+    rmSync(snapDir, { force: true });
+
+    // Writing the new copy fails (series.json.tmp is a folder): 500, logged, and series.json is left as it was.
+    // A failure of the final rename alone is not simulated: on Windows a rename onto a file fails only while another
+    // program holds it open without sharing, and on Linux and macOS only through permissions, so no setup here would
+    // make just that step fail on every system.
+    const tmpDir = seriesFile + ".tmp";
+    mkdirSync(tmpDir);
+    const keptFile = readFileSync(seriesFile, "utf8");
+    const errsBefore = (stderr.match(/\[storyline\] error/g) || []).length;
+    const noWrite = await putLink({ base_version: readSeries().version, text: "This copy can't be written." });
+    for (let i = 0; i < 20 && (stderr.match(/\[storyline\] error/g) || []).length <= errsBefore; i++) await new Promise((res) => setTimeout(res, 50));
+    check(noWrite.status === 500 && noWrite.body?.error === "Could not save the story." && readFileSync(seriesFile, "utf8") === keptFile && (stderr.match(/\[storyline\] error/g) || []).length > errsBefore,
+      "when the new copy can't be written, the PUT gets a 500, the failure is logged and series.json is unchanged", JSON.stringify({ status: noWrite.status, body: noWrite.body }));
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+
   // A save that fails used to throw inside the link's PUT handler and kill the connector. Make every save fail
-  // (series.json becomes a directory, so the final rename of the new file onto it can't land) and the editor must
+  // (series.json becomes a directory: load() can't read it (EISDIR), marks the state unreadable, and save() refuses
+  // to replace what it could not read) and the editor must
   // get a 500, the failure must be logged, and the connector must keep serving. Last of all, because it changes
   // the series file and because a regression kills the connector.
   const within = (promise, ms = 3000) => new Promise((resolve) => { // a refused or hung request is a failure, not a stall

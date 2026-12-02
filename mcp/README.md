@@ -48,12 +48,17 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 ## Safety and your words
 
 - The editor link listens on `127.0.0.1:4723` only: other computers can't reach it, and other websites are refused.
-- Every change raises a version number. If you and the assistant edit at the same moment, the assistant's version is shown and your text is copied into **Notes**, so nothing is lost.
-- The series is kept in `%USERPROFILE%\.storyline\series.json` (outside Dropbox) with its last 20 versions. Set `STORYLINE_DATA` to keep it elsewhere, or `STORYLINE_PORT` to use another port (the editor expects 4723).
+- Every change raises a version number. If you and the assistant edit at the same moment, the assistant's version is shown and your episode text and title are copied into **Notes**. Only those two are copied: notes, settings and the series map never travel, and a storyboard you had not sent yet is kept in the browser as your previous storyboard.
+- The series is kept in `%USERPROFILE%\.storyline\series.json` (outside Dropbox). Set `STORYLINE_DATA` to keep it elsewhere, or `STORYLINE_PORT` to use another port (the editor expects 4723).
+- The file's `history` holds the last 20 versions (text, title, storyboard, story bible, plan and co-writer review). A save that changes nothing adds no entry. Nothing in the studio reads the history; open the file to get an old version back.
+- Every save first copies the previous file to `series.bak` beside it, and the first save of each day also copies it to `snapshots/series-YYYY-MM-DD.json`. The newest 14 snapshots are kept; older ones are deleted. Only files named that way are touched.
+- A `series.json` that isn't valid JSON, or has no version number, is never overwritten: it is renamed to `series.corrupt-<time>.json` (the time with `-` for `:`), the connector logs where it went, and starts from a blank series. A file it can't read at all (locked, a folder) stops saves until it is fixed.
+- An edit made without a version check (`update_storyboard`, `set_episode_title`, `write_episode` append, `replace_passage`) still saves, and its answer carries a `warning` when the writer changed the series since the assistant last read it.
+- The editor link's `GET /series` answers with a `hash` of the content. The studio sends back the version and hash it has; the connector answers `204` (nothing new) only when both match, so a file edited by hand at the same version still reaches the editor.
 
 ## Check it works
 
-From the project root: `npm run test:mcp` starts the connector, calls every action and checks the link's rules (83 checks, or 82 when the computer has no network connection, because one check is skipped).
+From the project root: `npm run test:mcp` starts the connector, calls every action and checks the link's rules (92 checks, or 91 when the computer has no network connection, because one check is skipped).
 
 `npm run test:gate` checks the rules behind the editor's publish gate (`app/lib/gate.mjs`): the name check that keeps gating beside the co-writer's review, which draft a review is current for, and what holds publishing (64 checks).
 

@@ -23,8 +23,8 @@ Written 9 November 2026. This is where the project stands, how to use it, and wh
 - It gives Claude ten actions: read the series, update the storyboard, rename the episode, write or append to it, replace one exact passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, and revise the episode plan.
 - The studio doesn't write prose itself. When you ask for a draft with the assistant linked, the editor saves your chosen outline as the plan and sends a draft request; Claude writes the episode, the request clears, and a "Waiting for co-writer draft" pill shows until it lands (Cancel stops it). With the assistant off, "Scaffold from outline" fills in a demo frame with each beat as a `[Beat: ...]` note for you to replace.
 - It runs on your computer only (127.0.0.1, port 4723) and refuses other websites and other computers.
-- Every change gets a version number. If you and Claude edit at the same moment, your text is copied into Notes.
-- The story is kept in `.storyline/series.json` in your user folder, with its last 20 versions.
+- Every change gets a version number. If you and Claude edit at the same moment, your episode text and title are copied into Notes (only those two).
+- The story is kept in `.storyline/series.json` in your user folder. Its history holds the last 20 versions (read by opening the file), with `series.bak` and daily `snapshots/` beside it. Where each piece of your writing lives, and how backups work, is in `docs/operations/running.md` ("Where your writing lives").
 
 **Export for Sherpa.** The dashboard card builds a Markdown story pack to upload to Sherpa (`app/lib/sherpa-pack.mjs`, `npm run test:pack`; steps and limits in `docs/operations/running.md`).
 

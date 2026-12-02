@@ -3,8 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, ChevronLeft, ArrowRight, ArrowUp, Stop, Copy, ThumbUp, Notebook, Close } from "../../icons";
 import { getUser } from "../../session";
-import { QUESTIONS, titleFrom, rememberChat, saveBoard, loadBoard } from "../../story";
+import { QUESTIONS, titleFrom, rememberChat, saveBoard, loadBoard, archiveBoard } from "../../story";
+import { KEYS, write } from "../../store";
+import { hasAnswers } from "../../lib/store-core.mjs";
 import { Storyboard } from "../../storyboard";
+
+const NOT_SAVED = "This browser refused to save.";
 
 const GENRE_CARDS = [
   { title: "A GHOST STORY", tag: "THRILLER", art: "linear-gradient(160deg,#1f3b3a,#0d1716 60%,#2c4a3f)", tone: "teal" },
@@ -72,7 +76,7 @@ export default function ChatPage() {
     setDraft("");
     setMessages((m) => [...m, { from: "me", text }]);
     if (step === -1) {
-      rememberChat(text);
+      if (!rememberChat(text)) setToast(NOT_SAVED);
       reply(`Hi ${who},\n\n${reflect(text)}\n\n${QUESTIONS[0].ask}`, () => { setAnswers({ idea: text }); setStep(0); });
     } else if (step < QUESTIONS.length) {
       const key = QUESTIONS[step].key;
@@ -93,12 +97,27 @@ export default function ChatPage() {
     const user = getUser();
     const who = user?.name || "Writer";
     setName(who);
-    try { if (!localStorage.getItem("storyline-tip-seen")) setTip(true); } catch {}
+    try { if (!localStorage.getItem(KEYS.tipSeen)) setTip(true); } catch {}
     const idea = new URLSearchParams(window.location.search).get("idea");
-    if (idea) { send(idea, who); return () => clearTimeout(timer.current); }
-    // No new idea in the URL: this is a return visit. Load the saved storyboard so
-    // the existing series continues instead of being overwritten by the next idea.
     const saved = loadBoard();
+    if (idea) {
+      // A new idea replaces the storyboard only when the writer says so; the one it replaces is kept as the
+      // previous storyboard (KEYS.storyboardPrev). Declining keeps the series and continues it below.
+      const replace = !hasAnswers(saved)
+        || window.confirm(`Start a new series from this idea? It replaces your storyboard for “${titleFrom(saved.answers.idea || "")}”. That storyboard is kept as your previous one in this browser.`);
+      // The idea leaves the address either way, so a reload or Back can't ask again and replace the kept copy.
+      try { window.history.replaceState(null, "", window.location.pathname); } catch {}
+      if (replace) {
+        // No copy kept, no replacing: the storyboard stays as it is and the series continues below.
+        if (hasAnswers(saved) && !archiveBoard(saved)) setToast("Could not keep a copy of your storyboard, so nothing changed.");
+        else {
+          send(idea, who);
+          return () => clearTimeout(timer.current);
+        }
+      }
+    }
+    // No new idea in the URL (or the writer kept the current series): this is a return visit. Load the saved
+    // storyboard so the existing series continues instead of being overwritten by the next idea.
     if (saved?.answers?.idea) {
       const a = saved.answers;
       setAnswers(a);
@@ -110,11 +129,11 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const closeTip = () => { setTip(false); try { localStorage.setItem("storyline-tip-seen", "1"); } catch {} };
+  const closeTip = () => { setTip(false); if (!write(KEYS.tipSeen, "1")) setToast(NOT_SAVED); };
   const toEpisode = () => { if (ready) window.location.href = "/create/episode/"; };
   const copy = (text) => { navigator.clipboard?.writeText(text).then(() => setToast("Copied."), () => setToast("Couldn't copy.")); };
 
-  useEffect(() => { if (answers.idea) saveBoard({ answers, name }); }, [answers, name]);
+  useEffect(() => { if (answers.idea && !saveBoard({ answers, name })) setToast("This browser refused to save your storyboard."); }, [answers, name]);
 
   return (
     <main className="cw">

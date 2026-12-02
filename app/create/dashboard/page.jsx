@@ -9,6 +9,8 @@ import { getUser } from "../../session";
 import { loadBoard, titleFrom, loadEpisodeStatus } from "../../story";
 import { JourneyLadder } from "../../journey";
 import { SherpaExportDialog } from "../../sherpa-export";
+import { BackupDialog } from "../../backup";
+import { KEYS, persist } from "../../store";
 
 const Chart = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" /></svg>
@@ -26,17 +28,23 @@ export default function Dashboard() {
   const [series, setSeries] = useState(null);
   const [toast, setToast] = useState("");
   const [sherpaOpen, setSherpaOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
 
-  useEffect(() => {
-    setUser(getUser());
+  // Read again after a restore, so the card shows the restored series.
+  const loadSeries = () => {
     const board = loadBoard();
     if (board?.answers?.idea) {
       let text = "";
-      try { text = localStorage.getItem("storyline-episode-1") || ""; } catch {}
+      try { text = localStorage.getItem(KEYS.episode) || ""; } catch {}
       const words = (text.match(/\S+/g) || []).length;
       const published = loadEpisodeStatus().status === "published";
       setSeries({ title: titleFrom(board.answers.idea), words, episodes: published ? 1 : 0, published });
-    }
+    } else setSeries(null);
+  };
+  useEffect(() => {
+    setUser(getUser());
+    loadSeries();
+    persist(); // ask the browser, once, not to clear the studio's storage under storage pressure
   }, []);
   useEffect(() => {
     if (!toast) return;
@@ -51,6 +59,15 @@ export default function Dashboard() {
     { id: "earnings", label: "Earnings", Icon: MoneyBag },
   ];
   const initial = (user?.name || "W").charAt(0).toUpperCase();
+  const backupCard = (
+    <div className="dash-card dash-backup">
+      <div className="dash-info">
+        <p className="dash-title">Backup</p>
+        <p className="dash-meta">Your writing lives in this browser. Download a backup file, or restore from one.</p>
+      </div>
+      <button type="button" className="dash-go" onClick={() => setBackupOpen(true)}>Backup</button>
+    </div>
+  );
 
   return (
     <main className="app-shell dash">
@@ -108,12 +125,16 @@ export default function Dashboard() {
                 </div>
                 <button type="button" className="dash-go" onClick={() => setSherpaOpen(true)}>Export for Sherpa</button>
               </div>
+              {backupCard}
             </div>
           ) : (
-            <div className="dash-empty">
-              <p>You haven&apos;t started a series yet.</p>
-              <a className="dash-go" href="/create/">Start your first series</a>
-            </div>
+            <>
+              <div className="dash-empty">
+                <p>You haven&apos;t started a series yet.</p>
+                <a className="dash-go" href="/create/">Start your first series</a>
+              </div>
+              <div className="dash-series dash-backup-only">{backupCard}</div>
+            </>
           )}
 
           <div className="dash-head contests-head">
@@ -124,6 +145,7 @@ export default function Dashboard() {
         </div>
       </div>
       {sherpaOpen && <SherpaExportDialog onClose={() => setSherpaOpen(false)} onNotice={setToast} />}
+      {backupOpen && <BackupDialog title={series?.title} onClose={() => setBackupOpen(false)} onNotice={setToast} onRestored={loadSeries} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );

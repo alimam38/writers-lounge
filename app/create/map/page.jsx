@@ -7,25 +7,10 @@ import { getUser } from "../../session";
 import { loadBoard, loadEpisodeStatus, arcsFrom } from "../../story";
 import SeriesMap from "../../seriesmap";
 import { buildEpisodes } from "../../lib/seriesmap.mjs";
+import { cleanPlanned } from "../../lib/shapes.mjs";
+import { KEYS, write } from "../../store";
 
-const PLAN_KEY = "storyline-episodes";
-const PLANNED_STATUSES = ["planned", "drafting", "complete"];
-
-// A stored plan entry the page can trust: strings stay strings, the arc is one of the four, the status is one the
-// list can set (published is never stored here; it comes from Episode 1's own status).
-function cleanPlanned(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((p) => p && typeof p === "object" && p.id != null)
-    .map((p, i) => ({
-      id: String(p.id),
-      n: Number(p.n) || i + 2,
-      title: typeof p.title === "string" ? p.title : "",
-      beat: typeof p.beat === "string" ? p.beat : "",
-      arc: Number.isInteger(p.arc) && p.arc >= 0 && p.arc <= 3 ? p.arc : 0,
-      status: PLANNED_STATUSES.includes(p.status) ? p.status : "planned",
-    }));
-}
+const PLAN_KEY = KEYS.episodes;
 
 /* The series map: every episode, its words, and the plan for the ones still to come. */
 export default function SeriesMapPage() {
@@ -33,14 +18,15 @@ export default function SeriesMapPage() {
   const [legacy, setLegacy] = useState({ text: "", title: "", status: "draft" });
   const [arcs, setArcs] = useState([]);
   const [planned, setPlanned] = useState([]);
+  const [toast, setToast] = useState("");
 
   useEffect(() => {
     setUser(getUser());
     let text = "";
     let title = "";
     let planStored = [];
-    try { text = localStorage.getItem("storyline-episode-1") || ""; } catch {}
-    try { title = localStorage.getItem("storyline-episode-1-title") || ""; } catch {}
+    try { text = localStorage.getItem(KEYS.episode) || ""; } catch {}
+    try { title = localStorage.getItem(KEYS.episodeTitle) || ""; } catch {}
     try { planStored = JSON.parse(localStorage.getItem(PLAN_KEY) || "[]"); } catch {}
     setLegacy({ text, title, status: loadEpisodeStatus().status });
     const board = loadBoard();
@@ -53,8 +39,13 @@ export default function SeriesMapPage() {
   const changePlanned = (next) => {
     const clean = cleanPlanned(next);
     setPlanned(clean);
-    try { localStorage.setItem(PLAN_KEY, JSON.stringify(clean)); } catch {}
+    if (!write(PLAN_KEY, clean)) setToast("This browser refused to save the series map.");
   };
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const initial = (user?.name || "W").charAt(0).toUpperCase();
 
@@ -79,6 +70,7 @@ export default function SeriesMapPage() {
           <SeriesMap episodes={episodes} arcs={arcs} onChangePlanned={changePlanned} />
         </div>
       </div>
+      {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );
 }

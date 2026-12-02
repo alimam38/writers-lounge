@@ -5,6 +5,7 @@ import { Close } from "./icons";
 import { loadBoard, loadBible, bibleFromAnswers, loadEpisodeStatus, titleFrom, tagsFrom } from "./story";
 import { buildSherpaPack, formatBytes, MAX_BYTES } from "./lib/sherpa-pack.mjs";
 import { buildEpisodes } from "./lib/seriesmap.mjs";
+import { KEYS } from "./store";
 
 const read = (key) => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
 const readJson = (key) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
@@ -17,10 +18,10 @@ export function readSeriesForSherpa() {
   try {
     const board = loadBoard();
     const answers = board && board.answers ? board.answers : {};
-    const plan = readJson("storyline-plan");
-    const epTitle = read("storyline-episode-1-title");
-    const planned = readJson("storyline-episodes");
-    const text = read("storyline-episode-1");
+    const plan = readJson(KEYS.plan);
+    const epTitle = read(KEYS.episodeTitle);
+    const planned = readJson(KEYS.episodes);
+    const text = read(KEYS.episode);
     const title = (plan && plan.idea && plan.idea.title) || (answers.idea ? titleFrom(answers.idea) : "");
     // Genre is read from the idea, the cast and the world only (tone and themes name moods, not genres).
     const genre = answers.idea ? tagsFrom([answers.idea, answers.characters, answers.world].filter(Boolean).join(" ")).filter((t) => t !== "ORIGINAL STORY") : [];
