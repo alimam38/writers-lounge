@@ -12,9 +12,9 @@
 //   versions are kept in the file's history.
 
 import { createServer } from "node:http";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { reviewFor } from "../app/lib/review.mjs";
@@ -22,6 +22,7 @@ import { continuityItems } from "../app/lib/continuity.mjs";
 import { shotsFrom, clipsFrom, wc } from "../app/lib/plan.mjs";
 import { castFrom } from "../app/lib/cast.mjs";
 import { MAX_SCENES, isText, isObject, planProblems, draftRequestProblems } from "../app/lib/shapes.mjs";
+import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, undoSentence } from "./restore.mjs";
 
 const NAME = "storyline";
 const VERSION = "0.1.0";
@@ -31,7 +32,7 @@ const FILE = join(DATA_DIR, "series.json");
 const PORT = Number(process.env.STORYLINE_PORT || 4723);
 const MIN_WORDS = 1000;
 const DEFAULT_RANGE = "1,800–2,000 words";
-const FIELDS = ["idea", "characters", "cast", "world", "tone", "themes"];
+const FIELDS = BOARD_FIELDS;
 const HISTORY = 20;
 const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
 
@@ -93,7 +94,7 @@ function quarantine(why) {
 const BAK = join(DATA_DIR, "series.bak");
 const SNAP_DIR = join(DATA_DIR, "snapshots");
 const SNAPSHOTS = 14;
-const SNAP_NAME = /^series-\d{4}-\d{2}-\d{2}\.json$/;
+const SNAP_NAME = SNAPSHOT_NAME;
 function keepCopies() {
   if (!existsSync(FILE)) return;
   try { copyFileSync(FILE, BAK); } catch (e) { log(`could not copy the series to ${BAK} (${(e && (e.code || e.message)) || e})`); }
@@ -358,9 +359,37 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
+  {
+    name: "list_restore_points",
+    title: "List the restore points",
+    description: "List, newest first, every earlier state of the series a restore can go back to, with the series now first. Each point has an id (the source to give restore_series), its kind, when that state was saved, its version if known, title, word count, story bible entries, plan scenes, the parts it holds and whether it is usable. Kinds: current (the series now), bak (series.bak, the file before the latest save), snapshot (the first save of a day, snapshots/series-YYYY-MM-DD.json), history (an entry of the series' history, by version), pre-restore (the copy a restore wrote of the series it replaced) and corrupt (a file the connector moved aside because it failed to parse as a series, so it is never restorable as it stands: usable only through its file: id after the writer has repaired it, or if it is really a studio browser backup). A file that can't be read is listed with unreadable true and the reason. Reading only; nothing changes. Use it only when the writer asks to restore or to see what can be restored.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "restore_series",
+    title: "Restore the series from a restore point",
+    description: `Put the series back to an earlier state, only when the writer asks for it. source is an id from list_restore_points: bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time>, or file:<absolute local path, not a network path> (a connector series file, or a studio browser backup .json, of which only the episode text, title, storyboard, story bible and plan are used; the rest is listed as ignored). parts picks some of ${PARTS.join(", ")} (default: every part the source has); everything else in the series stays as it is. Always run it first with dry_run true and show the writer the summary (what changes, the words, title, bible entries and plan scenes before and after). Then the writer must type RESTORE, and you pass confirm "RESTORE" with the same expected_version. A real restore first writes series.pre-restore-<time>.json (a full copy of the series it replaces), then applies the parts, raises the version, records "restored from <source>" in the history and clears any open draft request (the summary says so; an undo does not bring the request back). It answers with the copy's name and the undo: restore_series source=pre-restore:<time>. Refused, with nothing written, when confirm is not exactly RESTORE, when expected_version is not the current version, when a part name is unknown or the source can't be read, and nothing is written when the restore would change nothing. With the editor linked, the studio shows the restored version at its next check; the writer's own differing text and title go to Notes then.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        source: { type: "string", minLength: 1, description: "bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time> or file:<absolute path>, as list_restore_points shows." },
+        expected_version: { type: "integer", minimum: 0, description: "The current version (list_restore_points or get_series shows it). If the series has changed since, the restore is refused and the current state is returned." },
+        confirm: { type: "string", description: 'Exactly "RESTORE", typed by the writer. Not needed for a dry run.' },
+        parts: { type: "array", items: { type: "string", enum: [...PARTS] }, minItems: 1, uniqueItems: true, description: "Which parts to restore (default: every part the source has)." },
+        dry_run: { type: "boolean", description: "true: only report what would change, write nothing (default false)." },
+      },
+      required: ["source", "expected_version"], additionalProperties: false,
+    },
+    annotations: { destructiveHint: true, idempotentHint: false },
+  },
 ];
 
-class ToolError extends Error {}
+// A refusal the assistant should read. data, when given, goes back as the result's structuredContent too (a restore
+// refused on an old version returns the current state that way, as the link's 409 does).
+class ToolError extends Error {
+  constructor(message, data) { super(message); this.data = data; }
+}
 
 function checkVersion(state, args, required) {
   if (args.expected_version == null) {
@@ -428,6 +457,140 @@ function cleanReview(review, s) {
   if (problems.length) throw new ToolError(`Nothing was posted. ${problems.slice(0, 8).join("; ")}${problems.length > 8 ? `; and ${problems.length - 8} more` : ""}.`);
   if (typeof review.words === "number" && Number.isFinite(review.words)) out.words = review.words;
   return { ...out, by: "assistant", at: Date.now(), baseVersion: s.version, reviewedLen: s.text.length, reviewedHash: fingerprint(s.text) };
+}
+
+// ---------- restore points ----------
+// The pure rules are in mcp/restore.mjs; here the files are read and the result written. Reading never throws: a
+// file that can't be read is listed as unreadable, and a restore from it is refused.
+const why = (e) => (e && (e.code || e.message)) || String(e);
+// A restore point is never bigger than this; a bigger file named by file: is not read at all.
+const MAX_POINT_BYTES = 20 * 1024 * 1024;
+function readText(path) {
+  try {
+    if (statSync(path).size > MAX_POINT_BYTES) return { ok: false, error: "larger than 20 MB, so not a series or a backup" };
+    return { ok: true, text: readFileSync(path, "utf8") };
+  } catch (e) { return { ok: false, error: why(e) }; }
+}
+function mtimeOf(path) {
+  try { return statSync(path).mtime.toISOString(); } catch { return null; }
+}
+function listNames(dir, pattern) {
+  try { return readdirSync(dir).filter((n) => pattern.test(n)); } catch { return []; }
+}
+
+// One file as a restore point. A corrupt file failed to parse as a series when the connector found it, so it is never
+// restorable as it stands: it is usable only through file:<path>, once repaired (or if it is really a browser backup).
+const CORRUPT_NOTE = "moved aside because it failed to parse as a series; usable only through file:<path> after it has been repaired (or if it is a studio browser backup)";
+function filePoint(id, kind, path) {
+  const file = basename(path);
+  const r = readText(path);
+  const note = kind === "corrupt" ? { note: CORRUPT_NOTE } : {};
+  if (!r.ok) return describePoint({ id, kind, when: mtimeOf(path), file, problem: `could not be read (${r.error})`, extra: note });
+  const src = readSourceText(r.text);
+  if (!src.ok) return describePoint({ id, kind, when: mtimeOf(path), file, problem: src.error, extra: note });
+  const when = kind === "corrupt" ? mtimeOf(path) : src.updated || mtimeOf(path);
+  return describePoint({ id, kind, when, file, version: src.version, parts: src.parts, extra: { ...note, ...(src.warnings && src.warnings.length ? { warnings: src.warnings } : {}) } });
+}
+
+export function listRestorePoints(s) {
+  const points = [describePoint({ id: "current", kind: "current", when: s.updated || null, version: s.version, parts: partsFromSeries(s).parts, usable: false, extra: { note: "the series now" } })];
+  for (const h of s.history || []) {
+    if (!isObject(h) || !Number.isInteger(h.version)) continue;
+    const extra = { by: h.by || null, ...(typeof h.note === "string" ? { note: h.note } : {}) };
+    points.push(describePoint({ id: `history:${h.version}`, kind: "history", when: typeof h.at === "string" ? h.at : null, version: h.version, parts: partsFromSeries(h).parts, extra }));
+  }
+  if (existsSync(BAK)) points.push(filePoint("bak", "bak", BAK));
+  for (const n of listNames(SNAP_DIR, SNAP_NAME)) points.push(filePoint(`snapshot:${n.match(SNAP_NAME)[1]}`, "snapshot", join(SNAP_DIR, n)));
+  for (const n of listNames(DATA_DIR, PRE_RESTORE_NAME)) points.push(filePoint(`pre-restore:${n.match(PRE_RESTORE_NAME)[1]}`, "pre-restore", join(DATA_DIR, n)));
+  for (const n of listNames(DATA_DIR, CORRUPT_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "corrupt", join(DATA_DIR, n)));
+  return sortPoints(points);
+}
+
+// The parts a source holds, cleaned the way the connector stores them (the bible as the link keeps it, the plan as
+// set_plan keeps it). Refuses, with the reason, a source that can't be found or read.
+function sourceParts(source, s) {
+  const p = parseSource(source, isAbsolute);
+  if (!p.ok) throw new ToolError(p.error);
+  let found;
+  let label;
+  if (p.kind === "history") {
+    label = `history:${p.version}`;
+    const entry = (s.history || []).find((h) => isObject(h) && h.version === p.version);
+    if (!entry) {
+      const have = (s.history || []).filter((h) => isObject(h) && Number.isInteger(h.version)).map((h) => h.version);
+      throw new ToolError(`The history has no version ${p.version} (it holds ${have.length ? have.join(", ") : "none"}). Call list_restore_points. Nothing was restored.`);
+    }
+    found = { ...partsFromSeries(entry), ignored: [], version: p.version };
+  } else {
+    label = p.kind === "bak" ? "bak" : p.kind === "snapshot" ? `snapshot:${p.date}` : p.kind === "pre-restore" ? `pre-restore:${p.stamp}` : `file:${p.path}`;
+    const path = p.kind === "bak" ? BAK : p.kind === "snapshot" ? join(SNAP_DIR, `series-${p.date}.json`) : p.kind === "pre-restore" ? join(DATA_DIR, preRestoreName(p.stamp)) : p.path;
+    const r = readText(path);
+    if (!r.ok) throw new ToolError(`${label} can't be used: ${r.error === "ENOENT" ? "there is no such file" : `it could not be read (${r.error})`}. Nothing was restored.`);
+    const src = readSourceText(r.text);
+    if (!src.ok) throw new ToolError(`${label} can't be used: ${src.error}. Nothing was restored.`);
+    found = src;
+  }
+  const parts = { ...found.parts };
+  const warnings = [...(found.warnings || [])];
+  if ("bible" in parts) parts.bible = cleanBible(parts.bible);
+  if (parts.plan) {
+    try { parts.plan = cleanPlan(parts.plan); } catch (e) {
+      if (!(e instanceof ToolError)) throw e;
+      delete parts.plan;
+      warnings.push(`its plan is left out (${e.message})`);
+    }
+  }
+  return { label, parts, warnings, ignored: found.ignored || [], version: Number.isInteger(found.version) ? found.version : null };
+}
+
+// The series as the link's 409 returns it, for a restore refused on an old version.
+const stateBody = (s) => ({ version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null, hash: contentHash(s) });
+
+// restore_series. Checks run in this order, and each refusal writes nothing: the parts named, dry_run, confirm (not
+// needed for a dry run), a series file that can't be read, expected_version, the source. A restore that would change
+// nothing writes nothing either.
+function restoreSeries(s, args) {
+  const pp = parseParts(args.parts);
+  if (!pp.ok) throw new ToolError(pp.error);
+  if (args.dry_run != null && typeof args.dry_run !== "boolean") throw new ToolError("dry_run must be true or false. Nothing was restored.");
+  const dry = args.dry_run === true;
+  if (!dry && args.confirm !== CONFIRM) {
+    throw new ToolError(args.confirm == null
+      ? `A restore needs confirm "${CONFIRM}", typed by the writer after seeing the dry run. Nothing was restored.`
+      : `confirm must be exactly "${CONFIRM}" (got ${JSON.stringify(args.confirm)}). Ask the writer to type it. Nothing was restored.`);
+  }
+  if (s[UNREADABLE]) throw new ToolError(`${FILE} could not be read, so nothing was restored over it.`);
+  if (!Number.isInteger(args.expected_version)) throw new ToolError(`expected_version is needed for a restore (the series is at version ${s.version}). Nothing was restored.`);
+  if (args.expected_version !== s.version) {
+    throw new ToolError(`The series changed since version ${args.expected_version} (it is now version ${s.version}${s.by ? `, last changed by the ${s.by}` : ""}, titled ${JSON.stringify(s.title)}, ${wc(s.text)} words). Nothing was restored. Run list_restore_points and a dry run again, and show the writer the new summary.`, stateBody(s));
+  }
+  lastReadVersion = s.version;
+  const src = sourceParts(args.source, s);
+  const plan = planRestore(s, src.parts, pp.parts);
+  if (!plan.ok) throw new ToolError(plan.error);
+  const result = {
+    source: src.label, dry_run: dry, parts: plan.parts, changes: plan.changes, unchanged: plan.unchanged,
+    before: plan.before, after: plan.after, lines: plan.lines, noop: plan.noop,
+    ...(src.version != null ? { source_version: src.version } : {}),
+    ...(src.ignored.length ? { ignored: src.ignored } : {}),
+    ...(src.warnings.length ? { warnings: src.warnings } : {}),
+  };
+  if (plan.noop) return { ...result, restored: false, note: "Nothing would change, so nothing was written." };
+  if (dry) return { ...result, restored: false, note: `A dry run: nothing was written. To restore, show the writer these lines, ask them to type ${CONFIRM}, then call restore_series again with confirm "${CONFIRM}" and expected_version ${s.version}.` };
+  // A full copy of the series as it is now, written before anything changes. If it can't be written, nothing is restored.
+  const first = preRestoreStamp();
+  let stamp = first;
+  for (let i = 2; existsSync(join(DATA_DIR, preRestoreName(stamp))); i++) stamp = `${first}-${i}`;
+  const pre = join(DATA_DIR, preRestoreName(stamp));
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    if (existsSync(FILE)) copyFileSync(FILE, pre);
+    else writeFileSync(pre, JSON.stringify(s, null, 2));
+  } catch (e) {
+    throw new ToolError(`The copy of the current series (${basename(pre)}) could not be written (${why(e)}), so nothing was restored.`);
+  }
+  const n = commit(s, { ...plan.patch, draftRequest: null }, "assistant", { note: `restored from ${src.label}`, preRestore: basename(pre) });
+  return { ...result, restored: true, version: n.version, hash: contentHash(n), pre_restore: basename(pre), undo: undoSentence(stamp) };
 }
 
 export function callTool(name, args = {}) {
@@ -505,6 +668,12 @@ export function callTool(name, args = {}) {
         note: "A plan only: screen time is estimated from word counts at speaking pace; no video is generated.",
       };
     }
+    case "list_restore_points": {
+      const points = listRestorePoints(s);
+      return { version: s.version, count: points.length, points, note: `Restore only when the writer asks. Run restore_series with dry_run true first, show the writer the summary, and pass confirm "${CONFIRM}" only after they type it.` };
+    }
+    case "restore_series":
+      return restoreSeries(s, args);
     default:
       throw new ToolError(`Unknown action: ${name}`);
   }
@@ -521,6 +690,7 @@ const INSTRUCTIONS = [
   "In post_review, ground every tier2 correction in a concrete source (a bible entry, a spelling standard, a specific line of the draft); if you cannot ground it, it is not a tier2 correction. The studio already runs a deterministic name-drift check against the bible, so you need not hunt mechanical name slips; spend your judgment on what that check cannot see: narrative continuity, timeline, tone drift, and a claim that contradicts an earlier episode. Anything you cannot verify yourself, such as a factual claim or a continuity question you are unsure of, goes to tier3 for a human, never an invented tier2 correction. Never fabricate a correction to look thorough. Write honest tier1 strengths; if little holds up, say little. Never flatter.",
   "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text, and re-read the draft before you post if it has changed since you read it.",
   "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. A full episode runs 1,800 to 2,000 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
+  "Restores: offer a restore only when the writer asks for one, and never restore on your own initiative. When they ask, run list_restore_points, then restore_series with dry_run true for the point they choose, and show them the summary lines (what changes, the words, title, bible entries and plan scenes before and after). Ask the writer to type RESTORE; only after they do, call restore_series again with confirm \"RESTORE\" and the same expected_version. Then tell them the name of the pre-restore copy and the undo it returns.",
 ].join("\n\n");
 
 function handle(msg) {
@@ -546,7 +716,7 @@ function handle(msg) {
         const data = callTool(params.name, params.arguments || {});
         return ok({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data });
       } catch (e) {
-        if (e instanceof ToolError) return ok({ content: [{ type: "text", text: e.message }], isError: true });
+        if (e instanceof ToolError) return ok({ content: [{ type: "text", text: e.message }], ...(e.data ? { structuredContent: e.data } : {}), isError: true });
         log("error", e.stack || e);
         return ok({ content: [{ type: "text", text: "Something went wrong reading or saving the series: " + e.message }], isError: true });
       }

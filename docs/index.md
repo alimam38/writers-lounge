@@ -29,7 +29,7 @@ markdown pages, nothing outside the repository. The rules are in [`CLAUDE.md`](C
 
 ## decisions
 
-<!-- grow mode: add pages as work touches this area -->
+- [[0001-rule-of-truth-for-series-data]] -- which copy of the series is the record (browser or connector), backups as the recovery path, and RESTORE for connector restores. Index: `docs/decisions/README.md`.
 
 ## reference
 
@@ -38,6 +38,7 @@ markdown pages, nothing outside the repository. The rules are in [`CLAUDE.md`](C
 ## operations
 
 - [[running]] -- process sheet: run the studio, the MCP connector, the eval harness, and the test gates.
+- [[recovery]] -- for the writer: every loss scenario with steps, the connector's files, and the sentences to type to Claude.
 
 ## history
 
