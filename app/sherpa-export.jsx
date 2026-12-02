@@ -2,26 +2,22 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Close } from "./icons";
-import { loadBoard, loadBible, bibleFromAnswers, loadEpisodeStatus, titleFrom, tagsFrom } from "./story";
-import { buildSherpaPack, formatBytes, MAX_BYTES } from "./lib/sherpa-pack.mjs";
-import { buildEpisodes } from "./lib/seriesmap.mjs";
-import { KEYS } from "./store";
+import { loadBoard, loadBible, bibleFromAnswers, titleFrom, tagsFrom } from "./story";
+import { buildSherpaPack, episodesForPack, formatBytes, MAX_BYTES } from "./lib/sherpa-pack.mjs";
+import { viewSeriesDoc } from "./store";
 
-const read = (key) => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
-const readJson = (key) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
-
-// The studio's saved series, as the pack builder takes it. The keys are the ones the editor writes:
-// storyline-storyboard (answers), -bible, -plan (the chosen outline), -episode-1 (+ -title, -status), -episodes (planned 2+).
-// The series title is the plan's idea title, else the first words of the idea; the episode title only labels Episode 1.
+// The studio's saved series, as the pack builder takes it: storyline-storyboard (answers), -bible, and the episodes
+// document storyline-series (lib/series-doc.mjs). Finished episodes go in, in order; which ones and why is
+// episodesForPack (lib/sherpa-pack.mjs). The series title is the plan's idea title, else the first words of the idea.
 // If the saved story cannot be read, the pack is built from nothing and says so, so the dashboard still renders.
 export function readSeriesForSherpa() {
   try {
     const board = loadBoard();
     const answers = board && board.answers ? board.answers : {};
-    const plan = readJson(KEYS.plan);
-    const epTitle = read(KEYS.episodeTitle);
-    const planned = readJson(KEYS.episodes);
-    const text = read(KEYS.episode);
+    const ens = viewSeriesDoc(); // read only: the pack never writes the episodes document
+    if (ens.damaged) throw new Error("the episodes could not be read");
+    const sel = episodesForPack(ens.doc);
+    const plan = sel.plan;
     const title = (plan && plan.idea && plan.idea.title) || (answers.idea ? titleFrom(answers.idea) : "");
     // Genre is read from the idea, the cast and the world only (tone and themes name moods, not genres).
     const genre = answers.idea ? tagsFrom([answers.idea, answers.characters, answers.world].filter(Boolean).join(" ")).filter((t) => t !== "ORIGINAL STORY") : [];
@@ -29,11 +25,12 @@ export function readSeriesForSherpa() {
       title,
       storyboard: answers,
       bible: loadBible() || bibleFromAnswers(answers),
-      plan: plan && typeof plan === "object" && !Array.isArray(plan) ? plan : null,
-      // Episode 1 is the written one; episodes 2 and up are the writer's plan (title and beat, no text), numbered as the series map numbers them.
-      episodes: buildEpisodes({ legacy: { text, title: epTitle, status: loadEpisodeStatus().status }, planned }).map((e) => ({ n: e.n, title: e.title, beat: e.beat, text: e.n === 1 ? text : "" })),
+      plan,
+      planN: sel.planN,
+      // Every episode in series order: the finished ones with their text, the rest as lines of the arc.
+      episodes: sel.episodes,
       genre,
-      extraWarnings: genre.length ? [{ code: "genre-inferred", level: "note", message: "Genre tags were inferred from your idea, cast and world; edit them in Sherpa if they are off." }] : [],
+      extraWarnings: [...sel.warnings, ...(genre.length ? [{ code: "genre-inferred", level: "note", message: "Genre tags were inferred from your idea, cast and world; edit them in Sherpa if they are off." }] : [])],
     };
   } catch (e) {
     const why = e && e.message ? e.message : String(e);
@@ -115,7 +112,7 @@ export function SherpaExportDialog({ onClose, onNotice }) {
           <button type="button" className="x" aria-label="Close" onClick={onClose}><Close /></button>
         </div>
         <div className="settings-body">
-          <p className="sherpa-note">One Markdown file assembled from your storyboard and plan: your title, story details, characters, plan and Episode 1, for Sherpa&apos;s &quot;Upload your story&quot; step.</p>
+          <p className="sherpa-note">One Markdown file assembled from your storyboard and plan: your title, story details, characters, plan and your finished episodes in order, for Sherpa&apos;s &quot;Upload your story&quot; step.</p>
           <p className="sherpa-size" role="status"><b>{pack.fileName}</b> <span>{formatBytes(pack.bytes)} of {formatBytes(MAX_BYTES)}</span></p>
           <h3>Check before you take it</h3>
           {pack.warnings.length === 0

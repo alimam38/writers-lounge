@@ -1,46 +1,70 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Logo } from "../../ui";
 import { getUser } from "../../session";
-import { loadBoard, loadEpisodeStatus, arcsFrom } from "../../story";
+import { loadBoard, arcsFrom } from "../../story";
 import SeriesMap from "../../seriesmap";
-import { buildEpisodes } from "../../lib/seriesmap.mjs";
-import { cleanPlanned } from "../../lib/shapes.mjs";
-import { KEYS, write } from "../../store";
+import { episodesFromDoc, refusalMessage } from "../../lib/seriesmap.mjs";
+import { patchEpisode, setStatus, addEpisode, removeEpisode, reorder } from "../../lib/series-doc.mjs";
+import { KEYS, viewSeriesDoc, updateSeriesDoc, readSeriesDoc, subscribe } from "../../store";
 
-const PLAN_KEY = KEYS.episodes;
-
-/* The series map: every episode, its words, and the plan for the ones still to come. */
+/* The series map: every episode, its words, and the plan for the ones still to come. The episodes are the one
+   document (storyline-series, lib/series-doc.mjs). Opening the map writes nothing (viewSeriesDoc: with no document
+   stored yet, the older keys are migrated in memory); every change re-reads the stored document and saves it through
+   app/store.js, and the first change stores the document the map showed. */
 export default function SeriesMapPage() {
   const [user, setUser] = useState(null);
-  const [legacy, setLegacy] = useState({ text: "", title: "", status: "draft" });
+  const [doc, setDoc] = useState(null);
   const [arcs, setArcs] = useState([]);
-  const [planned, setPlanned] = useState([]);
   const [toast, setToast] = useState("");
+  const docRef = useRef(null);
+  docRef.current = doc;
 
   useEffect(() => {
     setUser(getUser());
-    let text = "";
-    let title = "";
-    let planStored = [];
-    try { text = localStorage.getItem(KEYS.episode) || ""; } catch {}
-    try { title = localStorage.getItem(KEYS.episodeTitle) || ""; } catch {}
-    try { planStored = JSON.parse(localStorage.getItem(PLAN_KEY) || "[]"); } catch {}
-    setLegacy({ text, title, status: loadEpisodeStatus().status });
+    const ens = viewSeriesDoc();
+    setDoc(ens.doc);
+    if (ens.damaged) setToast("Your episodes could not be read, so changes here are not saved. Restore a backup from the dashboard.");
     const board = loadBoard();
     setArcs(board?.answers ? arcsFrom(board.answers) : []);
-    setPlanned(cleanPlanned(planStored));
+    // Another tab (the editor, say) saved the episodes: show them as stored.
+    return subscribe(({ key }) => {
+      if (key !== KEYS.series) return;
+      const r = readSeriesDoc();
+      if (r.ok && r.doc) setDoc(r.doc);
+    });
   }, []);
 
-  const episodes = useMemo(() => buildEpisodes({ legacy, planned }), [legacy, planned]);
+  const episodes = useMemo(() => episodesFromDoc(doc), [doc]);
 
-  const changePlanned = (next) => {
-    const clean = cleanPlanned(next);
-    setPlanned(clean);
-    if (!write(PLAN_KEY, clean)) setToast("This browser refused to save the series map.");
+  // One change to the stored document; the page shows what was saved. A refusal says why (refusalMessage): the
+  // document is read again, and when another tab changed it (an episode that gained text there can't be removed here
+  // without asking), the map shows it as stored now and says it was refreshed.
+  const change = (fn) => {
+    const shown = docRef.current;
+    const r = updateSeriesDoc(fn, { fallback: shown });
+    if (r.ok) { setDoc(r.doc); return; }
+    const now = readSeriesDoc();
+    const stored = now.ok ? now.doc : null;
+    if (stored) setDoc(stored);
+    setToast(refusalMessage(r.error, shown, stored));
   };
+  const onUpdate = (id, patch) => change((d) => {
+    const { status, ...rest } = patch;
+    const a = Object.keys(rest).length ? patchEpisode(d, id, rest) : { ok: true, doc: d };
+    return a.ok && status ? setStatus(a.doc, id, status) : a;
+  });
+  // A new episode from the map goes at the end; the episode the editor opens by default stays as it was.
+  const onAdd = () => change((d) => {
+    const a = addEpisode(d, { title: "" });
+    return a.ok ? { ...a, doc: { ...a.doc, currentEpisodeId: d.currentEpisodeId } } : a;
+  });
+  // force: the writer confirmed removing an episode that has text.
+  const onRemove = (id, force) => change((d) => removeEpisode(d, id, { force }));
+  const onReorder = (ids) => change((d) => reorder(d, ids));
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 2600);
@@ -67,7 +91,7 @@ export default function SeriesMapPage() {
             <Link className="smap-back" href="/create/dashboard/">Back to dashboard</Link>
             <h1>Series map</h1>
           </div>
-          <SeriesMap episodes={episodes} arcs={arcs} onChangePlanned={changePlanned} />
+          <SeriesMap episodes={episodes} arcs={arcs} onUpdate={onUpdate} onAdd={onAdd} onRemove={onRemove} onReorder={onReorder} />
         </div>
       </div>
       {toast && <div className="toast" role="status">{toast}</div>}

@@ -1,5 +1,6 @@
 // Pure rules behind the Series map (app/seriesmap.jsx): episode status, published-word totals, the milestone scale,
 // the draft queue, sequence warnings and card layout. No DOM and no storage; the route page reads storage and passes it in.
+import { effectiveStatus } from "./series-doc.mjs";
 
 export const DRAFT_LIMIT = 3;
 const MIN_COMPLETE_WORDS = 1000;
@@ -8,7 +9,41 @@ export function countWords(text) {
   return String(text ?? "").split(/\s+/).filter(Boolean).length;
 }
 
-// Episode 1 comes from the editor's own keys (text, title, status); episodes 2+ are the writer's plan.
+// The map's rows from the episodes document (lib/series-doc.mjs), in its order: the number is the position, the status
+// the one the map shows (effectiveStatus), hasText says whether the episode has any words (its status then follows them).
+export function episodesFromDoc(doc) {
+  const eps = doc && Array.isArray(doc.episodes) ? doc.episodes : [];
+  return eps.map((e, i) => {
+    const words = countWords(e.text);
+    return { id: e.id, n: i + 1, title: e.title || "", beat: e.beat || "", arc: Number.isInteger(e.arc) ? e.arc : 0, status: effectiveStatus(e), words, hasText: words > 0 };
+  });
+}
+
+// What the map says when a change to the episodes was refused (app/store.js updateSeriesDoc gave { ok: false, error }).
+// shown is the document the page showed when the writer acted; stored is the document as stored now (null when it can't
+// be read). When the stored document differs from what was shown (another tab changed an episode, so a removal was
+// refused because the episode now has text, say), the page shows the stored one and says so. Otherwise the refusal's
+// own reason, as a sentence.
+export function refusalMessage(error, shown, stored) {
+  if (stored && shown && JSON.stringify(stored) !== JSON.stringify(shown)) return "That episode changed; the map was refreshed.";
+  const why = typeof error === "string" && error.trim() ? error.trim() : "This browser refused to save the series map";
+  const sentence = why.charAt(0).toUpperCase() + why.slice(1);
+  return /[.!?]$/.test(sentence) ? sentence : sentence + ".";
+}
+
+// The ids in a new order with one episode moved by delta places (-1 up, 1 down), or null when it can't move there.
+// pinned keeps the first that many places fixed (the first episode stays first while the link syncs episode 1 only).
+export function moveIds(ids, id, delta, { pinned = 0 } = {}) {
+  const i = ids.indexOf(id);
+  const j = i + delta;
+  if (i < pinned || j < pinned || j >= ids.length || i < 0) return null;
+  const next = [...ids];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+}
+
+// Episode 1 from the older keys (text, title, status), episodes 2+ from a plan: the shape the storyboard panel still
+// reads for the open episode.
 export function buildEpisodes({ legacy, planned } = {}) {
   const l = legacy || {};
   const words = countWords(l.text);

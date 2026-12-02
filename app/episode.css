@@ -180,6 +180,14 @@
 .request-cancel:hover { background: var(--c-white-20); }
 .request-cancel:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .request-dot { animation: none; } }
+/* The episode switcher (multi-episode): previous, the list with New episode, next. Plain links: a switch is a page load. */
+.ep-switch { display: flex; flex: none; align-items: center; gap: var(--sp-md); }
+.ep-switch .icon-btn.off { opacity: .35; pointer-events: none; }
+.ep-switch-list { display: inline-flex; align-items: center; gap: var(--sp-md); height: 28px; padding: 0 var(--sp-lg); border-radius: var(--r-m); border: 1px solid var(--c-white-20); color: var(--c-secondary); font-size: var(--text-sm); white-space: nowrap; }
+.ep-switch-list:hover { background: var(--c-white-10); color: var(--c-primary); }
+.ep-switch .recent-menu a[aria-current="page"] { background: var(--c-white-10); color: var(--c-primary); }
+/* The co-writer link syncs episode 1 only in this phase: said plainly above another episode's text. */
+.ep-link-note { display: flex; align-items: center; gap: var(--sp-md); margin: var(--sp-xl) var(--sp-2xl) 0; padding: var(--sp-lg) var(--sp-xl); border-radius: var(--r-l); border: 1px solid var(--c-white-20); background: var(--c-white-10); color: var(--c-secondary); font-size: var(--text-sm); line-height: var(--lead-sm); }
 .req-card { display: flex; flex-direction: column; gap: var(--sp-lg); margin: var(--sp-xl) var(--sp-2xl) 0; padding: var(--sp-xl) var(--sp-2xl); border-radius: var(--r-l); border: 1px solid var(--c-white-20); background: var(--c-white-10); font-size: var(--text-sm); line-height: var(--lead-sm); color: var(--c-secondary); }
 .req-head { display: flex; align-items: center; gap: var(--sp-lg); }
 .req-title { flex: 1; min-width: 0; font-size: var(--text-md); line-height: var(--lead-md); font-weight: 700; color: var(--c-primary); }

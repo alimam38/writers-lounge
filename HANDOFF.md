@@ -27,6 +27,8 @@ Written 9 November 2026. This is where the project stands, how to use it, and wh
 - Every change gets a version number. If you and Claude edit at the same moment, your episode text and title are copied into Notes (only those two).
 - The story is kept in `.storyline/series.json` in your user folder. Its history holds the last 20 versions (read by opening the file), with `series.bak` and daily `snapshots/` beside it. Where each piece of your writing lives, and how backups work, is in `docs/operations/running.md` ("Where your writing lives").
 
+**Many episodes per series (Phase 1, branch feat/multi-episode).** Episodes live in one browser document (`storyline-series`, migrated from the older keys on first load); open one at `/create/episode/?n=<number>`, add, switch, publish and map each; the co-writer link still syncs Episode 1 only until the connector update (`docs/plans/2026-12-02-multi-episode/plan.md`).
+
 **Export for Sherpa.** The dashboard card builds a Markdown story pack to upload to Sherpa (`app/lib/sherpa-pack.mjs`, `npm run test:pack`; steps and limits in `docs/operations/running.md`).
 
 **Research.** `docs/site-comparison.md` compares DramaBox, ReelShort, NetShort, ShortTV (shown as ShortMax), DesignCraft and FilmCraft with Storyline. It keeps what the sites showed apart from my suggestions.
@@ -54,7 +56,7 @@ Run these from the project root in a terminal. They need Node.js 20 or newer.
 | `npm run test:mcp` | Tests the assistant connector, restore included (114 checks, all passing; 113 on a computer with no network connection) |
 | `npm run test:scaffold` | Tests the offline scaffold in `app/story.js`: beats as `[Beat: ...]` notes, names keeping their capitals (14 checks, all passing; needs Node.js 22.7 or newer) |
 | `npm run test:gate` | Tests the rules behind the publish gate in `app/lib/gate.mjs`: the name-check floor, which draft a co-writer review is current for, and the hard-gate count (64 checks, all passing) |
-| `npm run test:map` | Tests the rules behind the Series map in `app/lib/seriesmap.mjs`: episode status, published-word totals, the milestone scale, the draft limit, publishing order and card layout (47 checks, all passing) |
+| `npm run test:map` | Tests the rules behind the Series map in `app/lib/seriesmap.mjs`: episode status, published-word totals, the milestone scale, the draft limit, publishing order and card layout, episodes from the episodes document and moves (53 checks, all passing) |
 | `npm run serve` | Shows the built site in your browser at http://127.0.0.1:3000/create/dashboard/ (run `npm run build` first; Ctrl+C stops it). Double-clicking `Open Studio.cmd` does build, serve and open in one step |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it for you) |
 

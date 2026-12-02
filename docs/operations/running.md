@@ -86,6 +86,38 @@ npx next dev -p 3000
 > (`/create/`). Opening the built HTML by `file://` can break navigation and asset paths;
 > serve `out/` over http instead.
 
+### Episodes
+
+A series holds many episodes. They are kept together in one browser key, `storyline-series` (schema 2:
+`{ schema, episodes: [{ id, title, text, status: { status, publishedAt }, plan, beat, arc, aiReview, createdAt,
+updatedAt }], currentEpisodeId, migratedAt }`, rules in `app/lib/series-doc.mjs`, `npm run test:series`). An episode's
+number is its place in the list (first is Episode 1); it is never stored, so reordering renumbers.
+
+- **The first time** the updated studio opens (dashboard, editor, map or the Sherpa panel), it builds the document from
+  the older keys: Episode 1 from `storyline-episode-1` (text, `-title`, `-status`), `storyline-plan` and your review
+  decisions; later episodes from the series map's planned list `storyline-episodes`, keeping their ids. It saves the
+  document, reads it back, and only then stamps `migratedAt`. The older keys are left as they were, read only, for one
+  release; nothing writes them any more.
+- **Open an episode:** the editor's address is `/create/episode/?n=<number>`, for example `/create/episode/?n=2`.
+  Without `?n=` (or with a number past the end) it opens the current episode (the last one opened), else Episode 1.
+- **Switch:** the editor's top bar has the previous and next arrows and **Episode N of M**, a list of every episode.
+  Each is a plain link, so switching reloads the page; the editor first saves what it is still waiting to save.
+- **Add:** **New episode** at the bottom of that list adds one at the end and opens it. **Add planned episode** on the
+  series map adds one at the end without opening it.
+- **Save:** the editor saves only the episode that is open. Each save reads the stored document again and replaces that
+  one episode, so an edit made to another episode in another tab is kept.
+- **Publish and Clear** act on the open episode only. Each episode's published status, plan and review decisions are
+  its own.
+- **The series map** (`/create/map/`) lists every episode with **Open**, its words and status. Episodes 2 and up can be
+  renamed, given a beat and an arc, moved **Up** and **Down**, or removed (it asks first, and says how many words of
+  text go with it). Episode 1 stays first while the co-writer link syncs Episode 1 only (below).
+- **The dashboard** counts every episode: words, episodes, how many are published, and on the journey line how many are
+  finished (complete or published) and how many words are published.
+- **What the co-writer link syncs, for now:** Episode 1 only. With the link on and another episode open, the editor
+  says "The co-writer link syncs episode 1 only until the connector update." and sends nothing for that episode;
+  changes from the connector are applied to Episode 1 only. The connector update that syncs every episode is Phase 2
+  (`docs/plans/2026-12-02-multi-episode/plan.md`).
+
 ### Where your writing lives
 
 The rule of truth:
@@ -105,12 +137,14 @@ The rule of truth:
   replaces it, and the editor says so.
 - **Backups are the recovery path.** Dashboard, **Backup**: **Download backup (.json)** saves every durable key to
   `storyline-backup-YYYY-MM-DD-HHMM.json` (`app/lib/backup.mjs`, `npm run test:backup`). **Restore from backup**
-  reads one, shows what would change (Episode 1's words, episodes, story bible entries, what is replaced, added
-  back or removed) and any warnings, asks you to type `RESTORE` (and, when the file has warnings, to tick
+  reads one, shows what would change (each episode's words, the number of episodes, story bible entries, what is
+  replaced, added back or removed) and any warnings, asks you to type `RESTORE` (and, when the file has warnings, to tick
   **Restore anyway**), downloads what you have now as `...-before-restore.json`, then writes. It is all or nothing:
   if the browser refuses any write, every key it touched is put back exactly as it was and the panel says the
-  restore rolled back and nothing changed. A file from a newer Storyline (schema above 1) is refused with nothing
-  changed; a part with the wrong shape is skipped, named, and your current one stays. The previous storyboard, your
+  restore rolled back and nothing changed. Backups are schema 2: they hold the episodes document, plus Episode 1 under the older key names
+  so the Phase-1 connector can still read them; a restore never writes the older keys. A schema 1 file (from before
+  multi-episode) restores through the same migration. A file from a newer Storyline (schema above 2) is refused with
+  nothing changed, and a studio from before multi-episode refuses a schema 2 file the same way; a part with the wrong shape is skipped, named, and your current one stays. The previous storyboard, your
   name and the narrator voice are kept when the backup lacks them (listed as "Kept as they are"). With the link on,
   the panel has **Turn the assistant link off before restoring (recommended)**, ticked: the link is switched off
   first (in an open editor too), so the restored story stays. Unticked, it warns in red: at the next link the
@@ -125,11 +159,11 @@ The rule of truth:
   episode text and title go to Notes as above. Step by step for every loss: [[recovery]]
   (`docs/operations/recovery.md`); why the rule is this way: `docs/decisions/0001-rule-of-truth-for-series-data.md`.
 
-What the link syncs: Episode 1's text and title, the story bible, the chosen plan and the draft request (both ways);
+What the link syncs: Episode 1's text and title, the story bible, Episode 1's plan and the draft request (both ways);
 the storyboard (sent from the studio only when the connector holds no story yet, then shown from the connector); the
 co-writer review (from the connector only). Never synced, so kept in this browser and its backups only: notes, story
-settings, ownership, published status, the series map's episodes 2 and up, narrator voice, your decisions on review
-items, and the previous storyboard.
+settings, ownership, published status, episodes 2 and up (their text, plan and status), narrator voice, your decisions on
+review items, and the previous storyboard.
 
 The connector's own copies sit beside `series.json` in its data folder (`%USERPROFILE%\.storyline\`, or
 `STORYLINE_DATA`): `series.bak` (the file as it was before the latest save), `snapshots/series-YYYY-MM-DD.json` (the
@@ -271,9 +305,10 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 114 checks (113 with no network), restore included: mcp/README.md
-npm run test:store    # 29 checks on the browser storage registry
-npm run test:backup   # 30 checks on backup files and restore
+npm run test:mcp      # 118 checks (117 with no network), restore included: mcp/README.md
+npm run test:series   # 48 checks on the episodes document and its migration
+npm run test:store    # 55 checks on the browser storage registry
+npm run test:backup   # 53 checks on backup files and restore
 npm run test:gate     # 64 checks — mcp/README.md:58
 npm run test:map      # series-map self-test
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
@@ -297,19 +332,20 @@ file is built in the browser and the writer takes it across by hand.
 
 **What it produces** (`app/lib/sherpa-pack.mjs`, pure; `buildSherpaPack` returns `{ fileName, markdown, bytes, warnings }`):
 headings in this order: Title, Logline, Genre, Themes, Tone and style, Synopsis, Characters, World and setting, Series arc and
-cliffhanger plan, then "Episode 1 full text" and any later episode that has text. The file is named `<title-slug>-sherpa-pack.md`.
+cliffhanger plan, then the full text of each finished episode (complete or published), in order. Drafts are left out
+and named in the arc section; when no episode is finished, the current draft goes in instead, with a warning. The file is named `<title-slug>-sherpa-pack.md`.
 
 | Pack section | Read from the studio |
 |---|---|
-| Title | the series title: the chosen plan's idea title, else the storyboard idea's first words (`storyline-plan`, `storyline-storyboard`); Episode 1's own title (`storyline-episode-1-title`) is added only as an "Episode title:" line |
+| Title | the series title: the plan's idea title, else the storyboard idea's first words (`storyline-series`, `storyline-storyboard`); Episode 1's own title is added only as an "Episode title:" line |
 | Logline | the first sentences of the storyboard idea (the studio keeps no logline), else the plan's setup |
 | Genre | the studio's genre tags (`tagsFrom` in `app/story.js`) read from the idea, cast and world only, and flagged as inferred |
 | Themes, World and setting | `answers.themes`, `answers.world` |
 | Tone and style | `answers.tone`, plus point of view and tense: stated in the tone text, else read from the episode text (dialogue ignored) and flagged |
-| Synopsis | 150 to 250 words of prose assembled from your storyboard and plan: the idea, the plan's setup, stakes and scene beats, with the cliffhanger as the last sentence (cut to the first 250 words, with a warning, if it overflows) |
+| Synopsis | 150 to 250 words of prose assembled from your storyboard and plan (the first included episode's plan, else any episode's): the idea, the plan's setup, stakes and scene beats, with the cliffhanger as the last sentence, numbered for the plan's episode (cut to the first 250 words, with a warning, if it overflows); a thin synopsis quotes the opening of the first written episode, by its number |
 | Characters | the story bible (`storyline-bible`), one line each with a role taken from the storyboard cast; cast members the bible lacks are added |
-| Series arc and cliffhanger plan | the plan as a list (premise, stakes, cliffhanger, length, scenes) and any planned later episodes (`storyline-episodes`) |
-| Episode 1 full text | `storyline-episode-1`, word for word |
+| Series arc and cliffhanger plan | the plan as a list (premise, stakes, cliffhanger, length, scenes), then every episode not written into the pack: planned (title and beat) or a draft left out |
+| Episode N full text | each included episode's text from `storyline-series`, word for word |
 
 **Limits Sherpa enforces** (read from its code and a real upload on 26 Nov 2026; those notes live outside this repo, so treat the
 numbers as (unverified) until re-checked): at most 3 files, 5 MB each, types .txt .doc .docx .tex .pdf .md .rtf (and images);
@@ -318,7 +354,8 @@ refused with a warning (shorten the episode text; the panel does not split packs
 
 **Warnings the panel can show:** title over 25 characters; a missing section (logline, genre, themes, tone, synopsis,
 characters, world, arc); point of view and tense inferred or unknown; a synopsis under 150 words or topped up from the opening of
-Episode 1; a synopsis cut to 250 words; genre inferred; the saved story could not be read; no episode text; pack over 5 MB.
+the first written episode; a synopsis cut to 250 words; genre inferred; the saved story could not be read; no episode finished, so a
+draft is in the pack; no episode text; pack over 5 MB.
 
 **The steps, once the file is downloaded:**
 
@@ -333,8 +370,8 @@ Episode 1; a synopsis cut to 250 words; genre inferred; the saved story could no
 > ⚠️ **Sherpa ignores bullet lists of beats.** That is why the pack folds the arc and the cliffhanger into the synopsis as prose and
 > keeps the list only as a second copy. Keep it that way when changing the builder.
 
-> ⚠️ **The studio's saved series holds one written episode.** Episodes 2 and up exist only as a plan (title and beat), so the pack
-> carries Episode 1's text and lists the rest in the arc section. Later episodes with text are included if the studio ever stores them.
+> ⚠️ **Only finished episodes go in.** An episode counts as finished when it is published or has 1,000 words or more (the series
+> map's rule). Mark episodes done before exporting if the pack should carry them; drafts are only named in the arc section.
 
 Check it with `npm run test:pack` (heading order, title rule, synopsis length, folded cliffhanger, warnings, size guard, file name,
 characters and a round trip of a sample shaped like the saved series).

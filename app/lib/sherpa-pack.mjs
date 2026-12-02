@@ -9,6 +9,7 @@
 // Everything in the pack is assembled from your storyboard and plan; the studio's scripted arc boilerplate is not used.
 
 import { castFrom } from "./cast.mjs";
+import { effectiveStatus } from "./series-doc.mjs";
 
 export const TITLE_MAX = 25; // Sherpa's title field
 export const MAX_BYTES = 5 * 1024 * 1024; // Sherpa's per-file upload limit (5,120 KB)
@@ -96,12 +97,12 @@ export function styleOf(storyboard, episodeText) {
 // ---------- the synopsis ----------
 
 // The cliffhanger as a sentence of the story, not a label. "End on the moment..." (an instruction in the studio's
-// scripted ideas) becomes "Episode 1 ends on the moment...".
-function foldCliff(cliff) {
+// scripted ideas) becomes "Episode 1 ends on the moment...", numbered for the episode the plan belongs to.
+function foldCliff(cliff, n = 1) {
   const c = stripStop(oneLine(cliff));
   if (!c) return "";
   const m = c.match(/^ends? on\s+(.+)$/i);
-  return m ? `Episode 1 ends on ${m[1]}.` : `Episode 1 ends on this turn: ${lead(c)}.`;
+  return m ? `Episode ${n} ends on ${m[1]}.` : `Episode ${n} ends on this turn: ${lead(c)}.`;
 }
 
 // A sentence the synopsis already holds, or that repeats one it holds (the studio's scripted setup embeds the writer's own
@@ -119,11 +120,13 @@ function fresh(sentence, used) {
 
 // Up to 250 words of prose assembled from your storyboard and plan, in this order: the storyboard idea, the plan's
 // setup and stakes, the plan's scene beats, then the cliffhanger as the last sentence. Sentences are added whole while
-// they fit. If the material is thin, the opening of Episode 1 (the writer's own words) is quoted. If the cliffhanger
-// alone overflows the budget, the synopsis is cut to its first 250 words and `long` is set.
-export function buildSynopsis({ storyboard, plan, episodeText }) {
+// they fit. If the material is thin, the opening of the first written episode (the writer's own words) is quoted. If the
+// cliffhanger alone overflows the budget, the synopsis is cut to its first 250 words and `long` is set.
+// episodeN is the number of the episode episodeText comes from, planN the number of the episode the plan belongs to
+// (both 1 when not given).
+export function buildSynopsis({ storyboard, plan, episodeText, episodeN = 1, planN = episodeN }) {
   const idea = (plan && plan.idea) || {};
-  const cliff = foldCliff(idea.cliff);
+  const cliff = foldCliff(idea.cliff, planN);
   const budget = Math.max(0, SYNOPSIS_MAX - countWords(cliff));
   const used = [];
   const groups = [[], [], []]; // story, scenes, ending
@@ -154,7 +157,7 @@ export function buildSynopsis({ storyboard, plan, episodeText }) {
     for (const s of sentencesOf(text(episodeText).split(/\n\s*\n/).slice(0, 3).join(" ")).slice(0, 12)) {
       if (total + countWords(cliff) >= SYNOPSIS_MIN) break;
       if (s.length > 600) continue; // a run-on or unbroken text is not quoted: it would be in the pack twice
-      const q = `Episode 1 opens like this: \u201c${stripStop(s).replace(/"/g, "'")}.\u201d`;
+      const q = `Episode ${episodeN} opens like this: \u201c${stripStop(s).replace(/"/g, "'")}.\u201d`;
       if (total + countWords(q) > budget) break;
       groups[1].push(q);
       total += countWords(q);
@@ -203,16 +206,19 @@ export function charactersOf(bible, storyboard) {
 
 const W = (code, message, level = "warn") => ({ code, level, message });
 
-export function buildSherpaPack({ title, bible, plan, episodes, storyboard, genre, extraWarnings } = {}) {
+// episodes: [{ n, title, text, beat, draft }]. An episode with text is written into the pack; one without is a line of
+// the arc (draft: true says it was drafted and left out, else it is planned). planN: the episode the plan belongs to.
+export function buildSherpaPack({ title, bible, plan, episodes, storyboard, genre, extraWarnings, planN } = {}) {
   const sb = storyboard && typeof storyboard === "object" ? (storyboard.answers && typeof storyboard.answers === "object" ? storyboard.answers : storyboard) : {};
   const p = plan && typeof plan === "object" ? plan : null;
   const idea = (p && p.idea) || {};
   const warnings = [];
   const fullTitle = oneLine(title) || oneLine(idea.title) || "Untitled story";
   const short = shortTitle(fullTitle);
-  const eps = (Array.isArray(episodes) ? episodes : []).filter((e) => e && typeof e === "object").map((e, i) => ({ n: Number.isInteger(e.n) && e.n >= 1 ? e.n : i + 1, title: oneLine(e.title), text: text(e.text), beat: oneLine(e.beat) })).sort((a, b) => a.n - b.n);
+  const eps = (Array.isArray(episodes) ? episodes : []).filter((e) => e && typeof e === "object").map((e, i) => ({ n: Number.isInteger(e.n) && e.n >= 1 ? e.n : i + 1, title: oneLine(e.title), text: text(e.text), beat: oneLine(e.beat), draft: e.draft === true })).sort((a, b) => a.n - b.n);
   const written = eps.filter((e) => e.text);
   const firstText = (written[0] && written[0].text) || "";
+  const firstN = written[0] ? written[0].n : 1;
 
   if (fullTitle.length > TITLE_MAX) warnings.push(W("title-long", `The title is ${fullTitle.length} characters and Sherpa allows ${TITLE_MAX}. The pack uses "${short}"; change the title in Sherpa if you prefer another short form.`));
 
@@ -237,23 +243,23 @@ export function buildSherpaPack({ title, bible, plan, episodes, storyboard, genr
   const tone = [toneText && `- Tone: ${toneText}`, styleLine && `- Point of view and tense: ${styleLine}.`].filter(Boolean).join("\n");
   if (!toneText) warnings.push(W("missing-tone", "The storyboard has no tone notes, so Tone and style carries only what could be read about point of view and tense."));
 
-  const syn = buildSynopsis({ storyboard: sb, plan: p, episodeText: firstText });
+  const syn = buildSynopsis({ storyboard: sb, plan: p, episodeText: firstText, episodeN: firstN, planN: Number.isInteger(planN) && planN >= 1 ? planN : firstN });
   if (!syn.synopsis) warnings.push(W("missing-synopsis", "Synopsis is not set: the storyboard has no idea and no plan was chosen."));
   else if (syn.long) warnings.push(W("synopsis-long", `The synopsis was longer than ${SYNOPSIS_MAX} words, so it was cut to the first ${SYNOPSIS_MAX}. Shorten the plan's cliffhanger in the studio if you want it whole.`));
   else if (syn.words < SYNOPSIS_MIN) warnings.push(W("synopsis-short", `The synopsis is ${syn.words} words; Sherpa works best with ${SYNOPSIS_MIN} to ${SYNOPSIS_MAX}. Add more to the storyboard idea or choose an episode plan.`));
-  else if (syn.padded) warnings.push(W("synopsis-padded", "The storyboard and plan gave little to build the synopsis from, so the opening lines of Episode 1 were added.", "note"));
+  else if (syn.padded) warnings.push(W("synopsis-padded", `The storyboard and plan gave little to build the synopsis from, so the opening lines of Episode ${firstN} were added.`, "note"));
 
   const chars = charactersOf(bible, sb);
   const charLines = chars.map((c) => `- **${c.name}** (${c.role}): ${[c.note, c.aka && `Also called ${c.aka}.`].filter(Boolean).join(" ") || "No note yet."}`).join("\n");
 
-  const planned = eps.filter((e) => !e.text && (e.title || e.beat));
+  const planned = eps.filter((e) => !e.text && (e.title || e.beat || e.draft));
   const arcLines = [
     text(idea.setup) && `- Premise (plan setup): ${oneLine(idea.setup)}`,
     text(idea.stakes) && `- Stakes: ${oneLine(idea.stakes)}`,
     text(idea.cliff) && `- Cliffhanger: ${oneLine(idea.cliff)}`,
     p && text(p.range) && `- Planned length per episode: ${oneLine(p.range)}`,
     ...((p && Array.isArray(p.scenes) ? p.scenes : []).map((sc, i) => `- Scene ${Number.isInteger(sc.n) ? sc.n : i + 1}, ${oneLine(sc.place)}: ${(Array.isArray(sc.beats) ? sc.beats : []).map((b) => endStop(oneLine(b))).join(" ")}`.trim())),
-    ...planned.map((e) => `- Episode ${e.n}${e.title ? `, ${e.title}` : ""}: ${e.beat || "planned, not written yet"}`),
+    ...planned.map((e) => `- Episode ${e.n}${e.title ? `, ${e.title}` : ""}: ${e.draft ? `drafted, not finished, so not in this pack${e.beat ? `. ${endStop(e.beat)}` : ""}` : e.beat || "planned, not written yet"}`),
   ].filter(Boolean).join("\n");
 
   const episodeOne = eps.find((e) => e.n === 1);
@@ -272,7 +278,7 @@ export function buildSherpaPack({ title, bible, plan, episodes, storyboard, genr
     "## Series arc and cliffhanger plan\n" + sect("The series arc and cliffhanger plan", arcLines, "arc"),
   ];
   if (!written.length) {
-    warnings.push(W("no-episode-text", "There is no episode text yet. Sherpa builds from the story details alone; write Episode 1 first for a closer match."));
+    warnings.push(W("no-episode-text", "There is no episode text yet. Sherpa builds from the story details alone; write an episode first for a closer match."));
     parts.push("## Episode 1 full text\nNo episode text yet.");
   } else {
     for (const e of written) parts.push(`## Episode ${e.n} full text\n` + (e.title && !/^untitled episode$/i.test(e.title) ? `Episode title: ${e.title}\n\n` : "") + e.text);
@@ -289,4 +295,35 @@ export function buildSherpaPack({ title, bible, plan, episodes, storyboard, genr
     return { ...result, markdown: "", refused: true };
   }
   return result;
+}
+
+// ---------- which episodes go into the pack ----------
+
+// From the episodes document (lib/series-doc.mjs): the finished episodes (complete or published, with text) go in, in
+// series order. Drafts stay out and are named in the arc. If none is finished, the current episode (else the first with
+// text) goes in as a draft, with a warning. The plan is the first included episode's that has one, else any episode's.
+// Returns { episodes, plan, planN, warnings } for buildSherpaPack.
+export function episodesForPack(doc) {
+  const list = doc && Array.isArray(doc.episodes) ? doc.episodes : [];
+  const rows = list.map((e, i) => ({ id: e.id, n: i + 1, ep: e, status: effectiveStatus(e), hasText: text(e.text) !== "" }));
+  let inc = rows.filter((r) => r.hasText && (r.status === "complete" || r.status === "published"));
+  const warnings = [];
+  if (!inc.length) {
+    const cur = rows.find((r) => r.hasText && r.id === doc.currentEpisodeId) || rows.find((r) => r.hasText);
+    if (cur) {
+      inc = [cur];
+      warnings.push({ code: "draft-included", level: "warn", message: `No episode is finished yet, so Episode ${cur.n}, a draft, is in the pack. Mark episodes complete or published to send those instead.` });
+    }
+  }
+  const ids = new Set(inc.map((r) => r.id));
+  const episodes = rows.map((r) => ({
+    n: r.n,
+    title: typeof r.ep.title === "string" ? r.ep.title : "",
+    beat: typeof r.ep.beat === "string" ? r.ep.beat : "",
+    text: ids.has(r.id) ? r.ep.text : "",
+    draft: !ids.has(r.id) && r.hasText,
+  }));
+  const isPlan = (v) => v && typeof v === "object" && !Array.isArray(v);
+  const from = inc.find((r) => isPlan(r.ep.plan)) || rows.find((r) => isPlan(r.ep.plan));
+  return { episodes, plan: from ? from.ep.plan : null, planN: from ? from.n : undefined, warnings };
 }

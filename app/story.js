@@ -76,21 +76,7 @@ export function loadBoard() {
   try { return JSON.parse(localStorage.getItem(BOARD_KEY) || "null"); } catch { return null; }
 }
 
-const EP_STATUS_KEY = KEYS.episodeStatus;
-
-export function loadEpisodeStatus() {
-  try {
-    const raw = localStorage.getItem(EP_STATUS_KEY);
-    if (!raw) return { status: "draft", publishedAt: null };
-    let v;
-    try { v = JSON.parse(raw); } catch { v = { status: raw }; }
-    if (typeof v === "string") v = { status: v };
-    return { status: v.status || "draft", publishedAt: v.publishedAt || null };
-  } catch { return { status: "draft", publishedAt: null }; }
-}
-export function saveEpisodeStatus(s) {
-  return write(EP_STATUS_KEY, s);
-}
+// Each episode's status lives in the episodes document now (storyline-series, lib/series-doc.mjs).
 
 const BIBLE_KEY = KEYS.bible;
 

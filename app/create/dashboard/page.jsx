@@ -6,11 +6,12 @@ import { Logo, Contests } from "../../ui";
 import { SIGNED_IN_GENRES } from "../../data";
 import { Feather, Headphones, MoneyBag, Question, ChevronRight, ChevronDown } from "../../icons";
 import { getUser } from "../../session";
-import { loadBoard, titleFrom, loadEpisodeStatus } from "../../story";
+import { loadBoard, titleFrom } from "../../story";
 import { JourneyLadder } from "../../journey";
 import { SherpaExportDialog } from "../../sherpa-export";
 import { BackupDialog } from "../../backup";
-import { KEYS, persist } from "../../store";
+import { persist, viewSeriesDoc } from "../../store";
+import { summarize } from "../../lib/series-doc.mjs";
 
 const Chart = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" /></svg>
@@ -30,15 +31,19 @@ export default function Dashboard() {
   const [sherpaOpen, setSherpaOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
 
-  // Read again after a restore, so the card shows the restored series.
+  // Read again after a restore, so the card shows the restored series. Read only (viewSeriesDoc): with no document
+  // stored yet, the older keys are migrated in memory and nothing is written; the editor stores the document when it
+  // first opens. The totals count every episode.
   const loadSeries = () => {
+    const ens = viewSeriesDoc();
+    if (ens.damaged) setToast("Your episodes could not be read. Restore a backup to bring them back.");
     const board = loadBoard();
     if (board?.answers?.idea) {
-      let text = "";
-      try { text = localStorage.getItem(KEYS.episode) || ""; } catch {}
-      const words = (text.match(/\S+/g) || []).length;
-      const published = loadEpisodeStatus().status === "published";
-      setSeries({ title: titleFrom(board.answers.idea), words, episodes: published ? 1 : 0, published });
+      const s = summarize(ens.doc);
+      setSeries({
+        title: titleFrom(board.answers.idea), words: s.totalWords, episodes: s.count, finished: s.finished, published: s.published,
+        publishedWords: s.publishedWords, firstPublished: s.episodes[0]?.status === "published",
+      });
     } else setSeries(null);
   };
   useEffect(() => {
@@ -106,11 +111,11 @@ export default function Dashboard() {
                 <img className="dash-thumb" alt="" src="/placeholders/cover.svg" />
                 <div className="dash-info">
                   <p className="dash-title">{series.title} <ChevronDown /></p>
-                  <p className="dash-meta">{series.words.toLocaleString()} words <span aria-hidden="true">•</span> {series.episodes} episode{series.episodes === 1 ? "" : "s"} <span className={"dash-status " + (series.published ? "published" : "draft")}>{series.published ? "Published" : "Draft"}</span></p>
+                  <p className="dash-meta">{series.words.toLocaleString()} words <span aria-hidden="true">•</span> {series.episodes} episode{series.episodes === 1 ? "" : "s"} <span className={"dash-status " + (series.published ? "published" : "draft")}>{series.published ? `${series.published} published` : "Draft"}</span></p>
                 </div>
                 <a className="dash-go" href="/create/episode/">Continue writing</a>
               </div>
-              <JourneyLadder seriesExists={Boolean(series)} ep1Published={series.published} publishedWords={series.published ? series.words : 0} />
+              <JourneyLadder seriesExists={Boolean(series)} ep1Published={series.firstPublished} publishedWords={series.publishedWords} episodes={series.episodes} finished={series.finished} />
               <div className="dash-card dash-map">
                 <div className="dash-info">
                   <p className="dash-title">Series map</p>
@@ -121,7 +126,7 @@ export default function Dashboard() {
               <div className="dash-card dash-sherpa">
                 <div className="dash-info">
                   <p className="dash-title">Export for Sherpa</p>
-                  <p className="dash-meta">A story pack to upload to Sherpa, with your details and Episode 1.</p>
+                  <p className="dash-meta">A story pack to upload to Sherpa, with your details and your finished episodes.</p>
                 </div>
                 <button type="button" className="dash-go" onClick={() => setSherpaOpen(true)}>Export for Sherpa</button>
               </div>

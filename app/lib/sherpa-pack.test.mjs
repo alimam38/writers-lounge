@@ -2,7 +2,7 @@
 // synopsis length, the folded cliffhanger, the warnings, the 5 MB guard (in UTF-8 bytes, not characters), the file name,
 // the series title against the episode title, point of view and tense, the characters, later episodes, and a round trip of a sample shaped like the studio's saved series. Run: npm run test:pack
 import { readFileSync } from "node:fs";
-import { buildSherpaPack, shortTitle, slugOf, formatBytes, styleOf, buildSynopsis, MAX_BYTES, TITLE_MAX, SYNOPSIS_MIN, SYNOPSIS_MAX } from "./sherpa-pack.mjs";
+import { buildSherpaPack, shortTitle, slugOf, formatBytes, styleOf, buildSynopsis, episodesForPack, MAX_BYTES, TITLE_MAX, SYNOPSIS_MIN, SYNOPSIS_MAX } from "./sherpa-pack.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -160,6 +160,42 @@ try {
   const multi = pack({ episodes: [{ n: 2, title: "Second", text: "The second night began." }, { n: 1, title: "The Lamp at Calder Point", text: EPISODE }, { n: 3, title: "Third", beat: "Hesk tells the truth" }] });
   check(show(headings(multi.markdown).slice(-2)) === show(["Episode 1 full text", "Episode 2 full text"]) && multi.markdown.indexOf("The second night began.") > multi.markdown.indexOf("## Episode 2 full text"), "finished later episodes follow Episode 1, in order", show(headings(multi.markdown)));
   check(section(multi.markdown, "Series arc and cliffhanger plan").includes("- Episode 3, Third: Hesk tells the truth"), "a planned episode with no text is listed in the arc section");
+
+  // ---------- the episode numbers in the synopsis ----------
+  const later = buildSynopsis({ storyboard: { idea: "A student finds a door." }, plan: { idea: { cliff: "End on the moment Mara can't go back." } }, episodeText: EPISODE, episodeN: 3 });
+  check(later.synopsis.includes("Episode 3 opens like this:") && later.synopsis.endsWith("Episode 3 ends on the moment Mara can't go back.") && !later.synopsis.includes("Episode 1"), "the synopsis names the first written episode's number, not always Episode 1", later.synopsis.slice(-80));
+  const split = buildSynopsis({ storyboard: { idea: "A student finds a door." }, plan: { idea: { cliff: "End on the moment Mara can't go back." } }, episodeText: EPISODE, episodeN: 2, planN: 4 });
+  check(split.synopsis.includes("Episode 2 opens like this:") && split.synopsis.endsWith("Episode 4 ends on the moment Mara can't go back."), "the cliffhanger is numbered for the episode its plan belongs to", split.synopsis.slice(-60));
+  const fromTwo = pack({ episodes: [{ n: 1, title: "One", draft: true, beat: "Mara arrives" }, { n: 2, title: "Two", text: EPISODE }], plan: { idea: { cliff: "End on the radio." } }, planN: 2, storyboard: { answers: { idea: "A student finds a door." } } });
+  check(section(fromTwo.markdown, "Synopsis").includes("Episode 2 opens like this:") && section(fromTwo.markdown, "Synopsis").endsWith("Episode 2 ends on the radio."), "a pack whose first written episode is 2 says Episode 2 in the synopsis", section(fromTwo.markdown, "Synopsis").slice(-80));
+  check(section(fromTwo.markdown, "Series arc and cliffhanger plan").includes("- Episode 1, One: drafted, not finished, so not in this pack. Mara arrives.") && !headings(fromTwo.markdown).includes("Episode 1 full text"), "a draft left out is named in the arc and has no full text section", section(fromTwo.markdown, "Series arc and cliffhanger plan"));
+  const prose = Array.from({ length: 12 }, (_, i) => `Mara walked the long cold road past the harbour wall for the ${i + 1} time that night.`).join(" ");
+  const padTwo = pack({ episodes: [{ n: 1, title: "One", draft: true }, { n: 2, title: "Two", text: prose }], plan: null, storyboard: { answers: { idea: "A student finds a door." } } });
+  const padNote = padTwo.warnings.find((w) => w.code === "synopsis-padded");
+  check(Boolean(padNote) && padNote.message.includes("Episode 2") && !padNote.message.includes("Episode 1"), "the padded-synopsis note names the episode it quoted", show(padTwo.warnings.map((w) => w.code)));
+
+  // ---------- which episodes go into the pack ----------
+  const LONG = Array.from({ length: 1600 }, (_, i) => "w" + i).join(" ");
+  const ep = (id, text, status = "draft", extra = {}) => ({ id, title: id.toUpperCase(), text, status: { status, publishedAt: status === "published" ? "2026-12-01T00:00:00.000Z" : null }, plan: null, createdAt: "x", updatedAt: "x", ...extra });
+  const doc = { schema: 2, currentEpisodeId: "c", episodes: [ep("a", LONG, "published"), ep("b", "a short draft"), ep("c", LONG), ep("d", "", "planned", { beat: "the end" })] };
+  const sel = episodesForPack(doc);
+  check(show(sel.episodes.filter((e) => e.text).map((e) => e.n)) === show([1, 3]) && !sel.warnings.length, "published and complete episodes go in, in order; a short draft does not", show(sel.episodes.map((e) => [e.n, Boolean(e.text), e.draft])));
+  check(sel.episodes[1].draft === true && sel.episodes[3].draft === false && sel.episodes[3].beat === "the end", "a left-out draft is marked draft, a planned episode is not");
+  const drafts = { schema: 2, currentEpisodeId: "y", episodes: [ep("x", "first draft words"), ep("y", "second draft words"), ep("z", "")] };
+  const dsel = episodesForPack(drafts);
+  check(show(dsel.episodes.filter((e) => e.text).map((e) => e.n)) === show([2]) && dsel.warnings.length === 1 && dsel.warnings[0].code === "draft-included" && dsel.warnings[0].message.includes("Episode 2"), "with nothing finished, the current draft goes in with a warning", show(dsel.warnings));
+  const noCur = episodesForPack({ ...drafts, currentEpisodeId: "z" });
+  check(show(noCur.episodes.filter((e) => e.text).map((e) => e.n)) === show([1]), "if the current episode has no text, the first one with text goes in");
+  const blankSel = episodesForPack({ schema: 2, currentEpisodeId: "z", episodes: [ep("z", "")] });
+  check(!blankSel.episodes.some((e) => e.text) && !blankSel.warnings.length && blankSel.plan === null, "no text anywhere: nothing goes in and no draft warning");
+  check(episodesForPack(null).episodes.length === 0, "no document gives no episodes");
+  const P1 = { idea: { title: "one" } };
+  const P3 = { idea: { title: "three" } };
+  const plans = { ...doc, episodes: [ep("a", LONG, "published"), ep("b", "a short draft", "draft", { plan: P1 }), ep("c", LONG, "draft", { plan: P3 })] };
+  const psel = episodesForPack(plans);
+  check(psel.plan === P3 && psel.planN === 3, "the plan comes from the first included episode that has one", show([psel.planN]));
+  const onlyDraftPlan = episodesForPack({ ...doc, episodes: [ep("a", LONG, "published"), ep("b", "a short draft", "draft", { plan: P1 })] });
+  check(onlyDraftPlan.plan === P1 && onlyDraftPlan.planN === 2, "else from any episode that has one");
 
   // ---------- determinism and a round trip ----------
   const before = JSON.stringify(SAMPLE);

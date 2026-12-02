@@ -1,7 +1,8 @@
 // Checks the pure rules behind the Series map (app/lib/seriesmap.mjs): word counting, episode 1 status, renumbering,
-// published-word totals, the milestone scale, the draft queue, sequence warnings and card layout. Run: npm run test:map
+// published-word totals, the milestone scale, the draft queue, sequence warnings, card layout, and the rows and moves
+// from the episodes document. Run: npm run test:map
 import { isDeepStrictEqual } from "node:util";
-import { countWords, buildEpisodes, cumulativePublished, scaleMax, milestoneFractions, draftQueue, sequenceWarnings, layoutCards, summarize } from "./seriesmap.mjs";
+import { countWords, buildEpisodes, episodesFromDoc, moveIds, cumulativePublished, scaleMax, milestoneFractions, draftQueue, sequenceWarnings, layoutCards, summarize, refusalMessage } from "./seriesmap.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -104,6 +105,27 @@ try {
 
   // ---------- summary ----------
   check(same(summarize(mix), { count: 4, published: 2, drafting: 1, planned: 0, totalWords: 3020, publishedWords: 2520 }), "summarize counts statuses and words", show(summarize(mix)));
+
+  // ---------- rows from the episodes document ----------
+  const t0 = "2026-12-02T00:00:00.000Z";
+  const ep = (id, text, status = "draft", extra = {}) => ({ id, title: id.toUpperCase(), text, status: { status, publishedAt: status === "published" ? 1 : null }, plan: null, beat: "", arc: 0, createdAt: t0, updatedAt: t0, ...extra });
+  const doc = { schema: 2, episodes: [ep("a", words(1200), "published"), ep("b", words(40)), ep("c", "", "complete", { beat: "the storm", arc: 2 }), ep("d", "")], currentEpisodeId: "a", migratedAt: null };
+  const rows = episodesFromDoc(doc);
+  check(same(rows.map((r) => [r.id, r.n, r.status, r.words, r.hasText]), [["a", 1, "published", 1200, true], ["b", 2, "drafting", 40, true], ["c", 3, "complete", 0, false], ["d", 4, "planned", 0, false]]),
+    "rows follow the document's order: numbers by position, status from the words (or the one set on an empty episode)", show(rows));
+  check(rows[2].beat === "the storm" && rows[2].arc === 2 && rows[0].title === "A" && same(episodesFromDoc(null), []), "rows carry title, beat and arc; no document gives no rows");
+  check(cumulativePublished(rows).total === 1200 && summarize(rows).published === 1, "the totals read the rows like any episode list");
+  const ids = ["a", "b", "c", "d"];
+  check(same(moveIds(ids, "c", -1), ["a", "c", "b", "d"]) && same(moveIds(ids, "b", 1), ["a", "c", "b", "d"]), "moveIds moves an episode up or down one place");
+  check(moveIds(ids, "a", -1) === null && moveIds(ids, "d", 1) === null && moveIds(ids, "x", 1) === null, "moveIds refuses a move off either end or an unknown id");
+  check(moveIds(ids, "b", -1, { pinned: 1 }) === null && moveIds(ids, "a", 1, { pinned: 1 }) === null && same(moveIds(ids, "c", -1, { pinned: 1 }), ["a", "c", "b", "d"]),
+    "with the first episode pinned, nothing moves into or out of first place");
+  const shown = { schema: 2, episodes: [{ id: "a", text: "" }, { id: "b", text: "" }] };
+  const changed = { schema: 2, episodes: [{ id: "a", text: "" }, { id: "b", text: "Typed in another tab." }] };
+  check(refusalMessage("that episode has text; removing it needs force", shown, changed) === "That episode changed; the map was refreshed.", "a refusal after another tab changed the episodes says the map was refreshed");
+  check(refusalMessage("that episode has text; removing it needs force", shown, shown) === "That episode has text; removing it needs force." && refusalMessage("This browser refused to save your episodes.", shown, shown) === "This browser refused to save your episodes.",
+    "otherwise the refusal's own reason is shown as a sentence, not a generic message");
+  check(refusalMessage("", shown, null) === "This browser refused to save the series map." && refusalMessage("the stored document can't be read", shown, null) === "The stored document can't be read.", "with no readable stored document the reason (or the generic one) is shown");
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {
