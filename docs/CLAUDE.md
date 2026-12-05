@@ -40,19 +40,21 @@ kept short. Decide which kind a new page is before writing it.
 
 ## Layout
 
+```
 docs/
-├── CLAUDE.md this file
-├── index.md table of contents + reading order
-├── log.md work log (append-only)
-├── raw/ source material that exists neither in code nor in pages
+├── CLAUDE.md      this file
+├── index.md       table of contents + reading order
+├── log.md         work log (append-only)
+├── raw/           source material that exists neither in code nor in pages
 │
-├── concepts/ Domain and product concepts. Mostly survive code changes
-├── architecture/ System structure, data model, main flows
-├── subsystems/ Per-subsystem implementation
-├── decisions/ Why it was decided that way (ADRs, known defects)
-├── reference/ Schemas, APIs, env vars -- documents you look values up in
-├── operations/ Install, deploy, checks, incident response
-├── history/ Development history, lessons, migrated records
+├── concepts/       Domain and product concepts. Mostly survive code changes
+├── architecture/   System structure, data model, main flows
+├── subsystems/     Per-subsystem implementation
+├── decisions/      Why it was decided that way (ADRs, known defects)
+├── reference/      Schemas, APIs, env vars -- documents you look values up in
+├── operations/     Install, deploy, checks, incident response
+├── history/        Development history, lessons, migrated records
+```
 
 ## Page format
 
@@ -68,37 +70,35 @@ sources:
   - ext:  https://...
 verified_at: <short sha>              # the commit this page was checked against
 ---
+```
 
-Rules:
-• Mentioning another page means linking it: [[page-name]] (file name, no path)
+## Rules
 
-• No claim without a source. If there is no evidence, write (unverified)
-
-• Cite code as path/to/file:line. Do not paste code in.
+- Mentioning another page means linking it: `[[page-name]]` (file name, no path)
+- No claim without a source. If there is no evidence, write `(unverified)`
+- Cite code as `path/to/file:line`. **Do not paste code in.**
   Describe what it does and why, and point at where it lives
+- **Write every trap as its own `> ⚠️` paragraph.** A trap is something that bit, or will
+  bite, whoever changes this code: an ordering that matters, a setting that must stay, a
+  fix that looks wrong but is right. Before a file is edited, the plugin's hook shows the
+  `⚠️` paragraphs of the pages that cover it, and nothing else. A trap written as plain
+  prose is never shown at the moment it matters
+- `updated` is the day the body changed. If you only confirmed the sha and the prose
+  still holds, move `verified_at` alone
+  - Note that `/docs-lint` reports such a page as **unverified**
+    ("sha moved past N code commits with no body change"). That is not a prohibition --
+    it marks a *weak* verification. `verified_at` is a declaration, not proof, and this
+    is the one place where "did you actually read it?" becomes visible
+- **One fact lives on one page.** Link from anywhere else that needs it.
+  In particular, a lookup page and an exploratory page must not each carry the same table
 
-• Write every trap as its own > ⚠️ paragraph. A trap is something that bit, or will
-bite, whoever changes this code: an ordering that matters, a setting that must stay, a
-fix that looks wrong but is right. Before a file is edited, the plugin's hook shows the
-⚠️ paragraphs of the pages that cover it, and nothing else. A trap written as plain
-prose is never shown at the moment it matters
+## What counts as code
 
-• updated is the day the body changed. If you only confirmed the sha and the prose
-still holds, move verified_at alone
-  • Note that /docs-lint reports such a page as unverified
-  ("sha moved past N code commits with no body change"). That is not a prohibition 
-  --
-  it marks a weak verification. verified_at is a declaration, not proof, and this
-  is the one place where "did you actually read it?" becomes visible
+This is how `/docs-sync` and `/docs-status` decide "did the code change".
 
-• One fact lives on one page. Link from anywhere else that needs it.
-In particular, a lookup page and an exploratory page must not each carry the same table
-
-What counts as code
-
-This is how /docs-sync and /docs-status decide "did the code change".
-
+```
 code = the whole repository - { docs , .claude , CLAUDE.md }
+```
 
 It is an **exclude list**, not an include list. When a new code directory appears an
 include list silently misses it; an exclude list picks it up automatically. If you
