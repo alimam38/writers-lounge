@@ -26,7 +26,7 @@ LINT_VERSION = "4"
 
 REQUIRED_FM = ("title", "type", "verified_at")
 META_PAGES = {"index", "log", "CLAUDE", "README"}
-DEFAULT_EXCLUDE_DIRS = ["raw", "_superseded"]
+DEFAULT_EXCLUDE_DIRS = ["raw", "_superseded", "plans"]
 
 # Extensions treated as code citations. Kept wide because it varies by project;
 # non-existent paths are filtered out later.

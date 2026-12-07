@@ -1,0 +1,8 @@
+extends: existence
+message: "System alert exceeds 3 lines or contains table-like formatting. Keep [SYSTEM: ...] blocks to 1 to 3 spoken-friendly lines."
+level: error
+scope: raw
+nonword: true
+tokens:
+  - '\[SYSTEM:[^\]]*(?:\n[^\]]*){3,}\]'
+  - '\[SYSTEM:[^\]]*\|[^\]]*\]'

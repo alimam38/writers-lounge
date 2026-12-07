@@ -1,0 +1,8 @@
+extends: existence
+message: "Classic 'not X, but Y' construction detected. These are heavily overused by models and often flatten tension."
+level: warning
+scope: sentence
+tokens:
+  - '(?i)\bnot\s+(?:just\s+)?(?:about|a|the|merely|simply)\b.+\bbut\b'
+  - '(?i)\bit\s+(?:wasn''t|was not|isn''t|is not)\s+.+\bit\s+(?:was|is)\b'
+  - '(?i)\bthis\s+(?:wasn''t|was not)\s+.+\bthis\s+(?:was|is)\b'

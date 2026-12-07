@@ -2,13 +2,15 @@
 title: Serialized Episode Architecture
 type: concept
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 sources:
   - raw: serialized-audio-framework.md
+  - ext: https://sherpa.pocketfm.com/academy/getting-started/content-guidelines-and-episode-norms
+  - ext: https://sherpa.pocketfm.com/academy/earn/how-to-apply-for-a-gold-contract
 verified_at: bf06362
 ---
 
-Every episode is engineered for **8–12 minutes of audio narration (1,200–2,000 words)**. Episodes are never standalone short stories; they are continuous pressure chambers designed to compel immediate next-episode playback.
+Every episode is engineered for **about 11 to 15 minutes of audio narration (1,500 to 1,800 words)**, the platform's advice at 120 to 140 words a minute; the hard limits are 1,000 to 5,000 words. "8 to 12 minutes" is the figure on the platform's Gold application page and corresponds to about 1,000 to 1,600 words. Source: the Pocket FM / Sherpa Writer Academy norms and Gold pages (read 2026-11-26, recorded in the task notes `academy-teaching-points.md`, outside this repo). The academy gives 1,500 to 1,800 words in its norms article and 1,500 to 2,000 in its craft article, so the exact range is the studio's choice (unverified as a house rule). Episodes are never standalone short stories; they are continuous pressure chambers designed to compel immediate next-episode playback.
 
 ## Mandatory Episode Beat Structure
 

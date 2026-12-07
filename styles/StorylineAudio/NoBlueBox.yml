@@ -1,0 +1,9 @@
+extends: existence
+message: "Blue-box / multi-line stat dump or decorative table detected. Convert to spoken-friendly system callouts."
+level: error
+scope: raw
+nonword: true
+tokens:
+  - '(?s)(?:\|\s*[-:]+\s*){2,}'          # markdown tables
+  - '(?s)[-=]{8,}'                       # decorative borders
+  - '(?s)(?:STR|DEX|INT|VIT|HP|MP|Cooldown|Cooldown\s*\d)[^\n]*(?:\n[^\n]*){3,}'

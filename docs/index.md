@@ -7,7 +7,7 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 ## Start here
 
 - [[running]] -- how to run the studio, the MCP connector, the eval, and the tests.
-- [[episode-architecture]] -- the 1,200–2,000 word audio beat engine, cold fallout opening, and serialized pacing rules.
+- [[episode-architecture]] -- the 1,500 to 1,800 word (about 11 to 15 minute) audio beat engine, cold fallout opening, and serialized pacing rules.
 
 ## concepts
 

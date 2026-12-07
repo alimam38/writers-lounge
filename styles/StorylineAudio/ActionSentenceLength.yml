@@ -1,0 +1,7 @@
+extends: occurrence
+message: "Action/power sentence exceeds 20 words. Shorten for breath and clarity when read aloud."
+level: warning
+scope: sentence
+max: 1
+token: '(?i)\b(?:punched|struck|dodged|activated|unleashed|slammed|charged|fired|blocked|countered|exploded|ripped|shattered)\b'
+# Note: This is a pragmatic first version. A more precise version can later restrict the check to marked action scenes.
