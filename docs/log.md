@@ -44,3 +44,25 @@ Append-only. Newest entries at the bottom.
   refined in earlier commits on this branch (the previous copy is `docs/_superseded/CLAUDE.md`).
 - Superseded copies moved into `docs/_superseded/`: `CLAUDE_superseded.md` became `_superseded/CLAUDE.md`, and
   `_superseded/index.md` holds a superseded copy of the index. `docs-lint.py` now skips `_superseded` by default, like `raw`.
+
+## [2026-12-07] grow | multi-episode phase 1 merged (PR #8): the episodes document, editor routing, map, backup schema 2
+
+- Built 2026-12-02 on `feat/multi-episode`, merged 2026-12-07 as PR #8. A series holds many episodes in one browser key,
+  `storyline-series` (schema 2, `app/lib/series-doc.mjs`, migrated from the older keys on first load); the editor opens
+  `/create/episode/?n=<number>`; the series map, dashboard totals, Export for Sherpa and backups (schema 2) count every
+  episode. The co-writer link still syncs Episode 1 only; the connector side is Phase 2.
+- `operations/running.md` gained the "Episodes" section; plan: `docs/plans/2026-12-02-multi-episode/plan.md`.
+  `npm run test:series` is the new gate.
+
+## [2026-12-07] grow | repo assessment fixes: episode length, gate claims, house-rule markers, Vale, housekeeping
+
+- Branch `chore/repo-assessment-fixes`. `episode-architecture`, `audio-style-rules`, `index` and the raw spec now give
+  the platform's advice (1,500 to 1,800 words, about 11 to 15 minutes; hard limits 1,000 to 5,000) in place of the
+  "8 to 12 minutes / 1,200 to 2,000 words" pairing, and note that "8 to 12 minutes" is the Gold page's figure.
+- `docs/CLAUDE.md` (change table) and `audio-style-rules` say what the gate, the eval and the drafting brief do today;
+  pacing, hook rotation and audio style are marked "intended checks, not yet implemented".
+- `cliffhanger-ledger` and `dopamine-and-stakes` mark the four types, the rotation, the paywall windows and the
+  "dopamine" rules as house rules (unverified), with a mapping to the academy's ten ending types and its five-hour free stretch.
+- Vale: `.vale.ini` and `styles/StorylineAudio/` added, `npm run lint:prose` (`scripts/lint-prose.mjs`), `running.md`
+  section 6. `docs-lint.py` now skips `plans/`. `.gitattributes` added (LF in the repository). Node 20 stated in
+  `running.md` and `mcp/README.md`; `HANDOFF.md` rewritten.

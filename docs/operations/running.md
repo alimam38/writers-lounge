@@ -2,7 +2,7 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-11-30
+updated: 2026-12-07
 sources:
   - code: package.json
   - code: scripts/serve.mjs
@@ -15,6 +15,8 @@ sources:
   - code: app/lib/sherpa-pack.mjs
   - code: app/lib/sherpa-pack.test.mjs
   - code: app/sherpa-export.jsx
+  - code: scripts/lint-prose.mjs
+  - code: .vale.ini
 verified_at: d9a737e
 ---
 
@@ -32,11 +34,12 @@ Plus the **test gates** that prove a change is sound.
 
 ## Prerequisites
 
-- **Node.js 18 or newer** (`node --version`). `mcp/README.md:7`.
+- **Node.js 20 or newer** (`node --version`). `package.json` `engines`; `mcp/README.md:7`.
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, verbatim from `package.json:6-11`. There is no `dev` or `lint` script;
-  `start` exists for hosting (see "Putting the studio online" below):
+- The npm scripts, from `package.json:6-19`. There is no `dev` script and no code lint script
+  (`lint:prose` is an editorial prose check, see section 6); `start` exists for hosting (see
+  "Putting the studio online" below):
 
   | Script | Command | What it does |
   |---|---|---|
@@ -44,12 +47,16 @@ Plus the **test gates** that prove a change is sound.
   | `serve` | `node scripts/serve.mjs` | Serves `out/` at `http://127.0.0.1:3000/` (tries 3001, 3002 if busy). |
   | `start` | `node scripts/serve.mjs` | Same as serve, but when the host sets PORT it binds 0.0.0.0 on that port and never opens a browser; this is what hosting runs. |
   | `mcp` | `node mcp/storyline-mcp.mjs` | Runs the connector standalone. |
+  | `lint:prose` | `node scripts/lint-prose.mjs` | Runs the Vale prose rules over `docs/` and any `.md` files you name; needs Vale installed (section 6). |
   | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
+  | `test:map` | `node app/lib/seriesmap.test.mjs` | Series-map rules (status, totals, milestones, layout). |
+  | `test:scaffold` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/scaffold.test.mjs` | Offline scaffold in `app/story.js` (Node 22.7 or newer). |
   | `test:eval` | `node app/lib/eval/eval.test.mjs` | Eval-scorer self-test. |
   | `test:pack` | `node app/lib/sherpa-pack.test.mjs` | Export for Sherpa pack builder checks. |
   | `test:store` | `node app/lib/store.test.mjs` | Browser storage registry and write checks. |
   | `test:backup` | `node app/lib/backup.test.mjs` | Backup file builder, reader and restore diff checks. |
+  | `test:series` | `node app/lib/series-doc.test.mjs` | Episodes document and its migration. |
 
 ## 1. The studio (browser app)
 
@@ -306,14 +313,14 @@ Run from the repo root before calling a change done:
 
 ```bash
 npm run test:mcp      # 118 checks (117 with no network), restore included: mcp/README.md
-npm run test:series   # 48 checks on the episodes document and its migration
-npm run test:store    # 55 checks on the browser storage registry
-npm run test:backup   # 53 checks on backup files and restore
+npm run test:series   # 67 checks on the episodes document and its migration
+npm run test:store    # 62 checks on the browser storage registry
+npm run test:backup   # 56 checks on backup files and restore
 npm run test:gate     # 64 checks — mcp/README.md:58
-npm run test:map      # series-map self-test
+npm run test:map      # 56 checks on the series map rules
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
-npm run test:eval     # eval-scorer self-test
-npm run test:pack     # Export for Sherpa pack builder
+npm run test:eval     # 132 checks, eval-scorer self-test
+npm run test:pack     # 63 checks on the Export for Sherpa pack builder
 npm run build         # must exit 0
 ```
 
@@ -375,6 +382,41 @@ draft is in the pack; no episode text; pack over 5 MB.
 
 Check it with `npm run test:pack` (heading order, title rule, synopsis length, folded cliffhanger, warnings, size guard, file name,
 characters and a round trip of a sample shaped like the saved series).
+
+## 6. Prose rules (Vale)
+
+An editorial lint for episode manuscripts, not for documentation. It is not part of the browser publish gate: the gate
+runs in the browser (`app/lib/gate.mjs`) and cannot run Vale, so a clean or a failing Vale run never clears or holds a
+publish. It is also not a dependency: `package.json` does not install Vale.
+
+**What the rules check** (`styles/StorylineAudio/`, switched on only for `episodes/*.md` and `drafts/*.md` by `.vale.ini`;
+the rules are prose rules, so they are deliberately not applied to `docs/` or to any other `.md` file):
+
+| Rule | Level | Flags |
+|---|---|---|
+| `RecapOpening` | error | a paragraph that opens like a recap ("Previously", "Last time", "It had been", ...) |
+| `NoBlueBox` | error | Markdown tables, decorative borders of 8 or more `-` or `=`, and stat-sheet runs (STR, HP, Cooldown ... followed by three more lines) |
+| `SystemAlertLength` | error | a `[SYSTEM: ...]` block of more than 3 lines, or one with a vertical bar (table formatting) inside it |
+| `ActionSentenceLength` | warning | a sentence with two or more action verbs (punched, struck, fired, ...) |
+| `NotXButY` | warning | "not X, but Y" and "it wasn't X, it was Y" constructions |
+| `StockEmotional` | warning | stock phrases ("a shiver ran down her spine", "couldn't help but", ...) |
+
+**How to run:** install Vale once from https://vale.sh/docs/install (and check `vale --version`), then from the repo root:
+
+```bash
+npm run lint:prose                        # every .md in episodes/ and drafts/, whichever of the two exist
+npm run lint:prose -- path/to/file.md     # just that file (or folder)
+```
+
+With no arguments `scripts/lint-prose.mjs` lints `episodes/` and `drafts/` when they exist. If neither exists it prints a
+one-line note that no manuscript folders were found and exits 0. With arguments it lints the paths you name. It exits with
+Vale's own exit code. If Vale is not on PATH it prints the install link and exits 0, so it never breaks a script that calls
+it. Vale exits non-zero when any error-level rule fires. A file outside `episodes/` and `drafts/` is not covered by
+`.vale.ini`, so Vale reports no alerts for it.
+
+> ⚠️ `ActionSentenceLength` is an occurrence rule (`max: 1` over the action verbs in a sentence), so it does not count
+> words, whatever its message says: a long sentence with one action verb passes, and a short one with two is flagged
+> (unverified, not run).
 
 ## Putting the studio online (GoDaddy Node.js Hosting)
 

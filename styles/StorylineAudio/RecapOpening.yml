@@ -1,0 +1,7 @@
+extends: existence
+message: "Recap-style opening detected. Prefer a cold fallout or in-media-res start for audio momentum."
+level: error
+scope: paragraph
+tokens:
+  - '(?i)^(Previously|Earlier|As he remembered|As she remembered|Last time|In the previous|When we last)'
+  - '(?i)^(It had been|It was only|The events of)'

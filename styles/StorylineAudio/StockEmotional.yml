@@ -1,0 +1,13 @@
+extends: existence
+message: "Stock emotional / filter phrase detected. Replace with a specific physical or behavioral reaction."
+level: warning
+scope: sentence
+ignorecase: true
+tokens:
+  - 'let out a breath (he|she|they) didn''t know (he|she|they) was holding'
+  - 'a shiver ran down (his|her|their) spine'
+  - '(his|her|their) heart (pounded|hammered|raced) in (his|her|their) chest'
+  - 'felt a (surge|wave|rush) of'
+  - 'couldn''t help but'
+  - 'for the first time in (his|her|their) life'
+  - 'everything changed in that moment'

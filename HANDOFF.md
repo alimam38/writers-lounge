@@ -1,76 +1,86 @@
 # Writer's Lounge: handoff
 
-Written 9 November 2026. This is where the project stands, how to use it, and what's left.
+Rewritten 7 December 2026, from `main` at 2681cad plus the branch `chore/repo-assessment-fixes`. It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
 
-## What you have
+## What the product is today
 
-**The website ("Storyline").** An original look-alike of a story-writing dashboard, with its own name, wording and artwork. It has five pages:
+**Storyline**, a studio for writing serialized audio fiction. It is a static website (Next.js 15, exported to plain pages in `out/`), so it needs no server or database. Your writing is kept in the browser you use. Sign-in is pretend.
 
 | Page | What it does |
 |---|---|
-| Home | Story-idea box, writing-contest cards, audio-drama rows, testimonials and an invite panel |
-| Create | Starts a new story |
-| Chat | Takes your idea and asks five follow-up questions (main character, cast, world, tone, themes) to build a storyboard |
-| Dashboard | Your storyboard and series |
-| Episode | The editor: write or draft an episode, feedback review, voice picker for audio, vertical-cut (9:16 video) plan, notes, settings, and the AI assistant link |
+| Home | Story-idea box, 57-day writing-contest cards, audio-drama rows, an invite panel |
+| Create and Chat | Takes your idea, asks five questions (main character, cast, world, tone, themes), builds a storyboard |
+| Dashboard | Storyboard and series cards: **Series map** (every episode, words, status), **Backup** (download and restore), **Export for Sherpa** (a Markdown story pack) |
+| Episode editor | `/create/episode/?n=2` opens Episode 2. Write or draft, storyboard tab, feedback review and the publish gate, voice picker, vertical-cut (9:16) plan, notes, settings |
 
-- The finished site is the `out` folder. It's plain web pages, so it needs no server or database.
-- The source the site is built from is in the `app` folder.
-- Your writing is saved in the browser you use (its local storage). It isn't sent anywhere, and sign-in is pretend.
+- **Many episodes per series** live in one browser document (`storyline-series`). The map adds, orders and removes them; Episode 1 stays pinned first for now.
+- **The connector** (`mcp/storyline-mcp.mjs`, guide `mcp/README.md`) lets Claude read and edit your story with the editor in step. It has 12 actions: read the series, update the storyboard, rename the episode, write or append, replace one passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the plan, list restore points, and restore (only when you ask, after a dry run and your typed RESTORE). It runs on this computer only (127.0.0.1, port 4723).
+- **The rule of truth** (`docs/decisions/0001-rule-of-truth-for-series-data.md`): with the assistant link off, the browser is the record; with it on, the connector's file is the record for what it syncs and version numbers decide. A differing episode text or title is copied into Notes, never lost.
+- **Backups and recovery:** the dashboard Backup, and the connector's `series.bak`, daily snapshots and 20-version history in `%USERPROFILE%\.storyline\`. Every loss case, with the exact sentences to type to Claude, is in `docs/operations/recovery.md`.
+- The co-writer link syncs **Episode 1 only** until Phase 2 (see open items).
 
-**The AI assistant connector (MCP).** This lets Claude read and edit your story while the editor stays in step.
-- The connector is `mcp/storyline-mcp.mjs`, and its setup guide is `mcp/README.md`.
-- It gives Claude twelve actions: read the series, update the storyboard, rename the episode, write or append to it, replace one exact passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the episode plan, list the restore points, and restore the series (only when you ask, after a dry run and your typed RESTORE).
-- When something is lost, follow `docs/operations/recovery.md`: each case with its steps and the exact sentences to type to Claude.
-- The studio doesn't write prose itself. When you ask for a draft with the assistant linked, the editor saves your chosen outline as the plan and sends a draft request; Claude writes the episode, the request clears, and a "Waiting for co-writer draft" pill shows until it lands (Cancel stops it). With the assistant off, "Scaffold from outline" fills in a demo frame with each beat as a `[Beat: ...]` note for you to replace.
-- It runs on your computer only (127.0.0.1, port 4723) and refuses other websites and other computers.
-- Every change gets a version number. If you and Claude edit at the same moment, your episode text and title are copied into Notes (only those two).
-- The story is kept in `.storyline/series.json` in your user folder. Its history holds the last 20 versions (read by opening the file), with `series.bak` and daily `snapshots/` beside it. Where each piece of your writing lives, and how backups work, is in `docs/operations/running.md` ("Where your writing lives").
+## How to run it
 
-**Many episodes per series (Phase 1, branch feat/multi-episode).** Episodes live in one browser document (`storyline-series`, migrated from the older keys on first load); open one at `/create/episode/?n=<number>`, add, switch, publish and map each; the co-writer link still syncs Episode 1 only until the connector update (`docs/plans/2026-12-02-multi-episode/plan.md`).
-
-**Export for Sherpa.** The dashboard card builds a Markdown story pack to upload to Sherpa (`app/lib/sherpa-pack.mjs`, `npm run test:pack`; steps and limits in `docs/operations/running.md`).
-
-**Research.** `docs/site-comparison.md` compares DramaBox, ReelShort, NetShort, ShortTV (shown as ShortMax), DesignCraft and FilmCraft with Storyline. It keeps what the sites showed apart from my suggestions.
-
-**Artwork.** `public/art/night.svg` is my own drawing of a lighthouse at night, used behind the home page. The poster tiles are blurred colour placeholders.
-
-## How close it is to the original
-
-The last check scored it **78% alike**: 75% on a wide screen, 73–74% on a tablet and 85% on a phone. The rest of the gap comes from things left out on purpose:
-- the poster pictures, which you chose to skip (picture generation is off and there's no fal.ai key);
-- the original's background video;
-- the original's paid headline font (Season Mix), with Newsreader standing in;
-- the original's brand name and real people's names.
-
-The check also repeats "6 per row vs 3" for the page's outer frame. I couldn't find any visible difference behind it.
-
-## How to use it
-
-Run these from the project root in a terminal. They need Node.js 20 or newer.
+Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 
 | Command | What it does |
 |---|---|
-| `npm install` | Fetches the building blocks (only needed once, or after copying the folder) |
-| `npm run build` | Rebuilds the site into `out` |
-| `npm run test:mcp` | Tests the assistant connector, restore included (114 checks, all passing; 113 on a computer with no network connection) |
-| `npm run test:scaffold` | Tests the offline scaffold in `app/story.js`: beats as `[Beat: ...]` notes, names keeping their capitals (14 checks, all passing; needs Node.js 22.7 or newer) |
-| `npm run test:gate` | Tests the rules behind the publish gate in `app/lib/gate.mjs`: the name-check floor, which draft a co-writer review is current for, and the hard-gate count (64 checks, all passing) |
-| `npm run test:map` | Tests the rules behind the Series map in `app/lib/seriesmap.mjs`: episode status, published-word totals, the milestone scale, the draft limit, publishing order and card layout, episodes from the episodes document and moves (53 checks, all passing) |
-| `npm run serve` | Shows the built site in your browser at http://127.0.0.1:3000/create/dashboard/ (run `npm run build` first; Ctrl+C stops it). Double-clicking `Open Studio.cmd` does build, serve and open in one step |
-| `npm run mcp` | Starts the connector by hand (Claude normally starts it for you) |
+| `npm install` | Fetches the building blocks (once, or after copying the folder) |
+| `npm run build` | Builds the site into `out/` |
+| `npm run serve` | Shows `out/` at http://127.0.0.1:3000/ (build first). `Open Studio.cmd` does build, serve and open |
+| `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
+| `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
+| `npm run lint:prose` | Vale prose rules over `docs/` and any `.md` you name; needs Vale installed, else says so and exits 0 |
+| `test:mcp` | Connector and restore: 118 checks (117 with no network) |
+| `test:gate` | Publish-gate rules: 64 |
+| `test:map` | Series map rules: 56 |
+| `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
+| `test:eval` | Eval scorer: 132 |
+| `test:pack` | Export for Sherpa pack builder: 63 |
+| `test:store` | Browser storage registry: 62 |
+| `test:backup` | Backup files and restore diff: 56 |
+| `test:series` | Episodes document and its migration: 67 |
 
-Hosting: decision taken 2026-11-20 (studio now, Node.js hosting with GitHub push).
-Repo side done: `npm start` serves `out/` on PORT; owner side: connect the repo in GoDaddy, see `docs/operations/running.md`.
+Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full process sheet: `docs/operations/running.md`.
+
+## Where things live
+
+`app/` source, `out/` the built site, `mcp/` the connector, `scripts/` the server and `lint-prose.mjs`, `public/` artwork, `docs/` the wiki. Docs map (start at `docs/index.md`; the wiki rules are in `docs/CLAUDE.md`):
+
+- `operations/`: `running.md` (run, test, hosting, Vale) and `recovery.md` (the owner's runbook)
+- `decisions/`: numbered decision records (0001 so far); `plans/`: one folder per piece of work, with its decisions and files
+- `concepts/` and `reference/`: the serialized-audio rules (episode architecture, cliffhanger ledger, style rules); `raw/` source material; `log.md` the work log
+- `a6-route-a-design.md`, `co-writer-governance.md`, `co-writer-eval.md`, `site-comparison.md`: earlier design notes
+- Other copies of this project (in Dropbox, `Projects`) are not the project; this folder is.
+
+## GitHub flow
+
+`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. All ten PRs are merged:
+
+1. #1 (12 Nov): the studio, the co-writer layer, governance rules and the eval harness
+2. #2 (14 Nov): eval model-capture tool and the docs wiki
+3. #3 (20 Nov): the series map and the draft-request flow
+4. #4 (21 Nov): hosting on GoDaddy Node.js Hosting (`npm start`, PORT)
+5. #5 (30 Nov): Export for Sherpa
+6. #6 (2 Dec): the data layer: one storage registry, backups, hardened connector
+7. #7 (2 Dec): restore through the connector, decision record 0001, recovery runbook
+8. #8 (7 Dec): many episodes per series, Phase 1 (browser side)
+9. #9 (7 Dec): the owner's serialized-audio docs
+10. #10 (7 Dec): two home-page tweaks from the Dropbox copy
+
+## Deliberately out
+
+- No model calls and no API keys in the browser (a static site cannot keep a key secret). The model only acts through the local connector.
+- No hosted connector: the link stays on your computer, and refuses other websites and other computers. Hosted visitors get the studio and their own browser-saved work, not live drafting.
+- No Sherpa import: the pack is carried over by hand, and Sherpa does not import episodes (its Arc tab stays empty).
+- The studio does not write prose itself; "Scaffold from outline" is a labelled demo frame.
 
 ## Open items and risks
 
-1. **The code lives on GitHub.** This repo's `origin` is https://github.com/alimam38/writers-lounge.git and `main` is pushed and matches it. Pull request #3 ("Add the series map and the co-writer draft request flow") was merged on 2026-11-20. The owner commits and opens pull requests from this folder.
-2. **Security notices from npm.** `npm audit` reports 3 known issues (1 moderate, 2 high).
-   - **PostCSS** (used by Next.js): fixing it needs Next.js 16, a breaking upgrade.
-   - **sharp** (an image tool): `npm audit fix` fixes it without breaking changes.
-   - Both are used while the site is built, not by the finished pages in `out`. Neither fix has been applied; each should be followed by a rebuild and a re-check.
-3. **The project card says TypeScript.** The app is plain JavaScript.
-4. **The connector handles one series and one episode,** the same as the editor. More episodes would need changes to both.
-5. **Ideas from the research, not built:** an episode map for 30–74 episodes, a "store card" preview of your pitch, and sending the vertical cut to a video editor. That last one needs checking what files an editor such as FilmCraft can import.
-6. **Not checked:** what ShortMax's "Upload Drama" link asks for, episode lengths, and prices on the drama sites.
+1. **Multi-episode Phase 2 is in progress** (branch `feat/multi-episode-phase2`, its own worktree): the connector holding many episodes, the link syncing the open episode, restoring schema 2 backups. Plan: `docs/plans/2026-12-02-multi-episode/plan.md`.
+2. **The PR #9 assessment items** (episode length, what the gate and eval really check, cliffhanger and paywall rules as house rules): fixed on `chore/repo-assessment-fixes`, awaiting review and merge.
+3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`): added on the same branch. An editorial lint for exported episodes and docs, not part of the browser publish gate. Install Vale to use it.
+4. **Contest pipeline** (brief schema, scheduler, pace card): planned in `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo. Not started.
+5. **GoDaddy deploy is pending** on the owner's side (Connect GitHub, Import and Deploy; steps in `docs/operations/running.md`). Updates are manual (Pull from GitHub, then Publish Now).
+6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp is fixed by `npm audit fix`. Both affect the build, not the pages in `out/`. Not applied.
+7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.

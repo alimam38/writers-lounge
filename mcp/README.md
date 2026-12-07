@@ -4,7 +4,7 @@ Lets an AI assistant read and edit your series, while the editor in your browser
 
 ## Set it up once
 
-1. **Node.js** must be installed (version 18 or newer). Check by typing `node --version` in a terminal.
+1. **Node.js** must be installed (version 20 or newer). Check by typing `node --version` in a terminal.
 2. **Add Storyline to your assistant.**
    - **Claude Desktop:** Settings → Developer → Edit config. Add this inside the file (merge it with anything already under `mcpServers`), save, and restart Claude Desktop:
 
