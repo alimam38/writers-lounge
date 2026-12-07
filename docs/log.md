@@ -34,3 +34,13 @@ Append-only. Newest entries at the bottom.
 - New pages: `decisions/0001-rule-of-truth-for-series-data.md` (first ADR, `decisions/README.md` explains the
   folder) and `operations/recovery.md` (owner runbook). `running.md` "Where your writing lives" gains the RESTORE rule
   and links both. Plan: `docs/plans/2026-11-30-connector-restore/plan.md`.
+
+## [2026-12-07] grow | serialized audio framework: concepts, reference, raw source
+
+- Five new pages from the owner's serialized audio framework: `concepts/episode-architecture.md`,
+  `concepts/dopamine-and-stakes.md`, `reference/audio-style-rules.md`, `reference/cliffhanger-ledger.md`, and the
+  source spec `raw/serialized-audio-framework.md`. Written by the owner, not from the code.
+- `index.md` edited to list the new pages under concepts and reference and to tidy its layout. `docs/CLAUDE.md` was
+  refined in earlier commits on this branch (the previous copy is `docs/_superseded/CLAUDE.md`).
+- Superseded copies moved into `docs/_superseded/`: `CLAUDE_superseded.md` became `_superseded/CLAUDE.md`, and
+  `_superseded/index.md` holds a superseded copy of the index. `docs-lint.py` now skips `_superseded` by default, like `raw`.
