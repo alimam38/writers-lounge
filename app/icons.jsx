@@ -50,12 +50,14 @@ export const Share = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" {...base} aria-hidden="true"><path d="M8 10V2M5 5l3-3 3 3M3 9v4h10V9" /></svg>
 );
 export const Ribbon = () => (
-  <svg width="28" height="28" viewBox="0 0 28 28" {...base} aria-hidden="true">
+  <svg width="28" height="28" viewBox="0 0 28 28" {...base} role="img" aria-label="Ribbon badge">
+    <title>Ribbon badge</title>
     <circle cx="14" cy="11" r="6" /><path d="M10 16l-2 8 6-3 6 3-2-8" />
   </svg>
 );
 export const Coins = () => (
-  <svg width="28" height="28" viewBox="0 0 28 28" {...base} aria-hidden="true">
+  <svg width="28" height="28" viewBox="0 0 28 28" {...base} role="img" aria-label="Coins stack">
+    <title>Coins stack</title>
     <ellipse cx="14" cy="8" rx="7" ry="3" /><path d="M7 8v5c0 1.7 3.1 3 7 3s7-1.3 7-3V8M7 13v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5" />
   </svg>
 );
