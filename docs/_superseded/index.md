@@ -1,0 +1,72 @@
+# Storyline -- documentation
+
+Storyline is a verified-fidelity fiction studio: a Next.js browser studio plus an MCP
+connector that lets an AI co-writer draft and review against a story bible, with a publish
+gate that never depends on the model obeying. This wiki is maintained by an LLM: linked
+markdown pages, nothing outside the repository. The rules are in [`CLAUDE.md`](CLAUDE.md).
+
+> This wiki was started in **grow mode**: it covers the areas worked in so far, not the
+> whole codebase. Pages are added as work touches new areas; `/project-docs-setup` later
+> fills the rest.
+
+## Start here
+
+- [[running]] -- how to run the studio, the MCP connector, the eval, and the tests.
+
+---
+
+## concepts
+
+<!-- grow mode: add pages as work touches this area -->
+
+## architecture
+
+<!-- grow mode: add pages as work touches this area -->
+
+## subsystems
+
+<!-- grow mode: add pages as work touches this area -->
+
+## decisions
+
+- [[0001-rule-of-truth-for-series-data]] -- which copy of the series is the record (browser or connector), backups as the recovery path, and RESTORE for connector restores. Index: `docs/decisions/README.md`.
+
+## reference
+
+<!-- grow mode: add pages as work touches this area -->
+
+## operations
+
+- [[running]] -- process sheet: run the studio, the MCP connector, the eval harness, and the test gates.
+- [[recovery]] -- for the writer: every loss scenario with steps, the connector's files, and the sentences to type to Claude.
+
+## history
+
+<!-- grow mode: add pages as work touches this area -->
+
+---
+
+## Design notes (not yet wiki pages)
+
+Earlier design documents live in `docs/` as plain markdown (no wiki frontmatter). They are
+source material a later `/project-docs-setup` run would fold into pages:
+
+- `docs/a6-route-a-design.md` -- the A6 Route A co-writer layer design.
+- `docs/co-writer-governance.md` -- the governance layer (the three gate decisions).
+- `docs/co-writer-eval.md` -- the eval harness design and compare workflow.
+- `docs/writing-studio-parity-spec.md` -- the studio parity spec.
+- `docs/site-comparison.md` -- reference-site comparison notes.
+
+---
+
+## Using this wiki
+
+```
+/docs-sync     right after a deploy or release -- reads only what changed since verified_at
+/docs-lint     integrity check (orphans, broken links, broken sources, stale, unverified)
+/docs-query    ask the docs. If it is not there, the answer says so
+/docs-status   commits not yet reflected, stale pages, recent work
+```
+
+Every page carries `verified_at`, the commit it was checked against. Change code, run
+`/docs-sync`.
