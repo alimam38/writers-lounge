@@ -125,7 +125,8 @@ export function FullStoryboard({ answers, onClose, onOpenChat }) {
    compact = the narrower version shown beside the episode editor. */
 export function Storyboard({ answers, compact = false, guideFirst = "Story idea", focus = null, episode = null }) {
   const [tab, setTab] = useState(focus || "guide");
-  // Episode 1's status and word count come from the series map's own rules; with no episode given, it is empty and planned.
+  // The open episode's status and word count come from the series map's own rules; with no episode given, it is episode 1,
+  // empty and planned. episode.n is its number (1 when not given).
   const ep1 = buildEpisodes({ legacy: episode || {} })[0];
   // When the flow moves on (e.g. an outline appears), the panel turns to the tab that now matters.
   useEffect(() => { if (focus) setTab(focus); }, [focus]);
@@ -178,7 +179,7 @@ export function Storyboard({ answers, compact = false, guideFirst = "Story idea"
       {tab === "arc" && (ep1.words > 0 ? (
         <>
           <CurrentArc arc={arcsFrom(answers)[0]} />
-          <p className="arc-text">Episode 1: {ep1.status}, {ep1.words} {ep1.words === 1 ? "word" : "words"}</p>
+          <p className="arc-text">Episode {episode?.n || 1}: {ep1.status}, {ep1.words} {ep1.words === 1 ? "word" : "words"}</p>
           <p className="arc-label teal"><Link href="/create/map/">Open series map</Link></p>
         </>
       ) : (

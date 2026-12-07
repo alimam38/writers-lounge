@@ -7,10 +7,14 @@
 // switch and bookkeeping (they belong to this computer and the connector, not to the story), the open draft
 // request (a live ask to the co-writer; an old one restored could start a draft nobody asked for), and the
 // "seen it" flags of two hints.
+// legacy: the keys the episodes document (storyline-series, app/lib/series-doc.mjs) replaced. They are read once, to
+// migrate them into the document, and stay in place for one release: readable, never written again (app/store.js
+// refuses), never restored, and carried in backups only as a copy of the document's episode 1 (for older readers).
 
-import { isObject, planProblems, cleanPlanned } from "./shapes.mjs";
+import { isObject, planProblems, cleanPlanned, seriesDocProblems } from "./shapes.mjs";
 
 export const KEYS = Object.freeze({
+  series: "storyline-series",
   episode: "storyline-episode-1",
   episodeTitle: "storyline-episode-1-title",
   episodeStatus: "storyline-episode-1-status",
@@ -34,22 +38,23 @@ export const KEYS = Object.freeze({
   tipSeen: "storyline-tip-seen",
 });
 
-// key -> { kind, durable, label }. The label is what the restore summary calls it.
+// key -> { kind, durable, legacy?, label }. The label is what the restore summary calls it.
 export const SPEC = Object.freeze({
-  [KEYS.episode]: { kind: "text", durable: true, label: "Episode 1 text" },
-  [KEYS.episodeTitle]: { kind: "text", durable: true, label: "Episode 1 title" },
-  [KEYS.episodeStatus]: { kind: "json", durable: true, label: "Episode 1 status" },
+  [KEYS.series]: { kind: "json", durable: true, label: "Episodes" },
+  [KEYS.episode]: { kind: "text", durable: true, legacy: true, label: "Episode 1 text (before multi-episode)" },
+  [KEYS.episodeTitle]: { kind: "text", durable: true, legacy: true, label: "Episode 1 title (before multi-episode)" },
+  [KEYS.episodeStatus]: { kind: "json", durable: true, legacy: true, label: "Episode 1 status (before multi-episode)" },
   [KEYS.notes]: { kind: "text", durable: true, label: "Notes" },
   [KEYS.settings]: { kind: "json", durable: true, label: "Story settings" },
   [KEYS.ownership]: { kind: "json", durable: true, label: "Ownership declaration" },
   [KEYS.storyboard]: { kind: "json", durable: true, label: "Storyboard" },
   [KEYS.storyboardPrev]: { kind: "json", durable: true, label: "Previous storyboard (kept copy)" },
   [KEYS.bible]: { kind: "json", durable: true, label: "Story bible" },
-  [KEYS.plan]: { kind: "json", durable: true, label: "Episode plan" },
+  [KEYS.plan]: { kind: "json", durable: true, legacy: true, label: "Episode plan (before multi-episode)" },
   [KEYS.draftRequest]: { kind: "json", durable: false, label: "Draft request" },
-  [KEYS.episodes]: { kind: "json", durable: true, label: "Planned episodes" },
-  [KEYS.aiReviewStatus]: { kind: "json", durable: true, label: "Your decisions on the co-writer's review" },
-  [KEYS.aiSanction]: { kind: "json", durable: true, label: "Co-writer review stamp" },
+  [KEYS.episodes]: { kind: "json", durable: true, legacy: true, label: "Planned episodes (before multi-episode)" },
+  [KEYS.aiReviewStatus]: { kind: "json", durable: true, legacy: true, label: "Your decisions on the co-writer's review (before multi-episode)" },
+  [KEYS.aiSanction]: { kind: "json", durable: true, legacy: true, label: "Co-writer review stamp (before multi-episode)" },
   [KEYS.voice]: { kind: "text", durable: true, label: "Narrator voice" },
   [KEYS.recentChats]: { kind: "json", durable: true, label: "Recent chats" },
   [KEYS.demoUser]: { kind: "json", durable: true, label: "Your name" },
@@ -61,6 +66,10 @@ export const SPEC = Object.freeze({
 
 export const ALL_KEYS = Object.freeze(Object.keys(SPEC));
 export const DURABLE = Object.freeze(ALL_KEYS.filter((k) => SPEC[k].durable));
+export const LEGACY = Object.freeze(ALL_KEYS.filter((k) => SPEC[k].legacy === true));
+// What a restore writes: the durable keys that are not legacy.
+export const RESTORABLE = Object.freeze(DURABLE.filter((k) => !SPEC[k].legacy));
+export const isLegacy = (key) => isKnown(key) && SPEC[key].legacy === true;
 export const isKnown = (key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(SPEC, key);
 export const labelOf = (key) => (isKnown(key) ? SPEC[key].label : key);
 
@@ -79,7 +88,7 @@ export function serialize(key, value) {
 }
 
 // The stored string back as a value: { ok: true, value } or { ok: false, error }. The episode status was once kept as
-// a bare word ("published"); that reads as { status: "published", publishedAt: null }, as loadEpisodeStatus reads it.
+// a bare word ("published"); that reads as { status: "published", publishedAt: null }, as the migration reads it.
 export function deserialize(key, raw) {
   if (!isKnown(key)) return { ok: false, error: `unknown key ${key}` };
   if (typeof raw !== "string") return { ok: false, error: `${key} is not stored as text` };
@@ -114,6 +123,8 @@ export function validate(key, value) {
   if (!isKnown(key)) return [`${key} is not a key this studio keeps`];
   if (SPEC[key].kind === "text") return isStr(value) ? [] : [`${labelOf(key)} must be text`];
   switch (key) {
+    case KEYS.series:
+      return seriesDocProblems(value);
     case KEYS.episodeStatus: {
       if (!isObject(value)) return ["the episode status must be an object"];
       const p = [];

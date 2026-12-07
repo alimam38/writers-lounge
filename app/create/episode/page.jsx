@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Mic, ChevronLeft, ChevronDown, ArrowUp, Stop, Close, Copy, ThumbUp } from "../../icons";
+import { Mic, ChevronLeft, ChevronRight, ChevronDown, ArrowUp, Stop, Close, Copy, ThumbUp } from "../../icons";
 import { Pencil, Doc, Undo, Redo, Sliders, Clock, PanelRight, PanelLeft, ChatPlus, Kebab, Board, NoteIcon, Feedback, ChevronsLeft, Sparkle, Pin, LinkIcon, ArrowDown, Target } from "../../icons2";
-import { loadBoard, saveBoard, archiveBoard, episodeIdeas, outlineFor, draftScenes, loadEpisodeStatus, saveEpisodeStatus, loadBible, saveBible, bibleFromAnswers } from "../../story";
+import { loadBoard, saveBoard, archiveBoard, episodeIdeas, outlineFor, draftScenes, loadBible, saveBible, bibleFromAnswers } from "../../story";
 import { useAssistantLink, getLinkBeat, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
-import { KEYS, write, subscribe } from "../../store";
-import { boardKey, hasAnswers, shouldAdopt } from "../../lib/store-core.mjs";
+import { KEYS, write, subscribe, ensureSeriesDoc, updateSeriesDoc, readSeriesDoc } from "../../store";
+import { openFromAddress, patchEpisode, updateEpisode, addEpisode, setCurrent, beforeLeave, crossTabChange } from "../../lib/series-doc.mjs";
+import { boardKey, hasAnswers } from "../../lib/store-core.mjs";
 import { AssistantDialog, linkLabel } from "../../assistant";
 import { Storyboard, FullStoryboard } from "../../storyboard";
 import { reviewFor, FeedbackRail } from "../../feedback";
@@ -20,17 +21,14 @@ const MIN_WORDS = 1000;
 const STEPS = [
   { Icon: Pencil, text: "Developing pilot episode concepts" },
   { Icon: Pencil, text: "Loading your episode plan..." },
-  { Icon: Doc, text: "Reading how Episode 1 opens..." },
+  { Icon: Doc, text: "Reading how Episode {n} opens..." },
   { Icon: null, text: "Writing episode ideas..." },
 ];
-const DRAFT_KEY = KEYS.episode;
-const TITLE_KEY = KEYS.episodeTitle;
 const NOTES_KEY = KEYS.notes;
 const SETTINGS_KEY = KEYS.settings;
 const LASER_KEY = KEYS.laserSeen;
 const WORD_RANGES = ["800–1,000 words", "1,000–1,200 words", "1,200–1,500 words", "1,500–1,800 words", "1,800–2,000 words", "2,000–3,000 words"];
 const DEFAULT_SETTINGS = { range: "1,800–2,000 words", scenes: 3, autoFeedback: true, hardGate: false };
-const PLAN_KEY = KEYS.plan; // the outline the writer chose, as the connector's plan shape
 const REQUEST_KEY = KEYS.draftRequest; // the writer's open ask for a co-writer draft
 const OWNERSHIP_KEY = KEYS.ownership;
 const DEFAULT_OWNERSHIP = { license: "reserved", note: "" };
@@ -80,20 +78,32 @@ function shapeReview(r) {
    An id is only unique within its tier, hence the tier in the key. sig is the item's identifying content when
    it was resolved: an item the co-writer later changes comes back open, an unchanged one stays resolved.
    Only resolved items are kept, and entries are not pruned: a dropped item's decision is still there if it returns. */
-const AI_STATUS_KEY = KEYS.aiReviewStatus;
 const AI_STATUSES = { tier2: ["fixed", "keep", "routed"], tier3: ["routed", "reviewed"] }; // what the handlers can set
 const itemSig = (tier, it) => (tier === "tier2" ? [it.wrong, it.right, it.why] : [it.line, it.why]).map((v) => (v == null ? "" : String(v))).join("|");
-function loadAiStatus() {
-  try {
-    const v = JSON.parse(localStorage.getItem(AI_STATUS_KEY) || "null");
-    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
-  } catch { return {}; }
+// The map (and the sanction stamp below) belongs to one episode: its aiReview in the episodes document
+// (lib/series-doc.mjs). That holds only these decisions and the stamp, never the co-writer's review itself.
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function episodeNow(id) {
+  const r = readSeriesDoc();
+  return r.ok && r.doc ? r.doc.episodes.find((e) => e.id === id) || null : null;
 }
-function rememberAiStatus(tier, it, status) {
-  const map = loadAiStatus();
-  if (status && status !== "open") map[tier + ":" + it.id] = { status, sig: itemSig(tier, it) };
-  else delete map[tier + ":" + it.id];
-  return write(AI_STATUS_KEY, map);
+const decisionsIn = (ep) => (ep && ep.aiReview && isPlainObject(ep.aiReview.decisions) ? ep.aiReview.decisions : {});
+const sanctionIn = (ep) => (ep && ep.aiReview && isPlainObject(ep.aiReview.sanction) ? ep.aiReview.sanction : null);
+function loadAiStatus(id) { return { ...decisionsIn(episodeNow(id)) }; }
+// Changes one episode's aiReview and nothing else; every other field and episode stays as stored.
+function changeReview(id, fn) {
+  if (!id) return false;
+  return updateSeriesDoc((d) => updateEpisode(d, id, (ep) => {
+    ep.aiReview = fn({ decisions: { ...decisionsIn(ep) }, sanction: sanctionIn(ep) });
+    return ep;
+  })).ok;
+}
+function rememberAiStatus(id, tier, it, status) {
+  return changeReview(id, (r) => {
+    if (status && status !== "open") r.decisions[tier + ":" + it.id] = { status, sig: itemSig(tier, it) };
+    else delete r.decisions[tier + ":" + it.id];
+    return r;
+  });
 }
 // Every incoming item is open, whatever status it carries. One comes back resolved only if the writer
 // resolved it and its content (sig) is unchanged. A stored status the handlers couldn't have set is ignored.
@@ -107,21 +117,31 @@ function applyAiStatus(review, map) {
 }
 
 /* The sanctioned-draft entry for the co-writer's review, { forHash, forAt, hash, len }, is kept in this browser with the
-   review it belongs to, so a reload does not make a current review look stale. It is written when the writer applies
+   episode and review it belongs to, so a reload does not make a current review look stale. It is written when the writer applies
    one of the co-writer's own corrections (fixItem). What it means, and when it counts, is sanctionOf in lib/gate.mjs,
    with the other pure rules of the gate (fingerprint, withFloor, staleFor, openBlockersOf); only the storage is here. */
-const SANCTION_KEY = KEYS.aiSanction;
-function loadSanction() {
-  try {
-    const v = JSON.parse(localStorage.getItem(SANCTION_KEY) || "null");
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch { return null; }
-}
-function saveSanction(v) {
-  return write(SANCTION_KEY, v);
+function saveSanction(id, v) {
+  return changeReview(id, (r) => ({ ...r, sanction: v || null }));
 }
 
-/* The plan and the draft request are kept in this browser as objects, or not at all. */
+/* The open episode's fields (text, title, status, plan) are saved into the episodes document one at a time: each save
+   reads the stored document again and replaces only this episode's field (app/store.js updateSeriesDoc), so another
+   tab working on another episode keeps its work. The editor shows draft, review or published; a status the series
+   map set on an episode with no text yet (planned, drafting, complete) reads as Draft and is kept until a publish or
+   a clear. */
+function saveEpisode(id, patch) {
+  return !!id && updateSeriesDoc((d) => patchEpisode(d, id, patch)).ok;
+}
+const EDITOR_STATUSES = ["draft", "review", "published"];
+const editorStatusOf = (s) => ({ status: s && EDITOR_STATUSES.includes(s.status) ? s.status : "draft", publishedAt: s && typeof s.publishedAt === "number" ? s.publishedAt : null });
+const navOf = (doc) => doc.episodes.map((e, i) => ({ n: i + 1, id: e.id, title: e.title }));
+// Shown in the editor while the link is on and the open episode is not the first: phase 1 of multi-episode.
+const LINK_EP1_NOTE = "The co-writer link syncs episode 1 only until the connector update.";
+// Said when New episode would leave text this tab has not stored (a refused write, a draft streaming in, the episode
+// removed in another tab): nothing is added and the page stays.
+const UNSAVED_LEAVE = "This episode has unsaved text; copy it first";
+
+/* The draft request is kept in this browser as an object, or not at all. */
 function loadObject(key) {
   try {
     const v = JSON.parse(localStorage.getItem(key) || "null");
@@ -429,6 +449,13 @@ export default function EpisodePage() {
   const [linkOn, setLinkOn] = useState(false); // linked to the AI assistant connector
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [epStatus, setEpStatus] = useState({ status: "draft", publishedAt: null });
+  // The open episode: its id, its number (its position, 1 is the first; 0 until loaded) and the list for the switcher.
+  const [epN, setEpN] = useState(0);
+  const [nav, setNav] = useState([]);
+  const [epMenu, setEpMenu] = useState(false);
+  const epIdRef = useRef(null);
+  // The co-writer link syncs episode 1 only in this phase: with another episode open it sends and takes in nothing.
+  const linkLive = linkOn && epN === 1;
   const [plan, setPlan] = useState(null); // the chosen outline in the connector's plan shape (see the effect below)
   const [draftRequest, setDraftRequest] = useState(null); // the writer's open ask for a co-writer draft
   const requestRef = useRef(null);
@@ -463,6 +490,7 @@ export default function EpisodePage() {
     return ok;
   };
   const saveKey = (key, value) => track(key, write(key, value));
+  const saveField = (field, value) => track("series:" + field, saveEpisode(epIdRef.current, { [field]: value }));
   const savedTitle = useRef(null); // the title as this browser last stored it
 
   const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.current.push(t); };
@@ -471,9 +499,27 @@ export default function EpisodePage() {
   useEffect(() => {
     const b0 = loadBoard();
     setBoard(b0);
+    // The episode the address names (?n=2), else the current one, else the first. The document is made from the
+    // older keys on the first load (ensureSeriesDoc); a damaged one is never written over, so nothing saves until a
+    // restore.
+    const ens = ensureSeriesDoc();
+    const doc = ens.doc;
+    const asked = new URLSearchParams(window.location.search).get("n");
+    const open = openFromAddress(doc, asked);
+    const ep = open.ep;
+    epIdRef.current = ep.id;
+    setEpN(open.n); // the address is put back to ?n=<this number> by the effect on epN below
+    setNav(navOf(doc));
+    // Said once the loading screen is gone (it shows no toasts); a load error below is said instead.
+    if (open.missing && ens.ok) later(() => setToast(`Episode ${asked} was not found; opened episode ${open.n}`), 1850);
+    if (ens.ok && doc.currentEpisodeId !== ep.id) updateSeriesDoc((d) => setCurrent(d, ep.id));
+    if (!ens.ok) {
+      track("series:load", false);
+      setToast(ens.damaged ? "Your episodes could not be read, so nothing here is saved. Restore a backup from the dashboard." : "This browser refused to save your episodes. Copy your text before closing this page.");
+    }
     try {
-      const storedText = localStorage.getItem(DRAFT_KEY) || "";
-      const storedTitle = localStorage.getItem(TITLE_KEY) || "Untitled Episode";
+      const storedText = typeof ep.text === "string" ? ep.text : "";
+      const storedTitle = ep.title || "Untitled Episode";
       textRef.current = storedText;
       titleRef.current = storedTitle;
       savedText.current = storedText;
@@ -486,12 +532,12 @@ export default function EpisodePage() {
       setLinkOn(localStorage.getItem(LINK_KEY) === "1");
     } catch {}
     setReady(true);
-    setSanction(loadSanction()); // before any review can arrive: the link only starts once loading is over
+    setSanction(sanctionIn(ep)); // before any review can arrive: the link only starts once loading is over
     setBible(loadBible() || bibleFromAnswers(b0?.answers || {}));
-    setEpStatus(loadEpisodeStatus());
+    setEpStatus(editorStatusOf(ep.status));
     // The outline survives a reload: the saved plan names the idea it came from, so it is chosen again and
     // rebuilt from the storyboard as it is now. The ideas are shown as already written.
-    const savedPlan = loadObject(PLAN_KEY);
+    const savedPlan = isPlainObject(ep.plan) ? ep.plan : null;
     setPlan(savedPlan);
     setDraftRequest(loadObject(REQUEST_KEY));
     const ideaList = b0 ? episodeIdeas(b0.answers || {}) : [];
@@ -548,7 +594,7 @@ export default function EpisodePage() {
     // An item it dropped is simply gone. Handlers write that map as the writer decides (see setItem).
     if (s.aiReview !== undefined) {
       const r = s.aiReview && typeof s.aiReview === "object" ? s.aiReview : null;
-      setAiReview(r && applyAiStatus(shapeReview(r), loadAiStatus()));
+      setAiReview(r && applyAiStatus(shapeReview(r), loadAiStatus(epIdRef.current)));
     }
     // The draft request, when the link says to take it (it is left out while the writer has a newer one of their
     // own). The connector clears it when the co-writer's write_episode fulfils it.
@@ -565,7 +611,7 @@ export default function EpisodePage() {
   };
   // The AI assistant link: the assistant's edits appear here, the writer's reach the assistant.
   const linkStatus = useAssistantLink({
-    enabled: linkOn && !loading, paused: !!stream, text, title, board, bible, aiReview, plan, draftRequest,
+    enabled: linkLive && !loading, paused: !!stream, text, title, board, bible, aiReview, plan, draftRequest,
     apply: (s) => {
       const before = textRef.current; // read before the new text replaces it
       setText(s.text || "");
@@ -613,7 +659,7 @@ export default function EpisodePage() {
     };
     if (JSON.stringify(next) === JSON.stringify(prev)) return;
     setPlan(next);
-    track(PLAN_KEY, saveObject(PLAN_KEY, next));
+    saveField("plan", next);
   }, [outline, settings.range]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -630,8 +676,8 @@ export default function EpisodePage() {
     // SAVED only when the browser kept it: a refused write (quota full, storage blocked) says NOT SAVED. Text that is
     // already what this browser holds (taken from another tab, or typed back to it) is not written again.
     const t = setTimeout(() => {
-      if (text === savedText.current) track(DRAFT_KEY, true);
-      else if (saveKey(DRAFT_KEY, text)) savedText.current = text;
+      if (text === savedText.current) track("series:text", true);
+      else if (saveField("text", text)) savedText.current = text;
       setSaved(failedKeys.current.size ? "NOT SAVED" : "SAVED");
     }, 900);
     return () => clearTimeout(t);
@@ -639,38 +685,60 @@ export default function EpisodePage() {
   useEffect(() => { if (ready) saveKey(NOTES_KEY, notes); }, [notes, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the page (closing the tab, switching app on a phone) writes what the 900 ms wait still holds. Only a
   // change this tab has not stored yet is written, so a tab left open on an older copy never writes it back.
+  // Also while a draft streams in: the stream only appends to the writer's own text (base + the draft so far) and the
+  // editor is read only meanwhile, so the text shown is the writer's text plus part of the draft, the same text Stop
+  // keeps. A page that goes away mid-stream never reaches the stream's end, so without this the writer's own unsaved
+  // text would be lost with it. If the page comes back (back-forward cache), the stream's end saves the whole draft.
   useEffect(() => {
-    // Not while a draft streams into the editor: its text is half written, and the stream's end saves it.
     const flush = () => {
-      if (streamRef.current || savedText.current === null || textRef.current === savedText.current) return;
-      if (saveKey(DRAFT_KEY, textRef.current)) savedText.current = textRef.current;
-      if (titleRef.current !== savedTitle.current && saveKey(TITLE_KEY, titleRef.current)) savedTitle.current = titleRef.current;
+      if (savedText.current === null || textRef.current === savedText.current) return;
+      if (saveField("text", textRef.current)) savedText.current = textRef.current;
+      if (titleRef.current !== savedTitle.current && saveField("title", titleRef.current)) savedTitle.current = titleRef.current;
     };
     const hidden = () => { if (document.visibilityState === "hidden") flush(); };
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", hidden);
     return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Another tab of this browser changed the episode (a restore from the dashboard, say). With nothing unsaved here,
-  // this tab shows it; with unsaved text here, that text stays and the writer is told (shouldAdopt in
-  // lib/store-core.mjs). What is taken in counts as stored, so it is not written back. The link switch follows
-  // too: a restore that turns the link off turns it off in an open editor.
-  useEffect(() => subscribe(({ key, newValue }) => {
+  // Another tab of this browser changed the episodes. What to do is crossTabChange (lib/series-doc.mjs, tested): only a
+  // change to this episode's own text, title or status counts, and a save of another episode changes the switcher's
+  // list only. Changed text is shown when nothing here is unsaved; with unsaved text here, that text stays and the
+  // writer is told (shouldAdopt). What is taken in counts as stored, so it is not written back. When the episode was
+  // removed, nothing here saves. When the series was replaced (a schema 1 restore gives episode 1 a new id), the episode
+  // at this number is opened afresh if nothing here is unsaved; otherwise the text stays and nothing saves. The link
+  // switch follows too: a restore that turns the link off turns it off in an open editor.
+  useEffect(() => subscribe(({ key, oldValue, newValue }) => {
     if (key === LINK_KEY) { setLinkOn(newValue === "1"); return; }
     if (typeof newValue !== "string") return;
-    if (key === DRAFT_KEY) {
-      const what = shouldAdopt({ incoming: newValue, current: textRef.current, saved: savedText.current, streaming: !!streamRef.current });
-      if (what === "same") savedText.current = newValue;
-      else if (what === "adopt") {
-        savedText.current = newValue;
-        setText(newValue);
+    if (key !== KEYS.series) return;
+    const c = crossTabChange({ oldValue, newValue, openId: epIdRef.current, current: textRef.current, saved: savedText.current, streaming: !!streamRef.current });
+    if (c.action === "ignore") return;
+    setNav(navOf(c.doc));
+    if (c.action === "removed") { setEpN(0); setToast("This episode was removed in another tab, so nothing here is saved. Open an episode from the series map."); return; }
+    if (c.action === "replaced") {
+      if (c.adopt && c.n > 0) { window.location.replace(`/create/episode/?n=${c.n}`); return; }
+      setEpN(0);
+      setToast("Your episodes were replaced in another tab, so nothing here is saved. Copy your unsaved text, then reload.");
+      return;
+    }
+    const ep = c.ep;
+    setEpN(c.n);
+    if (c.text !== "none") {
+      const incoming = ep.text;
+      if (c.text === "same") savedText.current = incoming;
+      else if (c.text === "adopt") {
+        savedText.current = incoming;
+        setText(incoming);
         setToast("This episode was changed in another tab. That version is shown.");
       } else setToast("This episode was changed in another tab. Your unsaved text here is kept.");
     }
-    if (key === TITLE_KEY) {
-      savedTitle.current = newValue;
-      if (newValue !== titleRef.current) setTitle(newValue);
+    const incomingTitle = ep.title || "Untitled Episode";
+    if (incomingTitle !== savedTitle.current) {
+      savedTitle.current = incomingTitle;
+      if (incomingTitle !== titleRef.current) setTitle(incomingTitle);
     }
+    const st = editorStatusOf(ep.status);
+    setEpStatus((cur) => (cur.status === st.status && cur.publishedAt === st.publishedAt ? cur : st));
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const changeSettings = (patch) => setSettings((cur) => {
     const next = { ...cur, ...patch };
@@ -697,14 +765,20 @@ export default function EpisodePage() {
   // The title is stored as it changes; one that is already what this browser holds (from another tab) is not written.
   useEffect(() => {
     if (!ready) return;
-    if (title === savedTitle.current) track(TITLE_KEY, true);
-    else if (saveKey(TITLE_KEY, title)) savedTitle.current = title;
+    if (title === savedTitle.current) track("series:title", true);
+    else if (saveField("title", title)) savedTitle.current = title;
   }, [title, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 2600);
     return () => clearTimeout(t);
   }, [toast]);
+  // The address names the open episode by its number now: on load (a ?n= that named no episode, or none) and when a
+  // reorder or a removal in another tab moves it. A reload or a shared link then opens this episode.
+  useEffect(() => {
+    if (epN < 1) return;
+    try { window.history.replaceState(null, "", "?n=" + epN); } catch {}
+  }, [epN]);
 
   // Keep the chat pinned to the newest line while the reader is at the bottom.
   useEffect(() => {
@@ -761,7 +835,7 @@ export default function EpisodePage() {
     if (!item) return;
     setAiReview(update);
     // The writer's decision on a co-writer item outlives a re-post and a reload: write it to the map.
-    if (patch.status) track(AI_STATUS_KEY, rememberAiStatus(tier, item, patch.status));
+    if (patch.status) track("series:review", rememberAiStatus(epIdRef.current, tier, item, patch.status));
   };
   const fixItem = (it) => {
     if (!it.right || !it.wrong) return;
@@ -780,7 +854,7 @@ export default function EpisodePage() {
     // edit in as well. A studio name-slip Fix is not the co-writer's text, so it never moves it.
     if (stamped && !it.floor && !staleFor(cur, sanctioned)) {
       const s = { forHash: aiReview.reviewedHash, forAt: aiReview.at ?? null, hash: fingerprint(next), len: next.length };
-      setSanction(s); track(SANCTION_KEY, saveSanction(s));
+      setSanction(s); track("series:review", saveSanction(epIdRef.current, s));
     }
     const n = it.floor ? (cur.match(re) || []).length : 1;
     setToast(`Changed “${it.wrong}” to “${it.right}”${n > 1 ? ` in ${n} places` : ""}.`);
@@ -788,7 +862,8 @@ export default function EpisodePage() {
   // The assistant link is the only way the co-writer reaches this draft, and nothing the writer marks
   // here travels with it (the connector keeps review items open). So these say where to take an item
   // up, never that it was sent.
-  const viaLink = (linked, off) => linkStatus === "linked" ? linked
+  const viaLink = (linked, off) => linkLive && linkStatus === "linked" ? linked
+    : linkOn && !linkLive ? LINK_EP1_NOTE
     : linkOn ? "The assistant link is on, but your assistant isn't running yet."
     : off || "Turn on the assistant link (More menu) to bring in your co-writer.";
   const askCoWriter = () => viaLink("Your co-writer sees the draft through the link. Ask them about it.");
@@ -837,7 +912,7 @@ export default function EpisodePage() {
     : "";
   const doPublish = () => {
     const s = { status: "published", publishedAt: Date.now() };
-    setEpStatus(s); track(KEYS.episodeStatus, saveEpisodeStatus(s));
+    setEpStatus(s); saveField("status", s);
     setVoiceStep("intro");
   };
   const publish = () => {
@@ -886,14 +961,14 @@ export default function EpisodePage() {
   // connecting the co-writer. The choice card follows the link as it is when shown, so turning it on there switches.
   const writeEpisode = () => {
     if (busy || !outline) return;
-    if (linkOn && draftRequest) {
+    if (linkLive && draftRequest) {
       push({ kind: "me", text: "Let's write this episode" }, { kind: "bot", tools: true, text: "A draft request is already waiting for your co-writer. Cancel it from the request card above the text if you want to ask for something else." });
       return;
     }
     setPhase("busy");
     push({ kind: "me", text: "Let's write this episode" });
     later(() => {
-      push(linkOn
+      push(linkLive
         ? { kind: "bot", tools: true, text: `Your co-writer will write this episode from your outline, aiming for ${settings.range}.\n\nAsk for it one scene at a time, giving you more control over each moment, or ask for the full episode in one go and refine it afterward.` }
         : { kind: "bot", tools: true, text: "The episode is ready to be written.\n\nThis studio does not write prose itself. It can lay out a scaffold from your outline, with each beat marked for you to write, or your co-writer can write the real draft through the assistant link." },
       { kind: "choice" });
@@ -1029,6 +1104,20 @@ export default function EpisodePage() {
     );
   }
 
+  // New episode: what this one still waits to save is saved first (beforeLeave, lib/series-doc.mjs). When that save is
+  // refused or can't be made (a draft is streaming in, the episode was removed in another tab), no episode is added and
+  // the page stays, so the text is not lost. Then the new episode is added at the end and opened.
+  const newEpisode = () => {
+    setEpMenu(false);
+    const leave = beforeLeave({ current: textRef.current, saved: savedText.current, streaming: !!streamRef.current }, (t) => saveField("text", t));
+    if (leave.saved) savedText.current = textRef.current;
+    if (!leave.ok) { setToast(UNSAVED_LEAVE); return; }
+    if (titleRef.current !== savedTitle.current && saveField("title", titleRef.current)) savedTitle.current = titleRef.current;
+    const r = updateSeriesDoc((d) => addEpisode(d));
+    if (!r.ok) { setToast("Could not add an episode: this browser refused to save it."); return; }
+    window.location.assign(`/create/episode/?n=${r.doc.episodes.length}`);
+  };
+
   const writing = Boolean(stream) || log.some((x) => x.kind === "step" && phase === "writing");
   const stepItem = (x, i) => <p key={i} className="ed-step-live"><Pixels />{x.text}</p>;
 
@@ -1047,15 +1136,32 @@ export default function EpisodePage() {
           </span>
         </div>
         <div className="ed-top-mid">
+          <nav className="ep-switch" aria-label="Episodes">
+            {epN > 1
+              ? <a className="icon-btn" href={`/create/episode/?n=${epN - 1}`} aria-label={`Previous: episode ${epN - 1}`} title={`Episode ${epN - 1}`}><ChevronLeft /></a>
+              : <span className="icon-btn off" aria-hidden="true"><ChevronLeft /></span>}
+            <div className="menu-wrap">
+              <button type="button" className="ep-switch-list" aria-expanded={epMenu} aria-haspopup="menu" onClick={() => setEpMenu((v) => !v)}>Episode {epN || 1} of {nav.length || 1} <ChevronDown /></button>
+              {epMenu && (
+                <div className="recent-menu" role="menu">
+                  {nav.map((e) => <a key={e.id} role="menuitem" href={`/create/episode/?n=${e.n}`} aria-current={e.n === epN ? "page" : undefined}>{e.n}. {e.title || "Untitled Episode"}</a>)}
+                  <button type="button" role="menuitem" onClick={newEpisode}>New episode</button>
+                </div>
+              )}
+            </div>
+            {epN > 0 && epN < nav.length
+              ? <a className="icon-btn" href={`/create/episode/?n=${epN + 1}`} aria-label={`Next: episode ${epN + 1}`} title={`Episode ${epN + 1}`}><ChevronRight /></a>
+              : <span className="icon-btn off" aria-hidden="true"><ChevronRight /></span>}
+          </nav>
           <img className="ep-thumb" alt="" src="/placeholders/cover.svg" />
           {renaming
             ? <input className="ep-name-input" autoFocus value={title} aria-label="Episode title" onChange={(e) => setTitle(e.target.value)} onBlur={() => setRenaming(false)} onKeyDown={(e) => e.key === "Enter" && setRenaming(false)} />
-            : <button type="button" className="ep-name" onClick={() => setRenaming(true)}>1. {title || "Untitled Episode"}</button>}
+            : <button type="button" className="ep-name" onClick={() => setRenaming(true)}>{epN || 1}. {title || "Untitled Episode"}</button>}
           <button type="button" className="ep-caret" aria-label="Rename episode" onClick={() => setRenaming(true)}><ChevronDown /></button>
           <span className={"ep-status " + epStatus.status}>{epStatus.status === "published" ? "Published" : epStatus.status === "review" ? "In review" : "Draft"}</span>
         </div>
         <div className="ed-top-right">
-          {linkOn && <button type="button" className={"save-state link-state " + linkStatus} onClick={() => setAssistantOpen(true)} title="AI assistant link">{linkLabel(linkStatus)}</button>}
+          {linkLive && <button type="button" className={"save-state link-state " + linkStatus} onClick={() => setAssistantOpen(true)} title="AI assistant link">{linkLabel(linkStatus)}</button>}
           {saved && <span className={"save-state" + (saved === "NOT SAVED" ? " bad" : "")} aria-live="polite" title={saved === "NOT SAVED" ? "This browser refused to save. Copy your text, or download a backup from the dashboard, before closing this page." : undefined}>{saved}</span>}
           <div className="menu-wrap">
             <button type="button" className="icon-btn" aria-label="More" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><Kebab /></button>
@@ -1064,7 +1170,7 @@ export default function EpisodePage() {
                 <button type="button" role="menuitem" className="assistant-open" onClick={() => { setMenu(false); setAssistantOpen(true); }}>{linkOn ? "AI assistant: linked" : "Connect AI assistant"}</button>
                 <button type="button" role="menuitem" className="vcut-open" onClick={() => { setMenu(false); setVcut(true); }}>Plan a vertical video cut</button>
                 <button type="button" role="menuitem" onClick={() => { setMenu(false); copy(text); }}>Copy episode text</button>
-                <button type="button" role="menuitem" onClick={() => { setMenu(false); if (confirm("Clear this episode's text? This also clears its published status: the episode goes back to Draft.")) { setText(""); const s = { status: "draft", publishedAt: null }; setEpStatus(s); track(KEYS.episodeStatus, saveEpisodeStatus(s)); } }}>Clear episode</button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(false); if (confirm("Clear this episode's text? This also clears its published status: the episode goes back to Draft.")) { setText(""); const s = { status: "draft", publishedAt: null }; setEpStatus(s); saveField("status", s); } }}>Clear episode</button>
               </div>
             )}
           </div>
@@ -1075,13 +1181,13 @@ export default function EpisodePage() {
       {showChat && (
         <section className="ed-chat" aria-label="Chat">
           <div className="ed-log" ref={logRef} onScroll={onScroll}>
-            <Bot text="Your storyboard is set. Let's plan how Episode 1 opens so the first minute hooks your listeners." />
+            <Bot text={`Your storyboard is set. Let's plan how Episode ${epN || 1} opens so the first minute hooks your listeners.`} />
             {ideasDone && !stepsOpen ? (
-              <button type="button" className="steps-sum" onClick={() => setStepsOpen(true)}><ChevronDown /> Working from your episode 1 plan</button>
+              <button type="button" className="steps-sum" onClick={() => setStepsOpen(true)}><ChevronDown /> Working from your episode {epN || 1} plan</button>
             ) : (
               <ul className="ed-steps">
-                {ideasDone && <li><button type="button" className="steps-sum open" onClick={() => setStepsOpen(false)}><ChevronDown /> Working from your episode 1 plan</button></li>}
-                {STEPS.slice(0, stepsShown).map(({ Icon, text: t }, i) => (
+                {ideasDone && <li><button type="button" className="steps-sum open" onClick={() => setStepsOpen(false)}><ChevronDown /> Working from your episode {epN || 1} plan</button></li>}
+                {STEPS.slice(0, stepsShown).map((x) => ({ ...x, text: x.text.replace("{n}", String(epN || 1)) })).map(({ Icon, text: t }, i) => (
                   <li key={i} className={i === stepsShown - 1 && !ideasDone ? "busy" : ""}>{Icon ? <Icon /> : <Pixels />}{t}</li>
                 ))}
               </ul>
@@ -1099,8 +1205,8 @@ export default function EpisodePage() {
               />
             ))}
             {ideasDone && (
-              <Bot tools onCopy={() => copy("Here are three distinct directions for Episode 1.")} onRate={rate}
-                text={"Here are three distinct directions for Episode 1 to kick off your story.\n\nLet me know which premise you'd like to develop into an outline, or if you want to tweak any of these angles."} />
+              <Bot tools onCopy={() => copy(`Here are three distinct directions for Episode ${epN || 1}.`)} onRate={rate}
+                text={`Here are three distinct directions for Episode ${epN || 1} to kick off your story.\n\nLet me know which premise you'd like to develop into an outline, or if you want to tweak any of these angles.`} />
             )}
             {log.map((x, i) => {
               if (x.kind === "me") return <div key={i} className="bubble">{x.text}</div>;
@@ -1122,7 +1228,7 @@ export default function EpisodePage() {
               if (x.kind === "choice") return (
                 <div key={i} className="choice">
                   <p className="choice-q">How would you like to proceed?</p>
-                  {linkOn ? (
+                  {linkLive ? (
                     <div className="choice-row">
                       {sceneDone < scenes.length && <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("scene")}>{sceneDone ? `Request Scene ${sceneDone + 1}` : "Request scene by scene"}</button>}
                       <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("full")}>{sceneDone && sceneDone < scenes.length ? "Request the rest" : "Request full episode"}</button>
@@ -1137,7 +1243,7 @@ export default function EpisodePage() {
               );
               if (x.kind === "next" && sceneDone < scenes.length) return (
                 <div key={i} className="choice"><div className="choice-row">
-                  {linkOn ? (<>
+                  {linkLive ? (<>
                     <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("scene")}>Request Scene {sceneDone + 1}</button>
                     <button type="button" disabled={Boolean(draftRequest)} onClick={() => requestDraft("full")}>Request the rest</button>
                   </>) : (<>
@@ -1187,7 +1293,8 @@ export default function EpisodePage() {
           <button type="button" className="icon-btn" aria-label="Version history" onClick={() => setToast("Your draft saves in this browser as you type.")}><Clock /></button>
           <button type="button" className="icon-btn" aria-label={showSide ? "Hide side panel" : "Show side panel"} onClick={() => setShowSide((v) => !v)}><PanelRight /></button>
         </div>
-        {draftRequest && <RequestCard request={draftRequest} linkOn={linkOn} linkStatus={linkStatus} onCancel={cancelRequest} />}
+        {linkOn && !linkLive && epN > 1 && <p className="ep-link-note" role="status"><LinkIcon size={14} /> {LINK_EP1_NOTE}</p>}
+        {draftRequest && epN === 1 && <RequestCard request={draftRequest} linkOn={linkLive} linkStatus={linkStatus} onCancel={cancelRequest} />}
         <label htmlFor="ep-text" className="sr-only">Episode text</label>
         <textarea
           id="ep-text" ref={editorRef} className="ep-text" style={{ fontSize: `${(15 * zoom) / 100}px` }} readOnly={Boolean(stream)}
@@ -1210,7 +1317,7 @@ export default function EpisodePage() {
             ))}
           </div>
           <div className="side-body">
-            {side === "board" && <Storyboard answers={answers} compact guideFirst="Summary" focus={outline ? "chars" : null} episode={{ text, status: epStatus.status }} />}
+            {side === "board" && <Storyboard answers={answers} compact guideFirst="Summary" focus={outline ? "chars" : null} episode={{ text, status: epStatus.status, n: epN || 1 }} />}
             {side === "notes" && (
               <div className="notes">
                 <label htmlFor="notes" className="sr-only">Notes</label>

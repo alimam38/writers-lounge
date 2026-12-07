@@ -2,8 +2,12 @@
 // The key list, how each is stored and its checks live in lib/store-core.mjs (pure, tested in Node);
 // this file only adds window.localStorage. Nothing here throws: a browser that refuses to store
 // (quota full, storage blocked, private mode) makes write() return false, so the page can say NOT SAVED.
+// The episodes live in one document (storyline-series, lib/series-doc.mjs); ensureSeriesDoc makes it from the older
+// keys the first time a page loads, and updateSeriesDoc changes it. The older keys (legacy in the registry) are only
+// read: write, writeRaw and remove refuse them.
 
-import { KEYS, DURABLE, isKnown, serialize, deserialize } from "./lib/store-core.mjs";
+import { KEYS, DURABLE, LEGACY, isKnown, isLegacy, serialize, deserialize } from "./lib/store-core.mjs";
+import { migrateToSeriesDoc, validateDoc } from "./lib/series-doc.mjs";
 
 export { KEYS };
 
@@ -30,6 +34,7 @@ export function readRawStrict(key) {
 export function writeRaw(key, raw) {
   const ls = storage();
   if (!ls || !isKnown(key) || typeof raw !== "string") return false;
+  if (isLegacy(key)) { warn(`${key} is read only`); return false; }
   try { ls.setItem(key, raw); return true; } catch (e) { warn(`${key} not put back (${e && e.name ? e.name : e})`); return false; }
 }
 
@@ -43,6 +48,7 @@ export function read(key, fallback = null) {
 
 // Store a value (null or undefined removes the key). true when the browser kept it, false otherwise.
 export function write(key, value) {
+  if (isLegacy(key)) { warn(`${key} is read only`); return false; }
   const s = serialize(key, value);
   if (!s.ok) { warn(s.error); return false; }
   if (s.raw === null) return remove(key);
@@ -53,7 +59,7 @@ export function write(key, value) {
 
 export function remove(key) {
   const ls = storage();
-  if (!ls || !isKnown(key)) return false;
+  if (!ls || !isKnown(key) || isLegacy(key)) return false;
   try { ls.removeItem(key); return true; } catch { return false; }
 }
 
@@ -65,6 +71,85 @@ export function snapshot() {
     if (raw != null) out[key] = raw;
   }
   return out;
+}
+
+// ---------- the episodes document ----------
+
+// The older keys as stored, for the migration (raw text, missing keys left out).
+function legacySnapshot() {
+  const out = {};
+  for (const key of LEGACY) { const raw = readRaw(key); if (raw != null) out[key] = raw; }
+  return out;
+}
+
+// The stored document: { ok: true, doc } (doc null when there is none yet) or { ok: false, error } when it is there but
+// can't be read or has the wrong shape (then nothing may write over it; a backup restore puts a sound one back).
+export function readSeriesDoc() {
+  const raw = readRaw(KEYS.series);
+  if (raw == null) return { ok: true, doc: null };
+  const r = deserialize(KEYS.series, raw);
+  if (!r.ok) return { ok: false, doc: null, error: r.error };
+  const problems = validateDoc(r.value);
+  return problems.length ? { ok: false, doc: null, error: problems[0] } : { ok: true, doc: r.value };
+}
+
+// The document to show, without writing anything: the stored one when it is sound; with none stored yet, the one the
+// older keys migrate to, made in memory only (the editor stores it, through ensureSeriesDoc, when it first opens).
+// Returns { ok, doc, stored, damaged, error }: stored says the doc is the stored one; a stored document that can't be
+// read gives ok false, damaged true and the migrated copy to show. The dashboard, the series map and the Sherpa pack
+// read through here, so opening them in an empty browser writes nothing.
+export function viewSeriesDoc() {
+  const stored = readSeriesDoc();
+  if (!stored.ok) return { ok: false, damaged: true, stored: false, doc: migrateToSeriesDoc(legacySnapshot()), error: stored.error };
+  if (stored.doc) return { ok: true, damaged: false, stored: true, doc: stored.doc };
+  return { ok: true, damaged: false, stored: false, doc: migrateToSeriesDoc(legacySnapshot()) };
+}
+
+// True when the document as stored now reads back exactly as `doc` was written.
+const readsBack = (doc) => readRaw(KEYS.series) === serialize(KEYS.series, doc).raw;
+
+// The document every page works from, made on the first load after the update. Returns { ok, doc, migrated, error }:
+// - a sound stored document is used as it is (stamped with migratedAt if a first stamp did not land);
+// - with none stored, it is made from the older keys (migrateToSeriesDoc), written, read back and compared, and only
+//   then stamped with migratedAt (written and read back again). The migrated document is checked (validateDoc) before
+//   the first write, and one with problems is not written. The older keys are never touched, so a failed step loses
+//   nothing: the next load tries again, and until then the page has the document in memory (ok false says so);
+// - a stored document that can't be read is not written over: ok false, damaged true, and the page gets a copy made
+//   from the older keys to show (every update is refused until a restore puts a sound document back).
+export function ensureSeriesDoc({ now = new Date() } = {}) {
+  const at = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+  const stored = readSeriesDoc();
+  if (!stored.ok) return { ok: false, damaged: true, migrated: false, doc: migrateToSeriesDoc(legacySnapshot(), { now }), error: stored.error };
+  if (stored.doc) {
+    if (stored.doc.migratedAt) return { ok: true, migrated: false, doc: stored.doc };
+    const stamped = { ...stored.doc, migratedAt: at };
+    return write(KEYS.series, stamped) && readsBack(stamped) ? { ok: true, migrated: false, doc: stamped } : { ok: true, migrated: false, doc: stored.doc };
+  }
+  const doc = migrateToSeriesDoc(legacySnapshot(), { now });
+  const problems = validateDoc(doc);
+  if (problems.length) { warn(`episodes not saved: the migrated document is not sound (${problems[0]})`); return { ok: false, migrated: false, doc, error: "Your episodes could not be made from what this browser holds, so nothing here is saved." }; }
+  if (!write(KEYS.series, doc) || !readsBack(doc)) return { ok: false, migrated: false, doc, error: "This browser refused to save your episodes." };
+  const stamped = { ...doc, migratedAt: at };
+  if (write(KEYS.series, stamped) && readsBack(stamped)) return { ok: true, migrated: true, doc: stamped };
+  return { ok: true, migrated: true, doc };
+}
+
+// Change the document: it is read again from storage now (so another tab's change to another episode is kept), fn
+// gets it and returns { ok, doc, error } (the lib/series-doc.mjs functions do), and the result is checked and stored.
+// With no document stored yet, fn gets opts.fallback when it is a sound document (the one the page showed from
+// viewSeriesDoc, so its ids are the ones the page knows), else the one made from the older keys.
+// Returns { ok, doc, error }; never throws.
+export function updateSeriesDoc(fn, opts = {}) {
+  const stored = readSeriesDoc();
+  if (!stored.ok) { warn(`episodes not saved: the stored document can't be read (${stored.error})`); return { ok: false, doc: null, error: stored.error }; }
+  const fallback = opts && opts.fallback;
+  const base = stored.doc || (fallback && validateDoc(fallback).length === 0 ? fallback : migrateToSeriesDoc(legacySnapshot()));
+  let out;
+  try { out = fn(base); } catch (e) { return { ok: false, doc: base, error: e && e.message ? e.message : String(e) }; }
+  if (!out || !out.ok) return { ok: false, doc: base, error: (out && out.error) || "not changed" };
+  const problems = validateDoc(out.doc);
+  if (problems.length) { warn(`episodes not saved: ${problems[0]}`); return { ok: false, doc: base, error: problems[0] }; }
+  return write(KEYS.series, out.doc) ? { ok: true, doc: out.doc, episode: out.episode } : { ok: false, doc: base, error: "This browser refused to save your episodes." };
 }
 
 // Changes made in another tab of this browser: fn({ key, oldValue, newValue }) for the studio's own keys.

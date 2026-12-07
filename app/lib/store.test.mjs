@@ -1,10 +1,10 @@
 // Checks the studio's key registry (lib/store-core.mjs) and the browser wrapper (app/store.js) against a fake
-// localStorage, including a full one. store.js is a client module, but it touches window only when called, so Node
+// localStorage, including a full one, and the episodes document's migration and saves (ensureSeriesDoc, updateSeriesDoc). store.js is a client module, but it touches window only when called, so Node
 // can import it (Node 22.7 or newer reads a .js file with import syntax as a module). Run: npm run test:store
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KEYS, SPEC, DURABLE, ALL_KEYS, serialize, deserialize, validate, boardKey, hasAnswers, byteLength, isKnown, answerCount, planArchive, shouldAdopt } from "./store-core.mjs";
+import { KEYS, SPEC, DURABLE, RESTORABLE, LEGACY, ALL_KEYS, serialize, deserialize, validate, boardKey, hasAnswers, byteLength, isKnown, answerCount, planArchive, shouldAdopt } from "./store-core.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -35,10 +35,13 @@ try {
   const values = Object.values(KEYS);
   check(values.length === new Set(values).size && values.every((k) => k.startsWith("storyline-")), "every key is unique and starts with storyline-", show(values));
   check(values.every((k) => SPEC[k] && (SPEC[k].kind === "text" || SPEC[k].kind === "json")) && ALL_KEYS.length === values.length, "every key has a spec with a kind", show(ALL_KEYS.length));
-  const audited = ["storyline-episode-1", "storyline-episode-1-title", "storyline-episode-1-status", "storyline-notes", "storyline-settings", "storyline-ownership", "storyline-storyboard", "storyline-bible", "storyline-plan", "storyline-draft-request", "storyline-assistant-link", "storyline-link-sync", "storyline-ai-review-status", "storyline-ai-sanctioned-hash", "storyline-episodes", "storyline-voice", "storyline-laser-seen", "storyline-tip-seen", "storyline-recent-chats", "storyline-demo-user"];
+  const audited = ["storyline-series", "storyline-episode-1", "storyline-episode-1-title", "storyline-episode-1-status", "storyline-notes", "storyline-settings", "storyline-ownership", "storyline-storyboard", "storyline-bible", "storyline-plan", "storyline-draft-request", "storyline-assistant-link", "storyline-link-sync", "storyline-ai-review-status", "storyline-ai-sanctioned-hash", "storyline-episodes", "storyline-voice", "storyline-laser-seen", "storyline-tip-seen", "storyline-recent-chats", "storyline-demo-user"];
   check(audited.every(isKnown) && isKnown("storyline-storyboard-prev"), "the registry holds every key the studio writes, plus the kept previous storyboard", show(audited.filter((k) => !isKnown(k))));
   check(DURABLE.includes(KEYS.episode) && DURABLE.includes(KEYS.notes) && DURABLE.includes(KEYS.storyboardPrev) && !DURABLE.includes(KEYS.assistantLink) && !DURABLE.includes(KEYS.linkSync) && !DURABLE.includes(KEYS.draftRequest),
     "durable keys are the writer's work; the link switch, link bookkeeping and the open draft request are not", show(DURABLE));
+  check(DURABLE.includes(KEYS.series) && RESTORABLE.includes(KEYS.series) && show([...LEGACY].sort()) === show([KEYS.episode, KEYS.episodeTitle, KEYS.episodeStatus, KEYS.plan, KEYS.episodes, KEYS.aiReviewStatus, KEYS.aiSanction].sort())
+    && LEGACY.every((k) => DURABLE.includes(k) && !RESTORABLE.includes(k) && /before multi-episode/.test(SPEC[k].label)),
+    "the episodes document is durable and restorable; the seven older episode keys are legacy: backed up, never restored", show(LEGACY));
 
   // Every "storyline-..." string literal in the studio's .js and .jsx files (tests aside) is a registered key, so a
   // page can't read or write a key the registry, the backups and the docs don't know about.
@@ -100,16 +103,16 @@ try {
   const listeners = [];
   globalThis.window = { localStorage: ls, addEventListener: (t, h) => listeners.push([t, h]), removeEventListener: (t, h) => { const i = listeners.findIndex((x) => x[1] === h); if (i >= 0) listeners.splice(i, 1); } };
   const store = await import("../store.js");
-  check(store.write(KEYS.episode, "Once upon a time.") === true && ls.map.get(KEYS.episode) === "Once upon a time.", "write stores text and returns true");
+  check(store.write(KEYS.notes, "Once upon a time.") === true && ls.map.get(KEYS.notes) === "Once upon a time.", "write stores text and returns true");
   check(store.write(KEYS.bible, [{ id: "b1", name: "Mara" }]) && store.read(KEYS.bible)[0].name === "Mara", "write and read round-trip JSON");
   check(store.read(KEYS.plan, "fallback") === "fallback", "read gives the fallback for a missing key");
   ls.map.set(KEYS.settings, "{broken");
   check(store.read(KEYS.settings, { ok: 1 }).ok === 1, "read gives the fallback for broken JSON");
-  check(store.write(KEYS.notes, "x".repeat(1000)) === false && !ls.map.has(KEYS.notes), "a full browser makes write return false (no throw), and nothing is half-written");
+  check(store.write(KEYS.notes, "x".repeat(1000)) === false && ls.map.get(KEYS.notes) === "Once upon a time.", "a full browser makes write return false (no throw), and nothing is half-written");
   check(store.write("storyline-unknown", "x") === false, "a key outside the registry can't be written");
-  check(store.write(KEYS.plan, null) === true && !ls.map.has(KEYS.plan), "write(key, null) removes it");
-  const strictMissing = store.readRawStrict(KEYS.plan);
-  check(strictMissing.ok && strictMissing.raw === null && store.readRawStrict(KEYS.episode).raw === "Once upon a time." && !store.readRawStrict("storyline-unknown").ok,
+  check(store.write(KEYS.bible, null) === true && !ls.map.has(KEYS.bible), "write(key, null) removes it");
+  const strictMissing = store.readRawStrict(KEYS.bible);
+  check(strictMissing.ok && strictMissing.raw === null && store.readRawStrict(KEYS.notes).raw === "Once upon a time." && !store.readRawStrict("storyline-unknown").ok,
     "readRawStrict tells a missing key from a stored one and refuses an unknown key");
   ls.map.set(KEYS.settings, "{broken");
   check(store.writeRaw(KEYS.voice, "rowan") && ls.map.get(KEYS.voice) === "rowan" && !store.writeRaw(KEYS.voice, null) && !store.writeRaw("storyline-unknown", "x"),
@@ -118,7 +121,7 @@ try {
   ls.map.delete(KEYS.voice);
   ls.map.set(KEYS.assistantLink, "1");
   const snap = store.snapshot();
-  check(snap[KEYS.episode] === "Once upon a time." && snap[KEYS.settings] === "{broken" && !(KEYS.assistantLink in snap) && !(KEYS.plan in snap), "snapshot holds the durable keys present, raw as stored, and leaves the link switch out", show(Object.keys(snap)));
+  check(snap[KEYS.notes] === "Once upon a time." && snap[KEYS.settings] === "{broken" && !(KEYS.assistantLink in snap) && !(KEYS.bible in snap), "snapshot holds the durable keys present, raw as stored, and leaves the link switch out", show(Object.keys(snap)));
   const seen = [];
   const stop = store.subscribe((e) => seen.push(e.key));
   listeners.forEach(([t, h]) => t === "storage" && h({ key: KEYS.episode, oldValue: "a", newValue: "b" }));
@@ -128,10 +131,102 @@ try {
   ls.blocked = true;
   let threw = false;
   let results;
-  try { results = [store.write(KEYS.episode, "x"), store.read(KEYS.episode, "fb"), store.remove(KEYS.episode), Object.keys(store.snapshot()).length, store.readRawStrict(KEYS.episode).ok, store.writeRaw(KEYS.episode, "x")]; } catch { threw = true; }
+  try { results = [store.write(KEYS.notes, "x"), store.read(KEYS.notes, "fb"), store.remove(KEYS.notes), Object.keys(store.snapshot()).length, store.readRawStrict(KEYS.notes).ok, store.writeRaw(KEYS.notes, "x")]; } catch { threw = true; }
   check(!threw && results[0] === false && results[1] === "fb" && results[2] === false && results[3] === 0 && results[4] === false && results[5] === false,
     "blocked storage never throws: write, remove and writeRaw say false, read gives the fallback, readRawStrict says it could not read", show(results));
   ls.blocked = false;
+
+  // ---------- the older episode keys are read only ----------
+  const big = fakeStorage();
+  window.localStorage = big;
+  big.map.set(KEYS.episode, "Old opening.");
+  check(store.write(KEYS.episode, "new") === false && store.writeRaw(KEYS.plan, "{}") === false && store.remove(KEYS.episode) === false && big.map.get(KEYS.episode) === "Old opening." && !big.map.has(KEYS.plan),
+    "the older episode keys can't be written, written raw or removed: they stay as they were for one release");
+
+  // ---------- the episodes document: migration on first load ----------
+  const plan = { idea: { title: "A Door Left Open" }, scenes: [{ n: 1, place: "The lighthouse", beats: ["Mara climbs"] }], range: "1,800-2,000 words" };
+  const legacy = {
+    [KEYS.episode]: "Mara climbed the stairs.", [KEYS.episodeTitle]: "The Letter", [KEYS.episodeStatus]: "published", [KEYS.plan]: JSON.stringify(plan),
+    [KEYS.episodes]: JSON.stringify([{ id: "e2", n: 2, title: "The Storm", beat: "b", arc: 1, status: "planned" }]),
+    [KEYS.aiSanction]: JSON.stringify({ hash: "h1", at: 5 }),
+  };
+  for (const [k, v] of Object.entries(legacy)) big.map.set(k, v);
+  const legacyOf = (m) => show(Object.fromEntries([...m].filter(([k]) => LEGACY.includes(k)).sort()));
+  const legacyBefore = legacyOf(big.map);
+  const first = store.ensureSeriesDoc({ now: new Date("2026-12-02T10:00:00.000Z") });
+  const storedDoc = JSON.parse(big.map.get(KEYS.series) || "null");
+  check(first.ok && first.migrated && storedDoc && storedDoc.migratedAt === "2026-12-02T10:00:00.000Z" && show(storedDoc) === show(first.doc),
+    "on first load the document is made from the older keys, saved, read back, and only then stamped migratedAt", show(first));
+  check(storedDoc.episodes.length === 2 && storedDoc.episodes[0].text === "Mara climbed the stairs." && storedDoc.episodes[0].status.status === "published" && storedDoc.episodes[0].plan.idea.title === "A Door Left Open"
+    && storedDoc.episodes[0].aiReview.sanction.hash === "h1" && storedDoc.episodes[1].id === "e2" && storedDoc.episodes[1].arc === 1 && storedDoc.currentEpisodeId === storedDoc.episodes[0].id,
+    "the migrated document holds episode 1 (text, title, status, plan, review stamp) and the planned episode with its id", show(storedDoc.episodes.map((e) => e.id)));
+  check(legacyOf(big.map) === legacyBefore, "the migration leaves every older key exactly as it was");
+  const second = store.ensureSeriesDoc({ now: new Date("2027-01-01T00:00:00.000Z") });
+  check(second.ok && !second.migrated && big.map.get(KEYS.series) === JSON.stringify(storedDoc), "a second load changes nothing (the migration runs once)");
+  big.map.set(KEYS.series, JSON.stringify({ ...storedDoc, migratedAt: null }));
+  const stampOnly = store.ensureSeriesDoc({ now: new Date("2026-12-03T00:00:00.000Z") });
+  const stamped = JSON.parse(big.map.get(KEYS.series));
+  check(stampOnly.ok && !stampOnly.migrated && stamped.migratedAt === "2026-12-03T00:00:00.000Z" && stamped.episodes[0].id === storedDoc.episodes[0].id,
+    "a stored document not yet stamped is stamped, never migrated again");
+  big.map.set(KEYS.series, '{"schema":2,"episodes":[]}');
+  const damaged = store.ensureSeriesDoc();
+  check(!damaged.ok && damaged.damaged && big.map.get(KEYS.series) === '{"schema":2,"episodes":[]}' && damaged.doc.episodes[0].text === "Mara climbed the stairs.",
+    "a damaged stored document is reported and left as it is (nothing is written over it)", show({ ok: damaged.ok, error: damaged.error }));
+  const blockedSave = store.updateSeriesDoc((d) => ({ ok: true, doc: d }));
+  check(!blockedSave.ok && big.map.get(KEYS.series) === '{"schema":2,"episodes":[]}', "while the stored document is damaged, nothing saves over it");
+  const tiny = fakeStorage(120);
+  window.localStorage = tiny;
+  tiny.map.set(KEYS.episode, "Words that fit.");
+  const refused = store.ensureSeriesDoc();
+  check(!refused.ok && !refused.migrated && !tiny.map.has(KEYS.series) && refused.doc.episodes[0].text === "Words that fit." && tiny.map.get(KEYS.episode) === "Words that fit.",
+    "a browser that refuses the document leaves nothing half-written and the older keys untouched", show({ ok: refused.ok, error: refused.error }));
+
+  // ---------- the episodes document: saving one episode ----------
+  window.localStorage = big;
+  big.map.set(KEYS.series, JSON.stringify(storedDoc));
+  const id1 = storedDoc.episodes[0].id, id2 = storedDoc.episodes[1].id;
+  const edited = store.updateSeriesDoc((d) => ({ ok: true, doc: { ...d, episodes: d.episodes.map((e) => (e.id === id2 ? { ...e, text: "The storm came." } : e)) } }));
+  const afterEdit = JSON.parse(big.map.get(KEYS.series));
+  check(edited.ok && afterEdit.episodes[1].text === "The storm came." && show(afterEdit.episodes[0]) === show(storedDoc.episodes[0]), "updateSeriesDoc saves the change to one episode and leaves the others as they were");
+  // Another tab changed episode 1 meanwhile: the next save re-reads the document, so that change is kept.
+  big.map.set(KEYS.series, JSON.stringify({ ...afterEdit, episodes: [{ ...afterEdit.episodes[0], text: "Changed in another tab." }, afterEdit.episodes[1]] }));
+  store.updateSeriesDoc((d) => ({ ok: true, doc: { ...d, episodes: [d.episodes[0], { ...d.episodes[1], text: "The storm came at dusk." }] } }));
+  const afterBoth = JSON.parse(big.map.get(KEYS.series));
+  check(afterBoth.episodes[0].text === "Changed in another tab." && afterBoth.episodes[1].text === "The storm came at dusk.", "each save starts from the stored document, so another tab's change to a different episode survives");
+  const invalid = store.updateSeriesDoc((d) => ({ ok: true, doc: { ...d, episodes: [] } }));
+  const refusedFn = store.updateSeriesDoc(() => ({ ok: false, error: "no" }));
+  check(!invalid.ok && !refusedFn.ok && refusedFn.error === "no" && big.map.get(KEYS.series) === JSON.stringify(afterBoth), "a change that breaks the document's shape, or is refused, is not saved");
+  check(store.readSeriesDoc().ok && store.readSeriesDoc().doc.episodes[0].id === id1, "readSeriesDoc reads the stored document");
+
+  // ---------- planned records with blank ids (review round 1) ----------
+  const blank = fakeStorage();
+  window.localStorage = blank;
+  blank.map.set(KEYS.episode, "Opening line.");
+  blank.map.set(KEYS.episodes, JSON.stringify([{ id: "", n: 2, title: "Blank id", beat: "b2", arc: 2 }, { id: "  ", n: 3, title: "Spaces id", beat: "b3", arc: 1 }, { id: "p4", n: 4, title: "Kept" }]));
+  const blankEns = store.ensureSeriesDoc({ now: new Date("2026-12-02T10:00:00.000Z") });
+  const blankDoc = JSON.parse(blank.map.get(KEYS.series) || "null");
+  check(blankEns.ok && blankDoc && blankDoc.episodes.length === 4 && blankDoc.episodes.every((e) => typeof e.id === "string" && e.id.trim() !== "")
+    && blankDoc.episodes[1].title === "Blank id" && blankDoc.episodes[1].beat === "b2" && blankDoc.episodes[1].arc === 2 && blankDoc.episodes[2].title === "Spaces id" && blankDoc.episodes[3].id === "p4",
+    "planned records with a blank id migrate on first load with new ids, keeping title, beat and arc", show(blankDoc && blankDoc.episodes.map((e) => [e.id, e.title])));
+  check(store.readSeriesDoc().ok && store.readSeriesDoc().doc.episodes.length === 4, "the migrated document reads back as sound (validateDoc finds no problems)");
+  const blankEdit = store.updateSeriesDoc((d) => ({ ok: true, doc: { ...d, episodes: d.episodes.map((e, i) => (i === 1 ? { ...e, text: "Typed into the re-id'd episode." } : e)) } }));
+  check(blankEdit.ok && JSON.parse(blank.map.get(KEYS.series)).episodes[1].text === "Typed into the re-id'd episode.", "the editor's save path (updateSeriesDoc) works on that document", show(blankEdit.error));
+
+  // ---------- reading without writing (review round 1) ----------
+  const quiet = fakeStorage();
+  window.localStorage = quiet;
+  const view0 = store.viewSeriesDoc();
+  check(view0.ok && !view0.stored && view0.doc.episodes.length === 1 && quiet.map.size === 0, "viewSeriesDoc in an empty browser shows one empty episode and writes nothing", show([...quiet.map.keys()]));
+  quiet.map.set(KEYS.episode, "Legacy words.");
+  const view1 = store.viewSeriesDoc();
+  check(view1.ok && !view1.stored && view1.doc.episodes[0].text === "Legacy words." && !quiet.map.has(KEYS.series), "with only the older keys, viewSeriesDoc migrates in memory and stores nothing");
+  const viaFallback = store.updateSeriesDoc((d) => ({ ok: true, doc: { ...d, episodes: d.episodes.map((e) => ({ ...e, title: "Named on the map" })) } }), { fallback: view1.doc });
+  check(viaFallback.ok && JSON.parse(quiet.map.get(KEYS.series)).episodes[0].id === view1.doc.episodes[0].id, "a first change with a fallback stores the document the page showed, with the ids it knows");
+  quiet.map.set(KEYS.series, "{broken");
+  const view2 = store.viewSeriesDoc();
+  check(!view2.ok && view2.damaged && view2.doc.episodes[0].text === "Legacy words." && quiet.map.get(KEYS.series) === "{broken", "a damaged document is reported by viewSeriesDoc and left as it is");
+  window.localStorage = ls;
+
   let asked = 0;
   Object.defineProperty(globalThis, "navigator", { value: { storage: { persisted: async () => false, persist: async () => { asked++; return true; } } }, configurable: true });
   const [p1, p2] = await Promise.all([store.persist(), store.persist()]);

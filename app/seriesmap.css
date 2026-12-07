@@ -61,7 +61,7 @@
 /* Episode list */
 .smap-listwrap { display: flex; flex-direction: column; gap: var(--sp-2xl); border-top: 1px solid var(--c-white-10); padding-top: var(--sp-4xl); }
 .smap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-xl); }
-.smap-row { display: grid; grid-template-columns: 56px minmax(120px, 1.2fr) minmax(160px, 2fr) minmax(120px, 1fr) minmax(96px, 120px) auto; align-items: center; gap: var(--sp-xl); padding: var(--sp-xl); border: 1px solid var(--c-white-10); border-radius: var(--r-l); outline: none; }
+.smap-row { display: grid; grid-template-columns: 56px minmax(120px, 1.2fr) minmax(160px, 2fr) minmax(120px, 1fr) minmax(96px, 120px) auto auto; align-items: center; gap: var(--sp-xl); padding: var(--sp-xl); border: 1px solid var(--c-white-10); border-radius: var(--r-l); outline: none; }
 .smap-row:focus, .smap-row:focus-within { border-color: var(--c-white-60); }
 .smap-row.fixed { grid-template-columns: 56px minmax(120px, 1fr) auto auto auto; }
 .smap-n { font-size: var(--text-sm); font-weight: 600; letter-spacing: .04em; color: var(--c-tertiary); }
@@ -76,6 +76,8 @@
 .smap-in:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .smap-btn, .smap-add { height: 34px; padding: 0 var(--sp-2xl); border-radius: var(--r-full); border: 1px solid var(--c-white-20); background: transparent; color: var(--c-primary); font: inherit; font-size: var(--text-md); font-weight: 600; cursor: pointer; white-space: nowrap; }
 .smap-btn:hover, .smap-add:hover { background: var(--c-white-10); }
+.smap-btn:disabled { opacity: .4; cursor: default; background: transparent; }
+.smap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-lg); }
 .smap-add { align-self: flex-start; background: var(--c-primary); color: var(--c-neutral-50); border-color: var(--c-primary); }
 .smap-add:hover { background: var(--c-neutral-900); }
 .smap-btn:focus-visible, .smap-add:focus-visible, .smap-open:focus-visible, .smap-back:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 2px; }

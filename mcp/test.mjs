@@ -873,7 +873,7 @@ try {
     const fb = partsFromBackupText(backup.text);
     const fbEmpty = partsFromBackupText(buildBackup({ [KEYS.notes]: "Only notes." }).text);
     check(fb.ok && fb.parts.text === "Backup words here." && fb.parts.title === "From the browser" && isDeepStrictEqual(fb.parts.board, { name: "S", answers: { idea: "An idea" } })
-      && fb.parts.bible.length === 2 && isDeepStrictEqual(fb.parts.plan, goodPlan) && isDeepStrictEqual(fb.ignored, ["storyline-notes", "storyline-settings"]) && fb.exportedAt === "2026-11-29T09:00:00.000Z"
+      && fb.parts.bible.length === 2 && isDeepStrictEqual(fb.parts.plan, goodPlan) && isDeepStrictEqual(fb.ignored, ["storyline-notes", "storyline-series", "storyline-settings"]) && fb.exportedAt === "2026-11-29T09:00:00.000Z"
       && !fbEmpty.ok && /none of the parts/.test(fbEmpty.errors.join(" ")),
     "partsFromBackupText maps storyline-episode-1, -title, storyboard, bible and plan onto text, title, board, bible, plan, lists the other keys as ignored, and refuses a backup with none of them", JSON.stringify({ fb, fbEmpty }));
 
@@ -1054,7 +1054,7 @@ try {
     const fromBackup = (await call2("restore_series", { source: `file:${backupPath}`, expected_version: 8, confirm: "RESTORE" }))?.structuredContent;
     const s9 = read2();
     check(fromBackup?.restored && s9.version === 9 && s9.text === "Backup words here." && s9.title === "From the browser" && isDeepStrictEqual(s9.board, { name: "S", answers: { idea: "An idea" } })
-      && s9.bible.length === 2 && s9.plan?.idea.title === "T" && isDeepStrictEqual(fromBackup.ignored, ["storyline-notes", "storyline-settings"]) && s9.history[0].note === `restored from file:${backupPath}`,
+      && s9.bible.length === 2 && s9.plan?.idea.title === "T" && isDeepStrictEqual(fromBackup.ignored, ["storyline-notes", "storyline-series", "storyline-settings"]) && s9.history[0].note === `restored from file:${backupPath}`,
     "restore from a browser backup file maps the episode text, title, storyboard, bible and plan, and lists notes and settings as ignored", JSON.stringify(fromBackup));
 
     // The list: every kind, newest first, unreadable points marked, nothing thrown.

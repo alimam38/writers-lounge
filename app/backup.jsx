@@ -98,10 +98,10 @@ export function BackupDialog({ title, onClose, onNotice, onRestored }) {
           <button type="button" className="x" aria-label="Close" onClick={onClose}><Close /></button>
         </div>
         <div className="settings-body">
-          <p className="sherpa-note">Your writing is kept in this browser only. A backup is one file with everything the studio keeps here: Episode 1, its title, notes, storyboard, story bible, plan and series map. Keep it somewhere safe; clearing the browser&apos;s data deletes the studio&apos;s copy.</p>
+          <p className="sherpa-note">Your writing is kept in this browser only. A backup is one file with everything the studio keeps here: every episode with its title, plan and status, your notes, storyboard and story bible. Keep it somewhere safe; clearing the browser&apos;s data deletes the studio&apos;s copy.</p>
           {empty
             ? <p className="sherpa-note">Nothing is saved in this browser yet.</p>
-            : <p className="sherpa-size" role="status"><b>{now.fileName}</b> <span>{formatBytes(now.bytes)}, {now.summary.words.toLocaleString("en-US")} words in Episode 1</span></p>}
+            : <p className="sherpa-size" role="status"><b>{now.fileName}</b> <span>{formatBytes(now.bytes)}, {now.summary.words.toLocaleString("en-US")} words across {now.summary.episodes === 1 ? "1 episode" : `${now.summary.episodes} episodes`}</span></p>}
           {now.warnings.length > 0 && <ul className="sherpa-warns">{now.warnings.map((w) => <li key={w} className="warn">{w}</li>)}</ul>}
           <div className="sherpa-actions">
             <button type="button" className="ep-btn on" disabled={empty} onClick={download}>Download backup (.json)</button>

@@ -1,6 +1,6 @@
 "use client";
 // The progression spine shown on the dashboard. Every rung's state comes from real
-// data: series existence, episode 1 status, and cumulative published words. The
+// data: series existence, episode 1 status, and published words across every episode. The
 // Contract and Earnings rungs are honest placeholders, locked and with no figures,
 // until a real signal exists.
 
@@ -14,7 +14,8 @@ const Lock = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
 );
 
-export function JourneyLadder({ seriesExists, ep1Published, publishedWords }) {
+// episodes and finished (complete or published), when given, are the totals across the series, shown above the ladder.
+export function JourneyLadder({ seriesExists, ep1Published, publishedWords, episodes, finished }) {
   const steps = [
     { key: "series", label: "Series created", done: seriesExists },
     { key: "ep1", label: "Episode 1 published", done: ep1Published },
@@ -29,6 +30,9 @@ export function JourneyLadder({ seriesExists, ep1Published, publishedWords }) {
   return (
     <section className="journey" aria-label="Your journey">
       <h2 className="journey-title">Your journey</h2>
+      {episodes != null && (
+        <p className="journey-sum">{episodes} episode{episodes === 1 ? "" : "s"}, {finished || 0} finished, {publishedWords.toLocaleString()} published words</p>
+      )}
       <ol className="ladder" role="list">
         {steps.map((s, i) => {
           const st = state(i);

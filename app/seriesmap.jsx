@@ -1,11 +1,12 @@
 "use client";
 // The series at a glance: published words against the milestone ladder, every episode as a card sized by its words,
-// the season arcs under them, and the writer's plan for episodes 2 and on as an editable list. Everything is drawn
-// as inline SVG in JSX. The rules (status, totals, scale, layout) live in lib/seriesmap.mjs; nothing here edits the
-// writer's text, and Episode 1 is shown read only.
+// the season arcs under them, and every episode as a row: open it, see its words and status, and plan the ones to come
+// (title, beat, arc). Everything is drawn as inline SVG in JSX. The rules (status, totals, scale, layout, moves) live
+// in lib/seriesmap.mjs; the page owns the episodes document and makes each change. Nothing here edits an episode's
+// text, and the first episode stays first and read only here while the co-writer link syncs episode 1 only.
 import { useRef } from "react";
 import { MILESTONES } from "./journey";
-import { cumulativePublished, scaleMax, milestoneFractions, milestoneLabel, draftQueue, sequenceWarnings, layoutCards } from "./lib/seriesmap.mjs";
+import { cumulativePublished, scaleMax, milestoneFractions, milestoneLabel, draftQueue, sequenceWarnings, layoutCards, moveIds } from "./lib/seriesmap.mjs";
 
 const W = 960;
 const PAD = 24;
@@ -20,12 +21,14 @@ const arcTitle = (a, i) => (typeof a === "string" ? a : a?.title) || `Arc ${i + 
 // Visible characters that fit a label of pixel width w (about 7px a character at the label size, 10px padding each side).
 const budget = (w) => Math.max(4, Math.floor((w - 20) / 7));
 const clip = (s, n) => (s.length > n ? s.slice(0, Math.max(1, n - 1)) + "…" : s);
+const openHref = (n) => `/create/episode/?n=${n}`;
 
-export default function SeriesMap({ episodes = [], arcs = [], onChangePlanned }) {
+// episodes: rows from episodesFromDoc (lib/seriesmap.mjs). onUpdate(id, patch) for title, beat, arc or status;
+// onAdd(); onRemove(id, force); onReorder(ids). The page saves each change and passes the new rows back.
+export default function SeriesMap({ episodes = [], arcs = [], onUpdate, onAdd, onRemove, onReorder }) {
   const rows = useRef({});
   const arcNames = [0, 1, 2, 3].map((i) => arcTitle(arcs[i], i));
-  const planned = episodes.filter((e) => e.n !== 1).map(({ id, n, title, beat, arc, status }) => ({ id, n, title, beat, arc, status }));
-  const emit = (list) => onChangePlanned && onChangePlanned(list.map((p, i) => ({ ...p, n: i + 2 })));
+  const ids = episodes.map((e) => e.id);
 
   const { total } = cumulativePublished(episodes);
   const max = scaleMax(total, MILESTONES);
@@ -47,21 +50,19 @@ export default function SeriesMap({ episodes = [], arcs = [], onChangePlanned })
   const bandsTop = CARD_H + 16;
   const trackH = 4 + bandsTop + bands.length * (BAND_H + BAND_GAP);
 
-  const focusRow = (id) => {
-    const el = rows.current[id];
-    if (!el) return;
-    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    el.focus({ preventScroll: true });
+  const update = (id, patch) => onUpdate && onUpdate(id, patch);
+  // The confirm stays. An episode with text says how many words go with it.
+  const remove = (e) => {
+    const name = e.title.trim() ? `“${e.title.trim()}”` : e.hasText ? `Episode ${e.n}` : "this planned episode";
+    const ask = e.hasText
+      ? `Remove ${name} from the series? Its ${e.words.toLocaleString()} ${e.words === 1 ? "word" : "words"} of text, its title and its beat are deleted. Download a backup first if you may want it back.`
+      : `Remove ${name} from the series map? Its title and beat are deleted.`;
+    if (window.confirm(ask) && onRemove) onRemove(e.id, e.hasText);
   };
-  const update = (id, patch) => emit(planned.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-  const remove = (id) => {
-    const p = planned.find((x) => x.id === id);
-    const name = p && p.title.trim() ? `“${p.title.trim()}”` : "this planned episode";
-    if (window.confirm(`Remove ${name} from the series map? Its title and beat are deleted.`)) emit(planned.filter((x) => x.id !== id));
-  };
-  const add = () => {
-    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-    emit([...planned, { id, n: planned.length + 2, title: "", beat: "", arc: 0, status: "planned" }]);
+  // The first episode stays first (pinned): the co-writer link syncs episode 1 by its place until the connector update.
+  const move = (id, delta) => {
+    const next = moveIds(ids, id, delta, { pinned: 1 });
+    if (next && onReorder) onReorder(next);
   };
 
   const label = (c) => `Episode ${c.n}, ${STATUS_LABEL[c.status] || c.status}, ${c.title || "Untitled"}`;
@@ -103,17 +104,9 @@ export default function SeriesMap({ episodes = [], arcs = [], onChangePlanned })
       <div className="smap-block">
         <div className="smap-scroll" role="group" tabIndex={0} aria-label="Episode track, scroll sideways on small screens">
         <svg className="smap-svg" viewBox={`0 0 ${W} ${trackH}`} aria-label="Episodes">
-          {cards.map((c) =>
-            c.n === 1 ? (
-              <a key={c.id} className={"smap-card " + c.status} href="/create/episode/" role="button" aria-label={label(c)}>{cardBody(c)}</a>
-            ) : (
-              <g key={c.id} className={"smap-card " + c.status} role="button" tabIndex={0} aria-label={label(c)}
-                onClick={() => focusRow(c.id)}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focusRow(c.id); } }}>
-                {cardBody(c)}
-              </g>
-            )
-          )}
+          {cards.map((c) => (
+            <a key={c.id} className={"smap-card " + c.status} href={openHref(c.n)} aria-label={`Open ${label(c)}`}>{cardBody(c)}</a>
+          ))}
           {bands.map((b) => {
             const y = 4 + bandsTop + b.row * (BAND_H + BAND_GAP);
             return (
@@ -150,7 +143,7 @@ export default function SeriesMap({ episodes = [], arcs = [], onChangePlanned })
                 <span className="smap-title">{e.title || "Untitled"}</span>
                 <span className={"smap-badge " + e.status}>{STATUS_LABEL[e.status]}</span>
                 <span className="smap-words">{e.words.toLocaleString()} words</span>
-                <a className="smap-open" href="/create/episode/">Open episode</a>
+                <a className="smap-open" href={openHref(1)}>Open episode</a>
               </li>
             ) : (
               <li key={e.id} className="smap-row" ref={(el) => { rows.current[e.id] = el; }} tabIndex={-1}>
@@ -160,16 +153,26 @@ export default function SeriesMap({ episodes = [], arcs = [], onChangePlanned })
                 <select className="smap-in" value={e.arc} aria-label={`Episode ${e.n} arc`} onChange={(ev) => update(e.id, { arc: Number(ev.target.value) })}>
                   {arcNames.map((name, i) => <option key={i} value={i}>{name}</option>)}
                 </select>
-                <select className="smap-in" value={PLANNED_STATUSES.includes(e.status) ? e.status : "planned"} aria-label={`Episode ${e.n} status`} onChange={(ev) => update(e.id, { status: ev.target.value })}>
-                  {PLANNED_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-                </select>
-                <button type="button" className="smap-btn" onClick={() => remove(e.id)}>Remove</button>
+                {e.hasText
+                  ? <span className={"smap-badge " + e.status}>{STATUS_LABEL[e.status]}</span>
+                  : (
+                    <select className="smap-in" value={PLANNED_STATUSES.includes(e.status) ? e.status : "planned"} aria-label={`Episode ${e.n} status`} onChange={(ev) => update(e.id, { status: ev.target.value })}>
+                      {PLANNED_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+                    </select>
+                  )}
+                <span className="smap-words">{e.words.toLocaleString()} words</span>
+                <span className="smap-actions">
+                  <a className="smap-open" href={openHref(e.n)} aria-label={`Open episode ${e.n}`}>Open</a>
+                  <button type="button" className="smap-btn" disabled={e.n <= 2} aria-label={`Move episode ${e.n} up`} onClick={() => move(e.id, -1)}>Up</button>
+                  <button type="button" className="smap-btn" disabled={e.n >= episodes.length} aria-label={`Move episode ${e.n} down`} onClick={() => move(e.id, 1)}>Down</button>
+                  <button type="button" className="smap-btn" onClick={() => remove(e)}>Remove</button>
+                </span>
               </li>
             )
           )}
         </ol>
-        {planned.length === 0 && <p className="smap-empty">Add a planned episode to see the series take shape.</p>}
-        <button type="button" className="smap-add" onClick={add}>Add planned episode</button>
+        {episodes.length <= 1 && <p className="smap-empty">Add a planned episode to see the series take shape.</p>}
+        <button type="button" className="smap-add" onClick={() => onAdd && onAdd()}>Add planned episode</button>
       </div>
     </section>
   );
