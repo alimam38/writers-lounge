@@ -49,14 +49,14 @@ export const CONTESTS = [
       "radial-gradient(45% 60% at 30% 40%, rgba(230,160,120,.7) 0%, rgba(230,160,120,0) 70%), linear-gradient(150deg, #3a2a4a 0%, #7a3a5a 60%, #d89a70 100%)",
   },
   {
-    days: 59,
+    days: 57,
     prize: "Win up to $4,000",
     tags: ["Fantasy", "Romantasy"],
     art:
       "radial-gradient(45% 60% at 70% 35%, rgba(180,230,190,.6) 0%, rgba(180,230,190,0) 70%), linear-gradient(150deg, #1a3a2a 0%, #3a7a5a 50%, #a8c890 100%)",
   },
   {
-    days: 59,
+    days: 57,
     prize: "Win up to $4,000",
     tags: ["System and Superpowers", "Fantasy"],
     art:
