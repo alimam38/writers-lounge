@@ -63,7 +63,7 @@ Tests, one npm script per file:
 
 **How the browser and the connector talk.** The studio calls `http://127.0.0.1:4723/series` with the header
 `x-storyline: 1` (`app/assistant-link.js:46`); the connector refuses a missing header or a non-local origin with 403.
-`GET /series?since=<version>&hash=<hash>` answers 204 only when both the version and the content hash match, so a
+`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:952`), so a
 file edited by hand at the same version still reaches the editor. The hash is FNV-1a over the board, bible, episodes
 and draft request. A PUT carries `base_version`; a mismatch is a 409 whose body is the whole series
 (`mcp/storyline-mcp.mjs:972`); over 2 MB is a 413.
@@ -110,7 +110,7 @@ older than this update. Six pages, each "orphan page" and "missing frontmatter":
 6. `docs/writing-studio-parity-spec.md`
 
 The owner's two untracked pages in `docs/handoffs/` add 4 more locally (16 in all). The same run reports 4 stale
-pages (`running` 9 commits, `recovery` 3, `0001-rule-of-truth-for-series-data` 3, `audio-style-rules` 2), 3
+pages (commit counts are docs-lint's own output, not recounted here: `running` 9 commits, `recovery` 3, `0001-rule-of-truth-for-series-data` 3, `audio-style-rules` 2), 3
 unverified pages with no code sources, and 34 notes.
 
 **`npm run lint:prose`:** Vale over `episodes/` and `drafts/` only (`.vale.ini`). Editorial, not part of the publish gate.
@@ -144,7 +144,7 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 
 | Risk | Evidence | Effect |
 |---|---|---|
-| History size grows with episodes | plan, "History size": about 12 KB per 2,000-word episode per entry, 20 entries; about 2.4 MB at 10 episodes | slower saves and link reads as series grow |
+| History size grows with episodes | plan, "History size": about 12 KB per 2,000-word episode per entry, 20 entries; about 2.4 MB at 10 episodes (estimated in the phase-2 plan, not measured) | slower saves and link reads as series grow |
 | 12 docs-lint problems | lint run above | the linter always fails, so a new problem is easy to miss |
 | Stale docs | lint: `running` 9 commits behind its `verified_at` d9a737e; `HANDOFF.md` still says Phase 2 is "awaiting review and merge" | readers act on outdated state |
 | Two linked tabs share one sync record | plan, "Known risks"; PR #12 "Known limits" | Notes overwritten by the last tab to save |
@@ -152,8 +152,8 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 | Phase-1 connectors can still write top-level fields | [[recovery]]: an old Claude window keeps writing `title` and `text`; each write adds a recovered episode | extra episodes the writer must clean up |
 | Co-author lines name different assistant models | trailers: f8adf4e "Claude Sonnet 5.5", 682269b "Claude Opus 5.5", ffad94a and b08339c "Claude Fable 5.1" | provenance and "independent review" claims are hard to audit |
 | No CI | no `.github/` | a PR can merge without the nine suites, the build or docs-lint having run |
-| Large PRs | PR #12: 2,239 insertions, 443 deletions in one commit | harder review; PRs 11 and 12 overlapped on `running.md`, `mcp/README.md`, `package.json` (PR #11 "Merge note") |
-| npm audit findings | `HANDOFF.md` open item 6: 3 issues (1 moderate, 2 high) | not verified: `npm audit` was not run for this brief |
+| Large PRs | PR #12: 2,239 insertions, 443 deletions in one commit | harder review; PRs 11 and 12 overlapped on `running.md` and `mcp/README.md` (PR #11 "Merge note") |
+| npm audit findings | `HANDOFF.md` open item 6: 3 issues (1 moderate, 2 high) | as `HANDOFF.md` records; not re-run for this brief |
 
 ## Recommendations, ranked by payoff over risk
 

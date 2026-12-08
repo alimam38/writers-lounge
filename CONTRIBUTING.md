@@ -77,7 +77,9 @@ are where a writer's words can be lost.
     environment variables; `.gitignore` already excludes `.env`, `.env.*`, `*.pem` and `*.key`. Name a variable
     (for example `POE_API_KEY`), never its value.
     Reason: the repo is shared with several tools and people, and a committed key is public for good.
-15. **The studio makes no model calls.** Model access belongs to the co-writer through the local connector only.
+15. **The browser studio makes no model calls.** The two model-access paths in the repo are the local connector (the
+    co-writer's own client talks to its model) and the eval capture command line (`app/lib/eval/capture.mjs`), which
+    reads `POE_API_KEY` from the environment; keys stay in user environment variables and never in the repo.
     Reason: a static site cannot keep a key secret (`HANDOFF.md`, "Deliberately out").
 
 ## Rules for AI assistants
@@ -102,6 +104,6 @@ are where a writer's words can be lost.
 
 - **Merge in dependency order, and rebase on `main` before merge.** Reason: PR #12 had to be rebased onto PR #11.
 - **One PR in flight per surface** (connector, studio, docs). Reason: PRs 11 and 12 both edited
-  `docs/operations/running.md`, `mcp/README.md` and `package.json` (PR #11, "Merge note").
+  `docs/operations/running.md` and `mcp/README.md` (PR #11, "Merge note").
 - **Merge with a merge commit, after checks and review; pushing deploys nothing** (`HANDOFF.md`, "GitHub flow").
   Reason: the history then shows each PR as one unit.

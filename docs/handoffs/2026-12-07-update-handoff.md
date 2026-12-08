@@ -50,10 +50,10 @@ No connector or studio code changed in this PR.
 
 - **Docs and tooling**
   - `HANDOFF.md`: rewritten for the product as it ran after PRs 1 to 10.
-  - `docs/concepts/episode-architecture.md`, `docs/reference/cliffhanger-ledger.md`,
-    `docs/concepts/dopamine-and-stakes.md`, `docs/raw/serialized-audio-framework.md`: episode length now reads
-    1,500 to 1,800 words (about 11 to 15 minutes); the hook rotation and paywall rules are marked as house rules
-    (unverified).
+  - `docs/concepts/episode-architecture.md` and `docs/raw/serialized-audio-framework.md`: episode length now reads
+    1,500 to 1,800 words (about 11 to 15 minutes at 120 to 140 words a minute). `docs/reference/cliffhanger-ledger.md`
+    and `docs/concepts/dopamine-and-stakes.md` carry no length band; they received "(unverified)" markers on the
+    hook rotation, paywall and payoff rules as house rules.
   - `docs/CLAUDE.md`: the change table says what the publish gate and the eval check today, and marks pacing, hook
     rotation and audio style as intended checks, not yet implemented.
   - `.vale.ini`, six rules in `styles/StorylineAudio/`, `scripts/lint-prose.mjs` and the `lint:prose` script in
@@ -184,7 +184,7 @@ where the account can still create files in a denied folder (`mcp/README.md`, "C
 - **Two linked tabs share one sync record.** Each tab keeps its own baselines and Notes in memory and both write
   `storyline-link-sync`; Notes is written by whichever tab saves last. Predates this work. Owner decision open.
 - **History grows per episode.** Each of the 20 history entries copies the whole series: about 12 KB per 2,000-word
-  episode per entry, so about 2.4 MB for 10 such episodes (plan, "History size"). The 2 MB cap is per PUT, not per
+  episode per entry, so about 2.4 MB for 10 such episodes (estimated in the phase-2 plan, not measured; plan, "History size"). The 2 MB cap is per PUT, not per
   file.
 - **The migration id is not stable when the pre-migration copy fails.** Each read migrates again with a new id, so
   the link reconnects every second and its PUTs fail until the folder is writable. Loss-free, noisy. Owner decision
@@ -192,6 +192,8 @@ where the account can still create files in a denied folder (`mcp/README.md`, "C
 - **Order travels from the studio only.** The connector has no reorder tool.
 - **`HANDOFF.md` was not updated for the merges.** At 50dfd6c it still says it was rewritten "from `main` at 2681cad",
   that "All ten PRs are merged", and lists Phase 2 as "awaiting review and merge".
+- **`lint:prose` has nothing to lint yet.** The `episodes/` and `drafts/` folders do not exist, so the script has no
+  files until a manuscript is saved there, and Vale is not installed on the owner's machine.
 - **The owner's style-gate work is uncommitted and untested.** In the working tree, not in git:
   `app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, two pages in `docs/handoffs/`,
   `scripts/_superseded/`, `docs/reference/_superseded/`, and an edit to `docs/reference/audio-style-rules.md`. No
