@@ -55,7 +55,7 @@ Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full
 
 ## GitHub flow
 
-`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. All ten PRs are merged:
+`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. All twelve PRs are merged:
 
 1. #1 (12 Nov): the studio, the co-writer layer, governance rules and the eval harness
 2. #2 (14 Nov): eval model-capture tool and the docs wiki
@@ -67,6 +67,8 @@ Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full
 8. #8 (7 Dec): many episodes per series, Phase 1 (browser side)
 9. #9 (7 Dec): the owner's serialized-audio docs
 10. #10 (7 Dec): two home-page tweaks from the Dropbox copy
+11. #11 (7 Dec): docs and housekeeping
+12. #12 (7 Dec): multi-episode Phase 2 (the connector holds many episodes, the link syncs every episode by id, restore parts per episode, schema 2 backups as restore sources)
 
 ## Deliberately out
 
@@ -77,10 +79,13 @@ Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full
 
 ## Open items and risks
 
-1. **Multi-episode Phase 2 is awaiting review and merge** (branch `feat/multi-episode-phase2`): the connector holding many episodes, the link syncing every episode by id, restore parts per episode, schema 2 backups as restore sources. Plan and known limits: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`. Owner decisions open: two linked tabs share one sync record, so Notes can be overwritten by the last tab (predates this work); the migrated episode's id is not stable when the pre-migration copy can't be written.
+1. **Owner decisions still open from Phase 2** (merged in #12; plan and known limits: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`): two linked tabs share one sync record, so Notes can be overwritten by the last tab (predates this work); the migrated episode's id is not stable when the pre-migration copy can't be written.
 2. **The PR #9 assessment items** (episode length, what the gate and eval really check, cliffhanger and paywall rules as house rules): fixed on `chore/repo-assessment-fixes`, awaiting review and merge.
 3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`): added on the same branch. An editorial lint for exported episodes and docs, not part of the browser publish gate. Install Vale to use it.
 4. **Contest pipeline** (brief schema, scheduler, pace card): planned in `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo. Not started.
 5. **GoDaddy deploy is pending** on the owner's side (Connect GitHub, Import and Deploy; steps in `docs/operations/running.md`). Updates are manual (Pull from GitHub, then Publish Now).
 6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp is fixed by `npm audit fix`. Both affect the build, not the pages in `out/`. Not applied.
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
+8. **The owner's uncommitted style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the `_superseded/` folders, the two owner handoff pages): needs tests behind an npm script and frontmatter before it can be committed.
+
+For a new developer: start with `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations).

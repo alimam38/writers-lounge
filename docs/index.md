@@ -16,6 +16,8 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 
 ## architecture
 
+- [[engineering-brief-2026-12-07]] -- engineering brief: the state of the repo at 50dfd6c, quality gates, risks and ranked recommendations.
+
 ## subsystems
 
 ## decisions
@@ -33,6 +35,12 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 - [[recovery]] -- for the writer: every loss scenario with steps, the connector's files, and the sentences to type to Claude.
 
 ## history
+
+- [[2026-12-07-update-handoff]] -- handoff for the development team: what PRs 11 and 12 changed, behaviour changes, test counts, open decisions.
+
+## Working together
+
+- [CONTRIBUTING.md](../CONTRIBUTING.md) (repo root) -- how the development and engineering teams work together: branches, PR checks, the data-loss surface, secrets, roles.
 
 ## Design notes (not yet wiki pages)
 

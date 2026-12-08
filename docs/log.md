@@ -75,3 +75,5 @@ Append-only. Newest entries at the bottom.
   the link syncs every episode by id (`app/lib/link-merge.mjs`); restore parts `episodes` and `episode:<id>`.
 - `operations/running.md` ("Many episodes in the connector", section 4 counts) and `operations/recovery.md` (files
   table, older-connector paragraph) updated; plan: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`.
+
+## [2026-12-07] grow | update handoff, engineering brief and CONTRIBUTING.md (branch `docs/update-handoff-and-engineering-brief`, verified at 50dfd6c)
