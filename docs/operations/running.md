@@ -351,7 +351,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 `node app/lib/eval/run.mjs <file>` re-scores a saved run.
 
 > ⚠️ `capture.mjs` exits 0 even when the scorecard says CONCERN — it is a *measurement*
-> tool, not a pass/fail gate. Read the scorecard, not just the exit code. The CI gate is
+> tool, not a pass/fail gate. Read the scorecard, not just the exit code. The eval gate (run locally; there is no CI workflow yet) is
 > `npm run test:eval`, which does exit non-zero on failure.
 
 > ⚠️ The key is read from the env var and only ever enters the `Authorization` header —
