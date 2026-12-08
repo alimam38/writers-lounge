@@ -13,11 +13,11 @@ Rewritten 7 December 2026, from `main` at 2681cad plus the branch `chore/repo-as
 | Dashboard | Storyboard and series cards: **Series map** (every episode, words, status), **Backup** (download and restore), **Export for Sherpa** (a Markdown story pack) |
 | Episode editor | `/create/episode/?n=2` opens Episode 2. Write or draft, storyboard tab, feedback review and the publish gate, voice picker, vertical-cut (9:16) plan, notes, settings |
 
-- **Many episodes per series** live in one browser document (`storyline-series`). The map adds, orders and removes them; Episode 1 stays pinned first for now.
-- **The connector** (`mcp/storyline-mcp.mjs`, guide `mcp/README.md`) lets Claude read and edit your story with the editor in step. It has 12 actions: read the series, update the storyboard, rename the episode, write or append, replace one passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the plan, list restore points, and restore (only when you ask, after a dry run and your typed RESTORE). It runs on this computer only (127.0.0.1, port 4723).
+- **Many episodes per series** live in one browser document (`storyline-series`). The map adds, orders and removes them; any episode can be moved, Episode 1 included.
+- **The connector** (`mcp/storyline-mcp.mjs`, guide `mcp/README.md`) lets Claude read and edit your story with the editor in step. It has 14 actions: read the series, list the episodes, choose the current one, update the storyboard, rename an episode, write or append, replace one passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the plan, list restore points, and restore (only when you ask, after a dry run and your typed RESTORE). It holds every episode (`series.json` migrated once, keeping `series.pre-migration-<time>.json`; words an older connector left outside the episodes are recovered into an episode of their own, keeping `series.pre-recovery-<time>.json`), and with more than one episode its write actions need the episode named. It runs on this computer only (127.0.0.1, port 4723).
 - **The rule of truth** (`docs/decisions/0001-rule-of-truth-for-series-data.md`): with the assistant link off, the browser is the record; with it on, the connector's file is the record for what it syncs and version numbers decide. A differing episode text or title is copied into Notes, never lost.
 - **Backups and recovery:** the dashboard Backup, and the connector's `series.bak`, daily snapshots and 20-version history in `%USERPROFILE%\.storyline\`. Every loss case, with the exact sentences to type to Claude, is in `docs/operations/recovery.md`.
-- The co-writer link syncs **Episode 1 only** until Phase 2 (see open items).
+- The co-writer link syncs **every episode by id**: the open episode as you type, a closed one changed in another tab at the next check (Phase 2, `docs/plans/2026-12-07-multi-episode-phase2/plan.md`).
 
 ## How to run it
 
@@ -31,7 +31,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `docs/` and any `.md` you name; needs Vale installed, else says so and exits 0 |
-| `test:mcp` | Connector and restore: 118 checks (117 with no network) |
+| `test:mcp` | Connector, episodes and restore: 145 checks (144 with no network) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
@@ -39,7 +39,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:pack` | Export for Sherpa pack builder: 63 |
 | `test:store` | Browser storage registry: 62 |
 | `test:backup` | Backup files and restore diff: 56 |
-| `test:series` | Episodes document and its migration: 67 |
+| `test:series` | Episodes document, its migration and the link merge: 87 |
 
 Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full process sheet: `docs/operations/running.md`.
 
@@ -77,7 +77,7 @@ Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full
 
 ## Open items and risks
 
-1. **Multi-episode Phase 2 is in progress** (branch `feat/multi-episode-phase2`, its own worktree): the connector holding many episodes, the link syncing the open episode, restoring schema 2 backups. Plan: `docs/plans/2026-12-02-multi-episode/plan.md`.
+1. **Multi-episode Phase 2 is awaiting review and merge** (branch `feat/multi-episode-phase2`): the connector holding many episodes, the link syncing every episode by id, restore parts per episode, schema 2 backups as restore sources. Plan and known limits: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`. Owner decisions open: two linked tabs share one sync record, so Notes can be overwritten by the last tab (predates this work); the migrated episode's id is not stable when the pre-migration copy can't be written.
 2. **The PR #9 assessment items** (episode length, what the gate and eval really check, cliffhanger and paywall rules as house rules): fixed on `chore/repo-assessment-fixes`, awaiting review and merge.
 3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`): added on the same branch. An editorial lint for exported episodes and docs, not part of the browser publish gate. Install Vale to use it.
 4. **Contest pipeline** (brief schema, scheduler, pace card): planned in `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo. Not started.

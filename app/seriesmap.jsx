@@ -3,7 +3,8 @@
 // the season arcs under them, and every episode as a row: open it, see its words and status, and plan the ones to come
 // (title, beat, arc). Everything is drawn as inline SVG in JSX. The rules (status, totals, scale, layout, moves) live
 // in lib/seriesmap.mjs; the page owns the episodes document and makes each change. Nothing here edits an episode's
-// text, and the first episode stays first and read only here while the co-writer link syncs episode 1 only.
+// text. Every episode can be moved or removed (the link matches episodes by id since phase 2); removing one with text
+// asks first, and the last episode can't be removed.
 import { useRef } from "react";
 import { MILESTONES } from "./journey";
 import { cumulativePublished, scaleMax, milestoneFractions, milestoneLabel, draftQueue, sequenceWarnings, layoutCards, moveIds } from "./lib/seriesmap.mjs";
@@ -59,9 +60,8 @@ export default function SeriesMap({ episodes = [], arcs = [], onUpdate, onAdd, o
       : `Remove ${name} from the series map? Its title and beat are deleted.`;
     if (window.confirm(ask) && onRemove) onRemove(e.id, e.hasText);
   };
-  // The first episode stays first (pinned): the co-writer link syncs episode 1 by its place until the connector update.
   const move = (id, delta) => {
-    const next = moveIds(ids, id, delta, { pinned: 1 });
+    const next = moveIds(ids, id, delta);
     if (next && onReorder) onReorder(next);
   };
 
@@ -136,40 +136,30 @@ export default function SeriesMap({ episodes = [], arcs = [], onUpdate, onAdd, o
 
       <div className="smap-listwrap">
         <ol className="smap-list">
-          {episodes.map((e) =>
-            e.n === 1 ? (
-              <li key={e.id} className="smap-row fixed" ref={(el) => { rows.current[e.id] = el; }} tabIndex={-1}>
-                <span className="smap-n">EP 1</span>
-                <span className="smap-title">{e.title || "Untitled"}</span>
-                <span className={"smap-badge " + e.status}>{STATUS_LABEL[e.status]}</span>
-                <span className="smap-words">{e.words.toLocaleString()} words</span>
-                <a className="smap-open" href={openHref(1)}>Open episode</a>
-              </li>
-            ) : (
-              <li key={e.id} className="smap-row" ref={(el) => { rows.current[e.id] = el; }} tabIndex={-1}>
-                <span className="smap-n">EP {e.n}</span>
-                <input className="smap-in title" type="text" value={e.title} placeholder="Episode title" aria-label={`Episode ${e.n} title`} onChange={(ev) => update(e.id, { title: ev.target.value })} />
-                <input className="smap-in beat" type="text" value={e.beat} placeholder="What this episode has to do" aria-label={`Episode ${e.n} beat`} onChange={(ev) => update(e.id, { beat: ev.target.value })} />
-                <select className="smap-in" value={e.arc} aria-label={`Episode ${e.n} arc`} onChange={(ev) => update(e.id, { arc: Number(ev.target.value) })}>
-                  {arcNames.map((name, i) => <option key={i} value={i}>{name}</option>)}
-                </select>
-                {e.hasText
-                  ? <span className={"smap-badge " + e.status}>{STATUS_LABEL[e.status]}</span>
-                  : (
-                    <select className="smap-in" value={PLANNED_STATUSES.includes(e.status) ? e.status : "planned"} aria-label={`Episode ${e.n} status`} onChange={(ev) => update(e.id, { status: ev.target.value })}>
-                      {PLANNED_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-                    </select>
-                  )}
-                <span className="smap-words">{e.words.toLocaleString()} words</span>
-                <span className="smap-actions">
-                  <a className="smap-open" href={openHref(e.n)} aria-label={`Open episode ${e.n}`}>Open</a>
-                  <button type="button" className="smap-btn" disabled={e.n <= 2} aria-label={`Move episode ${e.n} up`} onClick={() => move(e.id, -1)}>Up</button>
-                  <button type="button" className="smap-btn" disabled={e.n >= episodes.length} aria-label={`Move episode ${e.n} down`} onClick={() => move(e.id, 1)}>Down</button>
-                  <button type="button" className="smap-btn" onClick={() => remove(e)}>Remove</button>
-                </span>
-              </li>
-            )
-          )}
+          {episodes.map((e) => (
+            <li key={e.id} className="smap-row" ref={(el) => { rows.current[e.id] = el; }} tabIndex={-1}>
+              <span className="smap-n">EP {e.n}</span>
+              <input className="smap-in title" type="text" value={e.title} placeholder="Episode title" aria-label={`Episode ${e.n} title`} onChange={(ev) => update(e.id, { title: ev.target.value })} />
+              <input className="smap-in beat" type="text" value={e.beat} placeholder="What this episode has to do" aria-label={`Episode ${e.n} beat`} onChange={(ev) => update(e.id, { beat: ev.target.value })} />
+              <select className="smap-in" value={e.arc} aria-label={`Episode ${e.n} arc`} onChange={(ev) => update(e.id, { arc: Number(ev.target.value) })}>
+                {arcNames.map((name, i) => <option key={i} value={i}>{name}</option>)}
+              </select>
+              {e.hasText
+                ? <span className={"smap-badge " + e.status}>{STATUS_LABEL[e.status]}</span>
+                : (
+                  <select className="smap-in" value={PLANNED_STATUSES.includes(e.status) ? e.status : "planned"} aria-label={`Episode ${e.n} status`} onChange={(ev) => update(e.id, { status: ev.target.value })}>
+                    {PLANNED_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+                  </select>
+                )}
+              <span className="smap-words">{e.words.toLocaleString()} words</span>
+              <span className="smap-actions">
+                <a className="smap-open" href={openHref(e.n)} aria-label={`Open episode ${e.n}`}>Open</a>
+                <button type="button" className="smap-btn" disabled={e.n <= 1} aria-label={`Move episode ${e.n} up`} onClick={() => move(e.id, -1)}>Up</button>
+                <button type="button" className="smap-btn" disabled={e.n >= episodes.length} aria-label={`Move episode ${e.n} down`} onClick={() => move(e.id, 1)}>Down</button>
+                <button type="button" className="smap-btn" disabled={episodes.length <= 1} aria-label={`Remove episode ${e.n}`} onClick={() => remove(e)}>Remove</button>
+              </span>
+            </li>
+          ))}
         </ol>
         {episodes.length <= 1 && <p className="smap-empty">Add a planned episode to see the series take shape.</p>}
         <button type="button" className="smap-add" onClick={() => onAdd && onAdd()}>Add planned episode</button>

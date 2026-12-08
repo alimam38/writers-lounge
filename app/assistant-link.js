@@ -3,38 +3,50 @@
 import { useEffect, useRef, useState } from "react";
 import { KEYS, write } from "./store.js";
 import { boardKey } from "./lib/store-core.mjs";
+import { projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, episodeFp, linkUrlFrom, LINK_URL as CONNECTOR_URL } from "./lib/link-merge.mjs";
 
-// The editor's side of the Storyline connector. When the writer switches it on, the editor and
-// the connector (started by their AI assistant) keep one copy of the series in step. One loop
-// does both directions, so they never cross:
-// - the writer's changes (the episode, its title and the story bible) are sent once they pause
-//   typing, with the version they were made on;
-// - otherwise the editor asks for the assistant's changes about once a second. Besides the
-//   episode these carry the assistant's review of the draft, which the editor shows as it came.
-// If the assistant changed the story in between, the connector refuses the writer's send; the
-// editor then shows the assistant's version and copies the writer's text and title into Notes.
-// Only those two are copied: a storyboard the connector replaces is kept as the previous storyboard
-// (storyline-storyboard-prev), and nothing else of the writer's is copied anywhere.
-// If the connector's file went back to an older version, or changed without a new version (restored
-// or edited by hand), the editor does not simply take it: it reconnects, and the connect rule below
-// decides (the writer's words win when the connector still holds what the editor last sent).
-// If only the bible or the review moved (the text and title did not), nothing is replaced:
-// the editor takes the news and sends the writer's words again on the new version. The connector
-// only answers this computer (see mcp/storyline-mcp.mjs).
-// The same loop carries the writer's episode plan and their draft request. The plan goes one way:
-// the editor sends it when the writer chooses a new one, and a plan the co-writer revised with
-// set_plan stands until then (the editor's outline is built from the writer's own idea, so it
-// cannot take the co-writer's in). The draft request goes both ways: the editor sends it, or null
-// to cancel it, and takes the connector's null when the co-writer's write_episode fulfils it.
+// The editor's side of the Storyline connector. When the writer switches it on, the editor and the connector (started
+// by their AI assistant) keep one copy of the series in step. One loop does both directions, so they never cross.
+//
+// The OPEN episode (by its id) is synced as phase 1 synced episode 1:
+// - the writer's changes (its text, title and plan, the story bible, the draft request) are sent once they pause
+//   typing (700 ms), with the version they were made on;
+// - otherwise the editor asks for the assistant's changes about once a second. Besides the episode these carry the
+//   assistant's review of it, which the editor shows as it came;
+// - if the assistant changed the open episode in between, the connector refuses the send; the editor then shows the
+//   assistant's version and copies the writer's text and title into Notes (lib/link-merge.mjs openOnRefusal). A
+//   refusal caused by anything else (another episode, the bible, a review) replaces nothing: the writer's words go
+//   again on the new version; a refusal whose series no longer has the open episode reconnects, and the connect rule
+//   sends the episode back;
+// - on connecting, the connect rule decides (openOnConnect): the writer's words win when the connector has none for
+//   this episode or still holds what this browser last sent; otherwise the connector's copy is shown and the
+//   writer's differing words go to Notes.
+// Every other episode is matched by id (lib/link-merge.mjs mergeEpisodesFromConnector): a change the assistant made
+// to one the writer is not editing is adopted into the episodes document; one changed on both sides takes the
+// assistant's and keeps this browser's text in Notes; an episode new on the connector is added here; one this browser
+// changed (another tab) is sent; one removed here is removed there; one the connector dropped is kept here with a
+// notice. On the first link the connector's one provisional episode (a blank series, or the phase-1 file migrated)
+// takes this browser's first episode's id (rekey), and every episode it lacks is sent; a browser that starts empty
+// (one blank episode) instead takes the connector's episodes, drops the blank one and opens the connector's current.
+// A storyboard the connector replaces is kept as the previous storyboard (storyline-storyboard-prev). If the
+// connector's file went back to an older version, or changed without a new version (restored or edited by hand), the
+// editor reconnects and the connect rule decides. The connector only answers this computer (mcp/storyline-mcp.mjs).
+// The plan goes one way: the editor sends the open episode's plan when the writer chooses a new one, and a plan the
+// co-writer revised with set_plan stands until then. The draft request (one for the series, naming its episode) goes
+// both ways: the editor sends it, or null to cancel it, and takes the connector's null when the co-writer's
+// write_episode fulfils it.
 
-// The title a new episode starts with is not the writer's words, so it is never copied to Notes.
-const isDefaultTitle = (t) => typeof t !== "string" || !t.trim() || t.trim() === "Untitled Episode";
 export const LINK_KEY = KEYS.assistantLink;
-export const LINK_URL = "http://127.0.0.1:4723/series";
+export const LINK_URL = CONNECTOR_URL;
+// For test runs only, storyline-link-url can point the link at another loopback port (linkUrlFrom refuses anything else).
+const linkUrl = () => { try { return linkUrlFrom(localStorage.getItem(KEYS.linkUrl)); } catch { return LINK_URL; } };
 const LOOP_MS = 1000;
 const RETRY_MS = 3000;
 const QUIET_MS = 700; // send after the writer has paused this long
 const HEADERS = { "x-storyline": "1" };
+// A title as the connector stores it (trimmed, at most 120 characters, a blank one the default), so a title the
+// writer is still typing (a trailing space) never reads as the assistant changing it.
+const T = (t) => { const x = typeof t === "string" ? t.trim().slice(0, 120) : ""; return x || "Untitled Episode"; };
 
 // The link's heartbeat: when the connector last answered (any 2xx), the version it reported, and when that
 // version last changed. Read with getLinkBeat(); a component that shows it ticks on its own timer, so the
@@ -52,7 +64,7 @@ function clearBeat() { beat.lastOkAt = null; beat.lastVersion = null; beat.versi
 // when both match, so a file that changed without a new version still comes across.
 async function getSeries(since, hash) {
   const q = since == null ? "" : `?since=${since}` + (hash ? `&hash=${encodeURIComponent(hash)}` : "");
-  const r = await fetch(LINK_URL + q, { headers: HEADERS, cache: "no-store" });
+  const r = await fetch(linkUrl() + q, { headers: HEADERS, cache: "no-store" });
   if (r.status === 204) { noteOk(); return null; }
   if (!r.ok) throw new Error(`link ${r.status}`);
   const data = await r.json();
@@ -60,13 +72,11 @@ async function getSeries(since, hash) {
   return data;
 }
 async function putSeries(body) {
-  const r = await fetch(LINK_URL, { method: "PUT", headers: { ...HEADERS, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(linkUrl(), { method: "PUT", headers: { ...HEADERS, "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (r.ok) noteOk(data && data.version);
   return { status: r.status, data };
 }
-
-const hasStory = (x) => !!(x && x.text && x.text.trim());
 
 // A request this browser kept for more than a day, while the connector holds none, is stale: the connector is
 // the source of truth, so on connecting it is dropped here instead of being sent across again.
@@ -96,58 +106,86 @@ export const sameBible = (a, b) => JSON.stringify(cleanBible(a)) === JSON.string
 // The plan and the draft request are compared as JSON text (missing reads as null).
 const asJson = (v) => JSON.stringify(v ?? null);
 const UNSENT = "\u0000unsent"; // never equals JSON text, so the next turn sends the writer's value
-// What the connector last had of the plan and the request is kept in this browser too, so after a reload
-// the editor still knows a request it holds was already sent (and fulfilled, if the connector now says null)
-// rather than sending it again.
-// boardJ is the storyboard the connector last had (boardKey), so a board the writer changed since (a new chat) is
-// known as unsent and kept when the connector's board comes in.
+// What the connector last had is kept in this browser too (storyline-link-sync), so after a reload the editor still
+// knows: drJ, the draft request; boardJ, the storyboard (boardKey); plans, each episode's plan by id; eps, each
+// episode's fingerprint by id (lib/link-merge.mjs episodeFp; null before the first link); kept, the episodes the
+// connector dropped that are kept here; seen, { id, fp }: the open episode as the episodes document stored it when the
+// record was written (lib/link-merge.mjs openOnConnect heldSeen). A record from the phase-1 link (planJ for episode 1,
+// no eps) still reads.
 const SYNC_KEY = KEYS.linkSync;
 function loadSync() {
   try {
     const v = JSON.parse(localStorage.getItem(SYNC_KEY) || "null");
-    return v && typeof v === "object" && typeof v.planJ === "string" && typeof v.drJ === "string" ? v : null;
+    if (!v || typeof v !== "object" || typeof v.drJ !== "string") return null;
+    return {
+      drJ: v.drJ, boardJ: typeof v.boardJ === "string" ? v.boardJ : undefined,
+      plans: v.plans && typeof v.plans === "object" ? v.plans : {}, planJ1: typeof v.planJ === "string" ? v.planJ : undefined,
+      eps: v.eps && typeof v.eps === "object" ? v.eps : null, kept: Array.isArray(v.kept) ? v.kept : [],
+      seen: v.seen && typeof v.seen === "object" && typeof v.seen.id === "string" && typeof v.seen.fp === "number" ? v.seen : null,
+    };
   } catch { return null; }
 }
 function saveSync(v) {
-  write(SYNC_KEY, { planJ: v.planJ, drJ: v.drJ, ...(typeof v.boardJ === "string" ? { boardJ: v.boardJ } : {}) });
+  write(SYNC_KEY, { drJ: v.drJ, ...(typeof v.boardJ === "string" ? { boardJ: v.boardJ } : {}), plans: v.plans || {}, eps: v.eps || null, kept: v.kept || [], ...(v.seen ? { seen: v.seen } : {}) });
 }
+// A bookkeeping record with some episodes forgotten (a remove that landed).
+const forget = (base, ids) => { const B = { ...(base || {}) }; for (const id of ids || []) delete B[id]; return B; };
 
-// Returns the link's status: off | connecting | linked | waiting (the connector isn't running).
-// apply(s) takes the connector's whole story (episode, title, storyboard, bible, review).
-// ingest(s) takes only what is not the episode: it is used where the writer's own words are the
-// newest, so their text and title must not be touched.
-// apply and ingest also carry draftRequest (the connector's, or null) when the editor should take it;
-// it is left out (undefined) while the writer has a request or a cancel the connector hasn't had yet.
-// They carry boardUnsent: true when the connector's board differs from a board the writer changed since the
-// connector last had one, so the page keeps the writer's board as the previous storyboard before replacing it.
-// keepInNotes(text, why, title) copies the writer's text (when there is some) and title (when given) into Notes.
-export function useAssistantLink({ enabled, paused, text, title, board, bible, aiReview, plan, draftRequest, apply, ingest, keepInNotes, notice }) {
+// Returns the link's status: off | connecting | linked | waiting (the connector isn't running, or is too old).
+// openId: the open episode's id. readEpisodes(): the episodes document's episodes as stored now (null when it can't be
+// read: then only the open episode is synced). apply(s) takes the connector's story projected on the open episode
+// (its text, title, review, plus the storyboard, bible and draft request). ingest(s) takes only what is not the open
+// episode's text and title. applyEpisodes({ adopt, add }) writes other episodes into the document and returns true
+// when it was stored. apply and ingest carry draftRequest (the connector's, or null) when the editor should take it;
+// it is left out (undefined) while the writer has a request or a cancel the connector hasn't had yet. They carry
+// boardUnsent: true when the connector's board differs from a board the writer changed since the connector last had
+// one, so the page keeps the writer's board as the previous storyboard before replacing it.
+// keepInNotes(text, why, title) copies text (when there is some) and a title (when given) into Notes.
+// takeConnector({ drop, add, open }) replaces a blank start with the connector's episodes in the document (true when
+// stored; it refuses if the blank episode has gained text, a plan or a title meanwhile); openEpisode(id) then opens one.
+export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, title, board, bible, aiReview, plan, draftRequest, apply, ingest, applyEpisodes, takeConnector, openEpisode, keepInNotes, notice }) {
   const [status, setStatus] = useState("off");
   const version = useRef(null);
   const hash = useRef(null); // the connector's content hash for that version (null with an older connector)
-  // { text, title, bible, planJ, drJ, boardJ } as the connector last had it (bible as cleanBible keeps it; the plan
-  // and the draft request as JSON text, or UNSENT when the writer's value still has to go across)
+  // { text, title } of the open episode, bible, planJ (the open episode's plan), drJ, boardJ as the connector last had
+  // them (the plan and the request as JSON text, or UNSENT when the writer's value still has to go across), plans,
+  // eps and kept as in storyline-link-sync.
   const synced = useRef(null);
+  const remoteEps = useRef(null); // the connector's episodes as last read
+  const needFull = useRef(false); // after a send, read the whole series once (the other episodes as the connector has them)
   const lastEdit = useRef(0);
   const latest = useRef({});
   latest.current = { text, title, board, bible, aiReview, plan, draftRequest, paused };
   const cb = useRef({});
-  cb.current = { apply, ingest, keepInNotes, notice };
+  cb.current = { apply, ingest, applyEpisodes, takeConnector, openEpisode, keepInNotes, notice, readEpisodes };
 
   useEffect(() => { lastEdit.current = Date.now(); }, [text, title, bible, plan, draftRequest]);
 
   useEffect(() => {
-    if (!enabled) { setStatus("off"); version.current = null; clearBeat(); return; }
+    if (!enabled || !openId) { setStatus("off"); version.current = null; clearBeat(); return; }
     let stop = false;
     let timer;
+    let oldWarned = false;
+
+    const docEps = () => {
+      const list = cb.current.readEpisodes ? cb.current.readEpisodes() : null;
+      return Array.isArray(list) ? list.map((e) => ({ id: e.id, title: e.title, text: e.text, plan: e.plan ?? null })) : null;
+    };
+    // The open episode as the document stores it now, so a reload can tell a stored text that lagged the last send.
+    const seenNow = () => {
+      const e = (docEps() || []).find((x) => x.id === openId);
+      return e ? { id: openId, fp: episodeFp({ title: T(e.title), text: e.text }) } : null;
+    };
+    const record = () => ({ drJ: synced.current.drJ, boardJ: synced.current.boardJ, plans: { ...(synced.current.plans || {}), [openId]: synced.current.planJ }, eps: synced.current.eps, kept: synced.current.kept, seen: seenNow() });
+    const persist = () => saveSync(record());
+    const openItem = (local, withPlan) => ({ id: openId, title: T(local.title), text: local.text, ...(withPlan ? { plan: local.plan ?? null } : {}) });
+    const itemsFor = (ids, list) => ids.map((id) => list.find((e) => e.id === id)).filter(Boolean).map((e) => ({ id: e.id, title: e.title, text: e.text }));
 
     // The connector's bible reaches the page only if the writer has no bible edits it hasn't seen
     // yet. Otherwise it would overwrite them; they stay, and the next send carries them across.
     const unsentBible = () => !!synced.current && !sameBible(latest.current.bible, synced.current.bible);
     // Likewise the writer's draft request (or their cancel) that hasn't gone across wins over the connector's.
     const unsentRequest = () => !!synced.current && asJson(latest.current.draftRequest) !== synced.current.drJ;
-    // The connector's story as the editor takes it: the bible and the draft request only when the writer has
-    // nothing newer of their own. The plan is never taken in (see above), so it is left out.
     // The writer's board is unsent when it has answers, differs from the incoming one, and is not the board the
     // connector last had. With no record of that (a first link), any differing board of the writer's counts.
     const unsentBoard = (incoming) => {
@@ -158,65 +196,140 @@ export function useAssistantLink({ enabled, paused, text, title, board, bible, a
     };
     const taken = (s, keepBible, keepRequest, boardUnsent = false) => ({ ...s, plan: undefined, bible: keepBible ? undefined : s.bible, draftRequest: keepRequest ? undefined : s.draftRequest ?? null, boardUnsent });
 
+    // The other episodes: merge the connector's list into the document (adopt, add, Notes, notices) and keep what is
+    // left to send. Returns the merge (its push, remove and order are sent by the caller), or null when the document
+    // can't be read. When the document refuses the write, the bookkeeping for those episodes is not moved, so they are
+    // neither sent back over the assistant's change nor marked as had.
+    const mergeOthers = (remote, { say = true, by = "assistant" } = {}) => {
+      const list = docEps();
+      if (!list) return null;
+      const before = synced.current.eps;
+      const m = mergeEpisodesFromConnector({ local: list, remote, openId, base: before, kept: synced.current.kept || [] });
+      const numberIn = (id, arr) => arr.findIndex((e) => e.id === id) + 1;
+      if (m.adopt.length || m.add.length) {
+        const ok = cb.current.applyEpisodes({ adopt: m.adopt, add: m.add });
+        if (!ok) {
+          for (const e of [...m.adopt, ...m.add]) { if (before && before[e.id] !== undefined) m.base[e.id] = before[e.id]; else delete m.base[e.id]; }
+          m.push = []; m.remove = []; m.order = null;
+          if (say) cb.current.notice("This browser refused to save your assistant's changes to other episodes. Nothing was sent.");
+          synced.current.eps = m.base; synced.current.kept = m.kept; persist();
+          return m;
+        }
+      }
+      for (const x of m.notes) cb.current.keepInNotes(x.text, `in episode ${x.n} ("${x.title}") before your assistant's change`, null);
+      synced.current.eps = m.base;
+      synced.current.kept = m.kept;
+      persist();
+      if (say) {
+        const after = docEps() || list;
+        const parts = [];
+        const nums = m.adopt.map((e) => numberIn(e.id, after)).join(", ");
+        if (m.adopt.length) parts.push(`${by === "assistant" ? `Your assistant changed episode${m.adopt.length > 1 ? "s" : ""} ${nums}` : `Episode${m.adopt.length > 1 ? "s" : ""} ${nums} ${m.adopt.length > 1 ? "were" : "was"} updated`}${m.notes.length ? "; your earlier text is in Notes" : ""}.`);
+        if (m.add.length) parts.push(`Your assistant's series has ${m.add.length === 1 ? "a new episode" : `${m.add.length} new episodes`}: episode${m.add.length > 1 ? "s" : ""} ${m.add.map((e) => numberIn(e.id, after)).join(", ")} here.`);
+        if (m.keptLocal.length) parts.push(`Episode${m.keptLocal.length > 1 ? "s" : ""} ${m.keptLocal.map((id) => numberIn(id, after)).join(", ")} ${m.keptLocal.length > 1 ? "are" : "is"} no longer in your assistant's series. Kept here; opening one sends it back.`);
+        if (parts.length) cb.current.notice(parts.join(" "));
+      }
+      return m;
+    };
+
     const adopt = (s, keepRequest = unsentRequest()) => {
       const keepBible = unsentBible();
       const boardUnsent = unsentBoard(s.board);
       const prev = synced.current || {};
-      synced.current = { text: s.text, title: s.title, bible: cleanBible(s.bible), planJ: prev.planJ, drJ: keepRequest ? prev.drJ : asJson(s.draftRequest), boardJ: boardKey(s.board) };
-      saveSync(synced.current);
+      synced.current = { ...prev, text: s.text, title: s.title, bible: cleanBible(s.bible), planJ: prev.planJ, drJ: keepRequest ? prev.drJ : asJson(s.draftRequest), boardJ: boardKey(s.board) };
+      synced.current.eps = { ...(synced.current.eps || {}), [openId]: episodeFp(s) };
+      persist();
       version.current = s.version;
       hash.current = s.hash || null;
       cb.current.apply(taken(s, keepBible, keepRequest, boardUnsent));
     };
 
-    // pre: the connector's story already fetched (the poll found it went back, or changed without a new version).
+    // pre: the connector's series already fetched (the poll found it went back, or changed without a new version).
     async function connect(pre) {
-      const s = pre || await getSeries();
+      const raw = pre || await getSeries();
+      if (!raw || !Array.isArray(raw.episodes)) {
+        if (!oldWarned) { oldWarned = true; cb.current.notice("Your assistant's connector is older than this studio. Restart it (npm run mcp) to link your episodes."); }
+        throw new Error("connector too old");
+      }
+      const list = docEps() || [];
+      const rekey = rekeyFor(list, raw.episodes);
+      const s = { ...raw, episodes: applyRekey(raw.episodes, rekey) };
+      remoteEps.current = s.episodes;
+      const P = projectOpen(s, openId);
       const local = latest.current;
-      // The plan and the draft request. The writer's goes across (on the next turn, by step) if it moved since
-      // the editor last had the connector's, or, on a first connect, if they have one at all; otherwise the
-      // connector's stands: a plan the co-writer revised, or a request it fulfilled (null) while the link was off.
-      const had = synced.current || loadSync(); // after a reload, what this browser recorded the connector had
-      const goesAcross = (k, hadKey) => asJson(local[k]) !== asJson(s[k]) && (had ? had[hadKey] !== asJson(local[k]) : local[k] != null)
-        && !(k === "draftRequest" && s.draftRequest == null && staleRequest(local.draftRequest)); // stale and the connector has none: dropped, not sent
-      const sendPlan = goesAcross("plan", "planJ");
-      const sendRequest = goesAcross("draftRequest", "drJ");
+      const inMemory = synced.current;
+      const had = inMemory || loadSync(); // after a reload, what this browser recorded the connector had
+      const planHad = inMemory && inMemory.planJ !== undefined ? inMemory.planJ
+        : had ? (had.plans && had.plans[openId] !== undefined ? had.plans[openId] : list[0] && list[0].id === openId ? had.planJ1 : undefined) : undefined;
+      if (!inMemory) synced.current = { text: undefined, title: undefined, bible: [], planJ: undefined, drJ: had ? had.drJ : asJson(null), boardJ: had ? had.boardJ : undefined, plans: had ? had.plans : {}, eps: had ? had.eps : null, kept: had ? had.kept : [] };
+      // The plan and the draft request. The writer's goes across (on the next turn, by step) if it moved since the
+      // editor last had the connector's, or, with no record, if they have one at all; otherwise the connector's
+      // stands: a plan the co-writer revised, or a request it fulfilled (null) while the link was off.
+      const sendPlan = asJson(local.plan) !== asJson(P.plan) && (planHad !== undefined ? planHad !== asJson(local.plan) : local.plan != null);
+      const sendRequest = asJson(local.draftRequest) !== asJson(s.draftRequest) && (had ? had.drJ !== asJson(local.draftRequest) : local.draftRequest != null)
+        && !(s.draftRequest == null && staleRequest(local.draftRequest)); // stale and the connector has none: dropped, not sent
+      // A browser that starts empty, linking for the first time to a connector with episodes: take the connector's
+      // episodes and drop the blank one (lib/link-merge.mjs blankStart), then open the connector's current episode.
+      // Nothing is sent. If the document refuses, the usual first link below goes ahead (the blank one is sent).
+      const fromBlank = blankStart({ local: list, remote: s.episodes, base: synced.current.eps, live: { text: local.text, title: local.title, plan: local.plan }, currentId: s.currentEpisodeId });
+      if (fromBlank && cb.current.takeConnector && cb.current.takeConnector(fromBlank)) {
+        synced.current.eps = fromBlank.base;
+        synced.current.kept = [];
+        persist();
+        stop = true; // the page opens the connector's episode; this loop ends with it
+        cb.current.openEpisode(fromBlank.open);
+        return;
+      }
+      const heldFp = had && had.eps ? had.eps[openId] : undefined;
+      const heldSeen = !inMemory && had && had.seen && had.seen.id === openId ? had.seen.fp : undefined;
+      const syncedOpen = inMemory && typeof inMemory.text === "string" ? { text: inMemory.text, title: inMemory.title } : null;
+      const decision = openOnConnect({ remote: P, local: { text: local.text, title: T(local.title) }, synced: syncedOpen, heldFp, heldSeen });
+      const m = mergeOthers(s.episodes, { by: s.by }) || { push: [], remove: [], order: null, base: synced.current.eps || {} };
+      const others = itemsFor(m.push, docEps() || []);
       const settle = () => {
         synced.current.planJ = sendPlan ? UNSENT : asJson(local.plan);
         synced.current.drJ = sendRequest ? UNSENT : asJson(s.draftRequest);
-        saveSync(synced.current);
+        persist();
       };
-      const fresh = s.version === 0 || (!hasStory(s) && hasStory(local));
-      // Back after a break, and the assistant changed nothing meanwhile: the writer's words are newest.
-      const resumed = synced.current && s.text === synced.current.text && s.title === synced.current.title;
-      if (fresh || resumed) {
-        const sent = { text: local.text, title: local.title };
+      if (decision.mode === "send") {
+        const sent = { text: local.text, title: T(local.title) };
+        const fresh = s.version === 0 || decision.why === "fresh";
         // The writer's canon goes across too, unless they have none and the connector has some:
         // an empty list must not wipe it, so it comes the other way instead.
         const mine = cleanBible(local.bible);
         const theirs = cleanBible(s.bible);
         const sendBible = mine.length > 0 || theirs.length === 0;
-        const { status: code, data } = await putSeries({ base_version: s.version, ...sent, board: fresh ? local.board || undefined : undefined, bible: sendBible ? mine : undefined });
+        const sentItems = [openItem(local, false), ...others];
+        const { status: code, data } = await putSeries({
+          base_version: s.version, ...(rekey ? { rekey } : {}), episodes: sentItems, ...(m.order ? { order: m.order } : {}), ...(m.remove.length ? { remove: m.remove } : {}),
+          currentEpisodeId: openId, board: s.version === 0 ? local.board || undefined : undefined, bible: sendBible ? mine : undefined,
+        });
         if (code !== 200) throw new Error(`link ${code}`);
         version.current = data.version;
         hash.current = data.hash || null;
-        synced.current = { ...sent, bible: sendBible ? mine : theirs, boardJ: boardKey(fresh && local.board ? local.board : s.board) };
+        needFull.current = true;
+        synced.current = { ...synced.current, ...sent, bible: sendBible ? mine : theirs, boardJ: boardKey(s.version === 0 && local.board ? local.board : s.board), eps: forget(baseAfterSend(m.base, sentItems), m.remove), kept: (synced.current.kept || []).filter((id) => id !== openId) };
         settle();
-        // The writer's words win here, but whatever else the connector holds is pulled in: the
-        // co-writer's review (it may have posted while the link was off), the canon when the writer has none,
-        // and the draft request when the writer has nothing newer of their own.
+        // The writer's words win here, but whatever else the connector holds is pulled in: the co-writer's review of
+        // this episode, the canon when the writer has none, and the draft request when the writer has nothing newer.
         const request = sendRequest ? {} : { draftRequest: s.draftRequest ?? null };
-        cb.current.ingest(sendBible ? { aiReview: s.aiReview, ...request } : { bible: s.bible, aiReview: s.aiReview, ...request });
-        cb.current.notice(pre ? "The assistant's series file went back or was changed outside the studio. Your words were sent to it again."
-          : fresh ? "Assistant linked. It now sees this episode." : "Assistant link is back.");
+        cb.current.ingest(sendBible ? { aiReview: P.aiReview, ...request } : { bible: s.bible, aiReview: P.aiReview, ...request });
+        const count = (docEps() || []).length;
+        cb.current.notice(P.openMissing && !m.first ? "This episode was not in your assistant's series, so it was sent to it."
+          : pre ? "Your assistant's series file went back or was changed outside the studio. Your words were sent to it again."
+          : fresh && m.first ? `Assistant linked. It now sees ${count > 1 ? `your ${count} episodes` : "this episode"}.` : "Assistant link is back.");
       } else {
-        const lostText = s.text !== local.text && hasStory(local);
-        const lostTitle = s.title !== local.title && !isDefaultTitle(local.title);
-        if (lostText || lostTitle) cb.current.keepInNotes(lostText ? local.text : "", "before linking", lostTitle ? local.title : null);
-        adopt(s, sendRequest);
+        if (decision.notesText || decision.notesTitle) cb.current.keepInNotes(decision.notesText, "before linking", decision.notesTitle);
+        if (rekey || others.length || m.remove.length || m.order) {
+          const { status: code, data } = await putSeries({ base_version: s.version, ...(rekey ? { rekey } : {}), ...(others.length ? { episodes: others } : {}), ...(m.order ? { order: m.order } : {}), ...(m.remove.length ? { remove: m.remove } : {}), currentEpisodeId: openId });
+          if (code !== 200) throw new Error(`link ${code}`);
+          synced.current.eps = forget(baseAfterSend(m.base, others), m.remove);
+          adopt({ ...P, version: data.version, hash: data.hash }, sendRequest);
+          needFull.current = true;
+        } else adopt(P, sendRequest);
         settle();
-        const what = lostText ? "your earlier text is in Notes" : lostTitle ? "your earlier title is in Notes" : "";
-        cb.current.notice((pre ? "The assistant's series file was changed outside the studio. Its copy is shown" : what ? "Assistant linked. Its copy of the episode is shown" : "Assistant linked")
+        const what = decision.notesText ? "your earlier text is in Notes" : decision.notesTitle ? "your earlier title is in Notes" : "";
+        cb.current.notice((pre ? "Your assistant's series file was changed outside the studio. Its copy is shown" : what ? "Assistant linked. Its copy of the episode is shown" : "Assistant linked")
           + (what ? `; ${what}.` : "."));
       }
     }
@@ -228,61 +341,84 @@ export function useAssistantLink({ enabled, paused, text, title, board, bible, a
       const bibleChanged = !sameBible(mine, synced.current.bible);
       const planChanged = asJson(local.plan) !== synced.current.planJ;
       const requestChanged = asJson(local.draftRequest) !== synced.current.drJ;
-      const dirty = !local.paused && (local.text !== synced.current.text || local.title !== synced.current.title || bibleChanged || planChanged || requestChanged);
+      const openDirty = local.text !== synced.current.text || T(local.title) !== synced.current.title;
+      // Other episodes to send (changed in another tab, removed or reordered on the series map), against the
+      // connector's list as last read.
+      const list = docEps();
+      const m = list && remoteEps.current ? mergeEpisodesFromConnector({ local: list, remote: remoteEps.current, openId, base: synced.current.eps, kept: synced.current.kept || [] }) : null;
+      const othersDirty = !!m && (m.push.length > 0 || m.remove.length > 0 || !!m.order);
+      const dirty = !local.paused && (openDirty || bibleChanged || planChanged || requestChanged || othersDirty);
       if (dirty) {
         if (Date.now() - lastEdit.current < QUIET_MS) return; // still typing: send on a later turn
-        const sent = { text: local.text, title: local.title };
+        const sent = { text: local.text, title: T(local.title) };
+        const others = m ? itemsFor(m.push, list) : [];
+        const sentItems = [openItem(local, planChanged), ...others];
         const { status: code, data } = await putSeries({
-          base_version: version.current, ...sent, bible: bibleChanged ? mine : undefined,
-          plan: planChanged ? local.plan ?? null : undefined,
+          base_version: version.current, episodes: sentItems, ...(m && m.order ? { order: m.order } : {}), ...(m && m.remove.length ? { remove: m.remove } : {}),
+          currentEpisodeId: openId, bible: bibleChanged ? mine : undefined,
           draftRequest: requestChanged ? local.draftRequest ?? null : undefined, // null cancels the request
         });
-        if (code === 200) { version.current = data.version; hash.current = data.hash || null; synced.current = { ...sent, bible: mine, planJ: asJson(local.plan), drJ: asJson(local.draftRequest), boardJ: synced.current.boardJ }; saveSync(synced.current); return; }
-        if (code !== 409) throw new Error(`link ${code}`);
-        // The text and title did not move on the connector (they are as we last synced them, or it
-        // already holds exactly what is being sent), so the bump was its canon or the co-writer's
-        // review. The writer's words are still the newest: take the news, keep their text, and send
-        // again on this version next turn. No adopting, nothing into Notes, and no "the assistant
-        // changed the story".
-        const unmoved = data.text === synced.current.text && data.title === synced.current.title;
-        const alreadyHasIt = data.text === sent.text && data.title === sent.title;
-        if (unmoved || alreadyHasIt) {
-          const keepBible = unsentBible();
-          const keepRequest = unsentRequest();
-          const boardUnsent = unsentBoard(data.board);
-          const prev = synced.current;
-          synced.current = { text: data.text, title: data.title, bible: cleanBible(data.bible), planJ: prev.planJ, drJ: keepRequest ? prev.drJ : asJson(data.draftRequest), boardJ: boardKey(data.board) };
-          saveSync(synced.current);
-          version.current = data.version;
-          hash.current = data.hash || null;
-          cb.current.ingest(taken(data, keepBible, keepRequest, boardUnsent));
+        if (code === 200) {
+          version.current = data.version; hash.current = data.hash || null; needFull.current = true;
+          // Only what was sent (and removed) moves in the bookkeeping: the merge here is for sending, and anything it
+          // would adopt is mergeOthers' to apply on a read.
+          const eps = forget(baseAfterSend(synced.current.eps, sentItems), m ? m.remove : []);
+          synced.current = { ...synced.current, ...sent, bible: mine, planJ: asJson(local.plan), drJ: asJson(local.draftRequest), eps, kept: (synced.current.kept || []).filter((id) => id !== openId) };
+          persist();
           return;
         }
-        // Their text and title go to Notes only if there is some the connector never saw. (A bible edit sends
-        // too, and its unchanged text is nothing to lose.)
-        const kept = sent.text !== synced.current.text && data.text !== sent.text;
-        const keptTitle = sent.title !== synced.current.title && data.title !== sent.title && !isDefaultTitle(sent.title);
-        if (kept || keptTitle) cb.current.keepInNotes(kept ? sent.text : "", "before the assistant's change", keptTitle ? sent.title : null);
-        adopt(data);
-        cb.current.notice(kept || keptTitle ? `Your assistant changed the story while you typed. Its version is shown; your ${kept ? "text" : "title"} is in Notes.` : "Your assistant changed the story.");
+        if (code !== 409) throw new Error(`link ${code}`);
+        if (!Array.isArray(data.episodes)) throw new Error("connector too old");
+        remoteEps.current = data.episodes;
+        const D = projectOpen(data, openId);
+        const decision = openOnRefusal({ data: D, synced: { text: synced.current.text, title: synced.current.title }, sent });
+        // The open episode is gone there: the connect rule sends it back (and merges the others itself).
+        if (decision.mode === "reconnect") return connect(data);
+        mergeOthers(data.episodes, { by: data.by });
+        if (decision.mode === "ingest") {
+          // The open episode did not move on the connector, so the bump was another episode, the canon or the
+          // co-writer's review. The writer's words are still the newest: take the news, keep their text, and send
+          // again on this version next turn. Nothing into Notes.
+          const keepBible = unsentBible();
+          const keepRequest = unsentRequest();
+          const boardUnsent = unsentBoard(D.board);
+          const prev = synced.current;
+          synced.current = { ...prev, text: D.text, title: D.title, bible: cleanBible(D.bible), drJ: keepRequest ? prev.drJ : asJson(D.draftRequest), boardJ: boardKey(D.board) };
+          persist();
+          version.current = D.version;
+          hash.current = D.hash || null;
+          cb.current.ingest(taken(D, keepBible, keepRequest, boardUnsent));
+          return;
+        }
+        if (decision.notesText || decision.notesTitle) cb.current.keepInNotes(decision.notesText, "before the assistant's change", decision.notesTitle);
+        adopt(D);
+        cb.current.notice(decision.notesText || decision.notesTitle ? `Your assistant changed this episode while you typed. Its version is shown; your ${decision.notesText ? "text" : "title"} is in Notes.` : "Your assistant changed this episode.");
         return;
       }
-      const s = await getSeries(version.current, hash.current);
+      const full = needFull.current;
+      const s = await getSeries(full ? null : version.current, full ? null : hash.current);
       if (!s) return;
       if (local.paused) return; // the editor is writing a draft itself; pick this up afterwards
+      if (!Array.isArray(s.episodes)) throw new Error("connector too old");
+      needFull.current = false;
       // The connector went back to an older version (its file was restored, or it started blank), or holds other
       // content under the same version (edited by hand). Neither is a change the editor can simply take: the connect
       // rule decides, so the writer's words win when the connector still holds what the editor last sent.
-      if (s.version <= version.current) return connect(s);
-      const had = synced.current; // the story as the editor last had it
-      const reviewNew = !!s.aiReview && s.aiReview.at !== (latest.current.aiReview && latest.current.aiReview.at);
-      adopt(s);
-      // Say what actually changed: a review, or the storyboard alone, is not "changed the story".
-      const storyMoved = s.text !== had.text || s.title !== had.title;
-      cb.current.notice(s.by !== "assistant" ? "Story updated."
-        : storyMoved ? "Your assistant changed the story."
-        : reviewNew ? "Your co-writer posted a review."
-        : "Your co-writer updated this episode.");
+      if (s.version < version.current || (s.version === version.current && hash.current && s.hash !== hash.current)) return connect(s);
+      remoteEps.current = s.episodes;
+      if (s.version === version.current) { mergeOthers(s.episodes, { by: s.by }); return; } // the read after a send: the list only
+      const had = synced.current; // the open episode as the editor last had it
+      const P = projectOpen(s, openId);
+      if (P.openMissing) return connect(s); // the open episode is gone there (a restore): the connect rule sends it back
+      const reviewNew = !!P.aiReview && P.aiReview.at !== (latest.current.aiReview && latest.current.aiReview.at);
+      const openMoved = P.text !== had.text || P.title !== had.title;
+      mergeOthers(s.episodes, { by: s.by });
+      adopt(P);
+      // Say what actually changed: a review, or the storyboard alone, is not "changed the story"; a change to another
+      // episode was said by mergeOthers.
+      if (s.by !== "assistant") { if (openMoved) cb.current.notice("Story updated."); return; }
+      if (openMoved) cb.current.notice("Your assistant changed this episode.");
+      else if (reviewNew) cb.current.notice("Your co-writer posted a review.");
     }
 
     async function loop() {
@@ -301,7 +437,7 @@ export function useAssistantLink({ enabled, paused, text, title, board, bible, a
     setStatus("connecting");
     loop();
     return () => { stop = true; clearTimeout(timer); };
-  }, [enabled]);
+  }, [enabled, openId]);
 
   return status;
 }

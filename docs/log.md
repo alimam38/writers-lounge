@@ -66,3 +66,12 @@ Append-only. Newest entries at the bottom.
 - Vale: `.vale.ini` and `styles/StorylineAudio/` added, `npm run lint:prose` (`scripts/lint-prose.mjs`), `running.md`
   section 6. `docs-lint.py` now skips `plans/`. `.gitattributes` added (LF in the repository). Node 20 stated in
   `running.md` and `mcp/README.md`; `HANDOFF.md` rewritten.
+
+## [2026-12-07] grow | multi-episode Phase 2: connector episodes, per-episode link sync, restore parts
+
+- Branch `feat/multi-episode-phase2`, rebased onto PR #11. The connector holds `episodes[]` and `currentEpisodeId`
+  (`mcp/series-file.mjs`), migrating a flat file once with `series.pre-migration-<time>.json` and recovering words an
+  older connector left outside the episodes into their own episode with `series.pre-recovery-<time>.json`; 14 tools;
+  the link syncs every episode by id (`app/lib/link-merge.mjs`); restore parts `episodes` and `episode:<id>`.
+- `operations/running.md` ("Many episodes in the connector", section 4 counts) and `operations/recovery.md` (files
+  table, older-connector paragraph) updated; plan: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`.

@@ -1,6 +1,6 @@
 // Checks the series document (app/lib/series-doc.mjs): migration from the older keys (a realistic browser, with planned
 // episodes and review decisions), idempotency, order and numbers, the remove guard, the shape check on damaged input,
-// and the summary. Run: npm run test:series
+// and the summary; and the assistant link's rules for many episodes (app/lib/link-merge.mjs). Run: npm run test:series
 import { isDeepStrictEqual } from "node:util";
 import {
   SERIES_SCHEMA, emptyDoc, migrateToSeriesDoc, getEpisode, episodeByNumber, numberOf, resolveEpisode, upsertEpisode, patchEpisode,
@@ -8,6 +8,7 @@ import {
   openFromAddress, beforeLeave, crossTabChange,
 } from "./series-doc.mjs";
 import { KEYS, serialize, validate } from "./store-core.mjs";
+import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL } from "./link-merge.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -191,6 +192,141 @@ try {
   check(same(migrateToSeriesDoc(lv, opts()).episodes.map((e) => e.id).slice(1), ["p-tide", "p-storm", "id-2"]), "the copy migrates back to the same order and ids");
   check(same(Object.keys(legacyView(emptyDoc(opts()))), []), "an empty first episode leaves the copy empty (no blank text, title or plain draft status)", show(legacyView(emptyDoc(opts()))));
   check(validateDoc(emptyDoc(opts())).length === 0 && emptyDoc(opts()).episodes.length === 1, "emptyDoc is a sound document with one episode");
+  // ---------- the assistant link with many episodes (lib/link-merge.mjs) ----------
+  {
+    const E = (id, text, title = "T " + id, extra = {}) => ({ id, title, text, ...extra });
+    const fp = episodeFp;
+    const local = [E("a", "Alpha."), E("b", "Beta."), E("c", "Gamma.")];
+    const synced = { a: fp(local[0]), b: fp(local[1]), c: fp(local[2]) };
+
+    // A co-writer change to another episode is adopted; the open one is left to its own rules; nothing goes to Notes.
+    const m1 = mergeEpisodesFromConnector({ local, remote: [E("a", "Alpha."), E("b", "Beta, rewritten by the co-writer."), E("c", "Gamma.")], openId: "c", base: synced });
+    check(same(m1.adopt, [{ id: "b", title: "T b", text: "Beta, rewritten by the co-writer." }]) && m1.notes.length === 0 && m1.push.length === 0 && m1.add.length === 0 && m1.order === null && m1.base.b === fp(E("b", "Beta, rewritten by the co-writer.")) && m1.changed,
+      "a remote change to an episode that is not open is adopted (text and title), with nothing to Notes and nothing to send", show(m1));
+    const m1open = mergeEpisodesFromConnector({ local, remote: [E("a", "Alpha."), E("b", "Beta."), E("c", "Gamma, changed there.")], openId: "c", base: synced });
+    check(m1open.adopt.length === 0 && !m1open.changed, "a remote change to the open episode is not the merge's: the open-episode rules decide it");
+
+    // Both sides changed a closed episode: the connector's is adopted, this browser's text goes to Notes.
+    const both = mergeEpisodesFromConnector({ local: [E("a", "Alpha."), E("b", "Beta, edited in another tab."), E("c", "Gamma.")], remote: [E("a", "Alpha."), E("b", "Beta, by the co-writer."), E("c", "Gamma.")], openId: "a", base: synced });
+    check(same(both.adopt.map((x) => x.text), ["Beta, by the co-writer."]) && same(both.notes, [{ id: "b", n: 2, title: "T b", text: "Beta, edited in another tab." }]),
+      "when both sides changed an episode that is not open, the connector's is adopted and this browser's text goes to Notes (with its number)", show(both));
+    // Only this browser changed it (another tab): it is sent.
+    const mine = mergeEpisodesFromConnector({ local: [E("a", "Alpha."), E("b", "Beta, edited here."), E("c", "Gamma.")], remote: local, openId: "a", base: synced });
+    check(same(mine.push, ["b"]) && mine.adopt.length === 0 && mine.notes.length === 0, "an episode only this browser changed is sent", show(mine));
+
+    // An unknown remote id is added, after the episode it follows there.
+    const added = mergeEpisodesFromConnector({ local, remote: [E("a", "Alpha."), E("n", "New from the co-writer.", "Fresh", { plan: { idea: { title: "P" } } }), E("b", "Beta."), E("c", "Gamma.")], openId: "a", base: synced });
+    check(same(added.add, [{ id: "n", title: "Fresh", text: "New from the co-writer.", plan: { idea: { title: "P" } }, at: 1 }]) && added.order === null && added.base.n === fp(E("n", "New from the co-writer.", "Fresh")),
+      "an episode only the connector has is added here, in its place (after the one it follows), with its plan, and that is not a reorder", show(added));
+
+    // An episode the connector dropped (a restore there) is kept here, said once, and not sent again until opened.
+    const dropped = mergeEpisodesFromConnector({ local, remote: [E("a", "Alpha."), E("c", "Gamma.")], openId: "a", base: synced });
+    const after = mergeEpisodesFromConnector({ local, remote: [E("a", "Alpha."), E("c", "Gamma.")], openId: "a", base: dropped.base, kept: dropped.kept });
+    const opened = mergeEpisodesFromConnector({ local, remote: [E("a", "Alpha."), E("c", "Gamma.")], openId: "b", base: dropped.base, kept: dropped.kept });
+    check(same(dropped.keptLocal, ["b"]) && dropped.push.length === 0 && !("b" in dropped.base) && same(dropped.kept, ["b"]) && after.keptLocal.length === 0 && !after.changed && opened.push.length === 0,
+      "an episode removed on the connector is kept locally with a notice once; it is not sent again (the open-episode rules send it when the writer opens it)", show({ dropped, after: after.changed }));
+
+    // Removed here (series map): removed there, unless the connector changed it since, in which case it comes back.
+    const gone = mergeEpisodesFromConnector({ local: [local[0], local[2]], remote: local, openId: "a", base: synced });
+    const back = mergeEpisodesFromConnector({ local: [local[0], local[2]], remote: [E("a", "Alpha."), E("b", "Beta, written after you removed it."), E("c", "Gamma.")], openId: "a", base: synced });
+    check(same(gone.remove, ["b"]) && gone.add.length === 0 && back.remove.length === 0 && same(back.add.map((x) => [x.id, x.at]), [["b", 1]]),
+      "an episode removed here is removed on the connector when it still holds what this browser last had; one changed there since comes back here", show({ gone, back: back.add }));
+    // Review fix: a removal first seen by a read (or a 409), whose remove is not sent there, keeps its baseline, so the
+    // next turn still sends it instead of reading the episode as new and bringing it back. The caller forgets the
+    // baseline once the PUT carrying the remove lands. An id neither side has any more is forgotten.
+    const again = mergeEpisodesFromConnector({ local: [local[0], local[2]], remote: local, openId: "a", base: gone.base });
+    const bothGone = mergeEpisodesFromConnector({ local: [local[0], local[2]], remote: [local[0], local[2]], openId: "a", base: gone.base });
+    check(gone.base.b === synced.b && same(again.remove, ["b"]) && again.add.length === 0 && !("b" in bothGone.base) && !bothGone.changed,
+      "a removal not yet sent keeps its baseline, so the next turn sends it again rather than re-adding the episode; once neither side has it, it is forgotten", show({ base: gone.base, again: again.remove, bothGone: bothGone.base }));
+
+    // First link (no record): every episode this browser has and the connector lacks is sent; a shared id where the
+    // connector has no words is sent; one with differing words takes the connector's and keeps this browser's in Notes.
+    const firstLink = mergeEpisodesFromConnector({ local: [E("a", "Mine."), E("b", "Beta."), E("c", "Mine too.")], remote: [E("a", ""), E("c", "Theirs.")], openId: "x", base: null });
+    check(firstLink.first && same(firstLink.push, ["a", "b"]) && same(firstLink.adopt.map((x) => x.id), ["c"]) && same(firstLink.notes.map((x) => x.text), ["Mine too."]) && same(firstLink.order, ["a", "b", "c"]),
+      "on a first link: an episode the connector lacks is sent, one where it has no words is sent, one with other words takes the connector's and keeps this browser's text in Notes; the order puts the new one in its place", show(firstLink));
+
+    // A reorder here is sent as the order; titles that are blank here and the default there are the same.
+    const re = mergeEpisodesFromConnector({ local: [local[1], local[0], local[2]], remote: local, openId: "a", base: synced });
+    const blank = mergeEpisodesFromConnector({ local: [E("a", "x", "")], remote: [E("a", "x", "Untitled Episode")], openId: "z", base: { a: fp(E("a", "x", "")) } });
+    check(same(re.order, ["b", "a", "c"]) && re.push.length === 0 && !blank.changed && fp(E("a", "x", "")) === fp(E("a", "x", "Untitled Episode")),
+      "a reorder here is sent as this browser's order; a blank title here and the default title there compare equal", show(re.order));
+
+    // The open episode: projectOpen reads it by id, not the connector's current episode.
+    const series = { version: 5, currentEpisodeId: "a", title: "T a", text: "Alpha.", episodes: [E("a", "Alpha."), E("b", "Beta.", "", { plan: { p: 1 }, aiReview: { at: 1 } })] };
+    const pb = projectOpen(series, "b");
+    const pm = projectOpen(series, "zz");
+    check(pb.text === "Beta." && pb.title === "Untitled Episode" && same(pb.plan, { p: 1 }) && same(pb.aiReview, { at: 1 }) && !pb.openMissing && pm.openMissing && pm.text === "" && projectOpen({ version: 1, text: "old" }, "a").text === "old",
+      "projectOpen gives the open episode's title, text, plan and review by id (missing: empty and openMissing); an older connector's top-level fields stand", show({ pb, pm }));
+
+    // The open episode's conflict goes to Notes; a bump that did not move it keeps the writer's words.
+    const sentNow = { text: "Writer typed this.", title: "Mine" };
+    const syncedOpen = { text: "Before.", title: "Old" };
+    const conflict = openOnRefusal({ data: { text: "Co-writer replaced it.", title: "Old" }, synced: syncedOpen, sent: sentNow });
+    const quiet = openOnRefusal({ data: { text: "Before.", title: "Old" }, synced: syncedOpen, sent: sentNow });
+    check(conflict.mode === "adopt" && conflict.notesText === "Writer typed this." && conflict.notesTitle === "Mine" && quiet.mode === "ingest",
+      "a refused send whose open episode moved on the connector adopts it and puts the writer's text and title in Notes; one whose open episode did not move keeps the writer's words", show({ conflict, quiet }));
+    const cFresh = openOnConnect({ remote: { version: 4, text: "", title: "Untitled Episode", openMissing: true }, local: { text: "", title: "Untitled Episode" }, synced: null });
+    const cResumed = openOnConnect({ remote: { version: 4, text: "Before.", title: "Old" }, local: sentNow, synced: syncedOpen });
+    const cAdopt = openOnConnect({ remote: { version: 4, text: "Theirs.", title: "Untitled Episode" }, local: sentNow, synced: null });
+    const cHeld = openOnConnect({ remote: { version: 4, text: "Theirs.", title: "Untitled Episode" }, local: sentNow, synced: null, heldFp: episodeFp({ title: "Untitled Episode", text: "Theirs." }) });
+    check(cHeld.mode === "send" && cFresh.mode === "send" && cResumed.mode === "send" && cAdopt.mode === "adopt" && cAdopt.notesText === "Writer typed this." && cAdopt.notesTitle === "Mine",
+      "on connect: an episode the connector lacks, or one it still holds as last sent (in this page, or as recorded before a reload), is sent; otherwise the connector's is shown and the writer's text and title go to Notes", show({ cFresh, cResumed, cAdopt }));
+
+    // Review fix: the open episode removed on the connector while the writer typed (a restore there, another browser's
+    // remove) must not blank the editor on the 409: the connect rule sends it back, as a read that finds it gone does.
+    const goneOpen = openOnRefusal({ data: projectOpen({ version: 9, episodes: [E("z", "Other.")] }, "a"), synced: syncedOpen, sent: sentNow });
+    check(goneOpen.mode === "reconnect", "a refused send whose open episode is gone on the connector reconnects (the writer's words are sent back), never adopts an empty episode", show(goneOpen));
+
+    // Review fix: a crash after a send landed but before this browser stored the text. The record says the connector
+    // holds what was sent (heldFp) and that the stored episode was behind it then (heldSeen); the reload's text is that
+    // older stored text, so it must not be sent over the newer copy: the connector's is shown, the older text to Notes.
+    const older = { text: "Writer typed.", title: "Mine" };
+    const newer = { version: 6, text: "Writer typed. Then more.", title: "Mine" };
+    const crash = openOnConnect({ remote: newer, local: older, synced: null, heldFp: episodeFp(newer), heldSeen: episodeFp(older) });
+    const caughtUp = openOnConnect({ remote: newer, local: { text: "Writer typed. Then more, offline.", title: "Mine" }, synced: null, heldFp: episodeFp(newer), heldSeen: episodeFp(older) });
+    const savedThen = openOnConnect({ remote: newer, local: older, synced: null, heldFp: episodeFp(newer), heldSeen: episodeFp(newer) });
+    const noSeen = openOnConnect({ remote: newer, local: older, synced: null, heldFp: episodeFp(newer) });
+    check(crash.mode === "adopt" && crash.notesText === "Writer typed." && caughtUp.mode === "send" && savedThen.mode === "send" && noSeen.mode === "send",
+      "after a reload, a stored text still exactly what it was when it lagged a send is not sent over the connector's newer copy (shown, older text to Notes); a text changed since, or one stored in step with the send, resumes", show({ crash, caughtUp, savedThen, noSeen }));
+    check(episodeFp({ title: "One", text: "x" }) !== episodeFp({ title: "Two", text: "x" }) && episodeFp({ title: "One", text: "x", plan: { a: 1 } }) === episodeFp({ title: "One", text: "x" }),
+      "an episode's link fingerprint changes with its title alone; the plan is not in it (the plan travels one way, from the open episode)");
+
+    // The known defect (fixed in review): a browser that starts empty links to a connector that already has episodes.
+    // Its one blank episode (no text, no plan, the default title, nothing typed in the editor) is dropped and the
+    // connector's episodes are taken, in its order, opening its current episode; nothing is sent, nothing goes last.
+    const blankLocal = [E("fresh", "", "Untitled Episode", { plan: null })];
+    const theirs = [E("c1", "One by the co-writer."), E("c2", "Two.", "Second", { plan: { idea: { title: "P" } } })];
+    const live0 = { text: "", title: "Untitled Episode", plan: null };
+    const take = blankStart({ local: blankLocal, remote: theirs, base: null, live: live0, currentId: "c2" });
+    check(!!take && take.drop === "fresh" && same(take.add.map((x) => [x.id, x.at, x.text]), [["c1", 0, "One by the co-writer."], ["c2", 1, "Two."]]) && same(take.add[1].plan, { idea: { title: "P" } })
+      && take.open === "c2" && same(take.base, { c1: fp(theirs[0]) }) && blankStart({ local: blankLocal, remote: theirs, base: null, live: live0, currentId: "gone" }).open === "c1",
+      "a browser that starts empty takes the connector's episodes on its first link and drops its blank one: added in the connector's order, its current episode opened (else the first), its baseline recorded for every episode but the one opened", show(take));
+    // Never when the local episode has any text, a plan or a title of its own, nor when anything is typed in the editor,
+    // nor after a first link, nor when the connector holds that episode (the rekey claimed it) or holds none.
+    const keep = [
+      blankStart({ local: [E("fresh", "A line.", "Untitled Episode")], remote: theirs, base: null, live: { ...live0, text: "A line." }, currentId: "c1" }),
+      blankStart({ local: [E("fresh", " ", "Untitled Episode")], remote: theirs, base: null, live: { ...live0, text: " " }, currentId: "c1" }),
+      blankStart({ local: [E("fresh", "", "Untitled Episode", { plan: { idea: { title: "Mine" } } })], remote: theirs, base: null, live: live0, currentId: "c1" }),
+      blankStart({ local: [E("fresh", "", "My Pilot")], remote: theirs, base: null, live: { ...live0, title: "My Pilot" }, currentId: "c1" }),
+      blankStart({ local: blankLocal, remote: theirs, base: null, live: { ...live0, text: "typing" }, currentId: "c1" }),
+      blankStart({ local: blankLocal, remote: theirs, base: {}, live: live0, currentId: "c1" }),
+      blankStart({ local: blankLocal, remote: [E("fresh", "Claimed.")], base: null, live: live0, currentId: "fresh" }),
+      blankStart({ local: blankLocal, remote: [], base: null, live: live0, currentId: null }),
+      blankStart({ local: [...blankLocal, E("b", "")], remote: theirs, base: null, live: live0, currentId: "c1" }),
+    ];
+    const withText = mergeEpisodesFromConnector({ local: [E("mine", "My words.")], remote: theirs, openId: "mine", base: null });
+    check(keep.every((x) => x === null) && withText.add.length === 2 && withText.push.length === 0,
+      "a local episode with any text (even a space), a plan, its own title or words in the editor is never dropped: the first link keeps it and adds the connector's episodes (it is sent by the open-episode rules)", show({ keep, withText: withText.add.map((x) => x.id) }));
+
+    // rekey, baseAfterSend and the test-only link address.
+    check(same(rekeyFor([E("a", "x")], [E("ep-1", "", "Untitled Episode", { provisional: true })]), { "ep-1": "a" }) && rekeyFor([E("a", "x")], [E("ep-1", "", "U")]) === null
+      && rekeyFor([E("a", "x")], [E("ep-1", "", "U", { provisional: true }), E("b", "")]) === null && applyRekey([E("ep-1", "y", "U", { provisional: true })], { "ep-1": "a" })[0].id === "a"
+      && baseAfterSend({ a: 1 }, [E("b", "x")]).b === fp(E("b", "x")) && baseAfterSend({ a: 1 }, []).a === 1,
+    "rekeyFor claims the connector's one provisional episode for this browser's first; baseAfterSend records what was sent", show(rekeyFor([E("a", "x")], [E("ep-1", "", "U", { provisional: true })])));
+    check(linkUrlFrom("http://127.0.0.1:4753/series") === "http://127.0.0.1:4753/series" && linkUrlFrom("http://localhost:4753/series") === "http://localhost:4753/series"
+      && [null, "", "http://evil.example:4753/series", "http://127.0.0.1:4753/other", "https://127.0.0.1:4753/series", "http://127.0.0.1:4753/series?x"].every((v) => linkUrlFrom(v) === LINK_URL) && LINK_URL === "http://127.0.0.1:4723/series",
+    "the test-only link address (storyline-link-url) is used only when it is a loopback http address ending in /series; anything else gives the connector's");
+  }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {

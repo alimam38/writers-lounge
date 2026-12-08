@@ -6,7 +6,9 @@ import { Pencil, Doc, Undo, Redo, Sliders, Clock, PanelRight, PanelLeft, ChatPlu
 import { loadBoard, saveBoard, archiveBoard, episodeIdeas, outlineFor, draftScenes, loadBible, saveBible, bibleFromAnswers } from "../../story";
 import { useAssistantLink, getLinkBeat, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
 import { KEYS, write, subscribe, ensureSeriesDoc, updateSeriesDoc, readSeriesDoc } from "../../store";
-import { openFromAddress, patchEpisode, updateEpisode, addEpisode, setCurrent, beforeLeave, crossTabChange } from "../../lib/series-doc.mjs";
+import { openFromAddress, patchEpisode, updateEpisode, addEpisode, removeEpisode, setCurrent, beforeLeave, crossTabChange, upsertEpisode, reorder } from "../../lib/series-doc.mjs";
+import { isDefaultTitle } from "../../lib/link-merge.mjs";
+import { planProblems } from "../../lib/shapes.mjs";
 import { boardKey, hasAnswers } from "../../lib/store-core.mjs";
 import { AssistantDialog, linkLabel } from "../../assistant";
 import { Storyboard, FullStoryboard } from "../../storyboard";
@@ -135,8 +137,12 @@ function saveEpisode(id, patch) {
 const EDITOR_STATUSES = ["draft", "review", "published"];
 const editorStatusOf = (s) => ({ status: s && EDITOR_STATUSES.includes(s.status) ? s.status : "draft", publishedAt: s && typeof s.publishedAt === "number" ? s.publishedAt : null });
 const navOf = (doc) => doc.episodes.map((e, i) => ({ n: i + 1, id: e.id, title: e.title }));
-// Shown in the editor while the link is on and the open episode is not the first: phase 1 of multi-episode.
-const LINK_EP1_NOTE = "The co-writer link syncs episode 1 only until the connector update.";
+// The episodes as the link reads them (app/assistant-link.js): the stored document's, or null when it can't be read
+// (then only the open episode is synced).
+function storedEpisodes() {
+  const r = readSeriesDoc();
+  return r.ok && r.doc ? r.doc.episodes : null;
+}
 // Said when New episode would leave text this tab has not stored (a refused write, a draft streaming in, the episode
 // removed in another tab): nothing is added and the page stays.
 const UNSAVED_LEAVE = "This episode has unsaved text; copy it first";
@@ -454,8 +460,9 @@ export default function EpisodePage() {
   const [nav, setNav] = useState([]);
   const [epMenu, setEpMenu] = useState(false);
   const epIdRef = useRef(null);
-  // The co-writer link syncs episode 1 only in this phase: with another episode open it sends and takes in nothing.
-  const linkLive = linkOn && epN === 1;
+  // The co-writer link syncs the open episode by its id, and the others as the connector changes them
+  // (app/assistant-link.js). It is off while nothing here saves (the episode was removed or replaced in another tab).
+  const linkLive = linkOn && epN > 0;
   const [plan, setPlan] = useState(null); // the chosen outline in the connector's plan shape (see the effect below)
   const [draftRequest, setDraftRequest] = useState(null); // the writer's open ask for a co-writer draft
   const requestRef = useRef(null);
@@ -609,9 +616,74 @@ export default function EpisodePage() {
       }
     }
   };
+  // Other episodes the connector changed or added (lib/link-merge.mjs decides which): written into the episodes
+  // document, never the open one (its text and title come through apply). An episode another tab removed meanwhile is
+  // skipped. A new one is placed where the merge put it. Returns true when the document was stored.
+  const applyEpisodes = ({ adopt = [], add = [] }) => {
+    const now = new Date().toISOString();
+    const r = updateSeriesDoc((d) => {
+      let doc = d;
+      for (const e of adopt) {
+        if (e.id === epIdRef.current || !doc.episodes.some((x) => x.id === e.id)) continue;
+        const out = patchEpisode(doc, e.id, { title: e.title, text: e.text });
+        if (!out.ok) return out;
+        doc = out.doc;
+      }
+      for (const e of add) {
+        if (doc.episodes.some((x) => x.id === e.id)) continue;
+        const plan = isPlainObject(e.plan) && planProblems(e.plan).length === 0 ? e.plan : null;
+        const up = upsertEpisode(doc, { id: e.id, title: e.title, text: e.text, status: { status: "draft", publishedAt: null }, plan, beat: "", arc: 0, createdAt: now, updatedAt: now });
+        if (!up.ok) return up;
+        const ids = up.doc.episodes.map((x) => x.id).filter((id) => id !== e.id);
+        ids.splice(Math.min(Math.max(0, e.at), ids.length), 0, e.id);
+        const ro = reorder(up.doc, ids);
+        if (!ro.ok) return ro;
+        doc = ro.doc;
+      }
+      return { ok: true, doc };
+    });
+    if (r.ok) {
+      setNav(navOf(r.doc));
+      const n = r.doc.episodes.findIndex((e) => e.id === epIdRef.current) + 1;
+      if (n > 0) setEpN(n);
+    }
+    return track("series:link", r.ok);
+  };
+  // A browser that started empty takes the connector's episodes on its first link (lib/link-merge.mjs blankStart): they
+  // go into the document in the connector's order and the blank open episode is dropped. Refused, with nothing changed,
+  // when that episode has gained text, a plan or a title of its own meanwhile (here or in another tab); the link then
+  // goes on as a usual first link. openEpisode then opens the connector's current episode.
+  const takeConnector = ({ drop, add, open }) => {
+    if (textRef.current !== "" || !isDefaultTitle(titleRef.current)) return false;
+    const now = new Date().toISOString();
+    let guard = false;
+    const r = updateSeriesDoc((d) => {
+      const blank = d.episodes.length === 1 && d.episodes[0].id === drop ? d.episodes[0] : null;
+      if (!blank || (blank.text ?? "") !== "" || blank.plan != null || !isDefaultTitle(blank.title)) { guard = true; return { ok: false }; }
+      let doc = d;
+      for (const e of add) {
+        const plan = isPlainObject(e.plan) && planProblems(e.plan).length === 0 ? e.plan : null;
+        const up = upsertEpisode(doc, { id: e.id, title: e.title, text: e.text, status: { status: "draft", publishedAt: null }, plan, beat: "", arc: 0, createdAt: now, updatedAt: now });
+        if (!up.ok) return up;
+        doc = up.doc;
+      }
+      const rm = removeEpisode(doc, drop); // never with text: removeEpisode refuses that without force
+      if (!rm.ok) return rm;
+      const ro = reorder(rm.doc, add.map((e) => e.id));
+      return ro.ok ? setCurrent(ro.doc, open) : ro;
+    });
+    if (guard) return false;
+    return track("series:link", r.ok);
+  };
+  const openEpisode = (id) => {
+    const r = readSeriesDoc();
+    const n = r.ok && r.doc ? r.doc.episodes.findIndex((e) => e.id === id) + 1 : 0;
+    window.location.replace(`/create/episode/?n=${n || 1}`);
+  };
   // The AI assistant link: the assistant's edits appear here, the writer's reach the assistant.
   const linkStatus = useAssistantLink({
-    enabled: linkLive && !loading, paused: !!stream, text, title, board, bible, aiReview, plan, draftRequest,
+    enabled: linkLive && !loading, paused: !!stream, openId: epIdRef.current, readEpisodes: storedEpisodes, applyEpisodes, takeConnector, openEpisode,
+    text, title, board, bible, aiReview, plan, draftRequest,
     apply: (s) => {
       const before = textRef.current; // read before the new text replaces it
       setText(s.text || "");
@@ -863,7 +935,6 @@ export default function EpisodePage() {
   // here travels with it (the connector keeps review items open). So these say where to take an item
   // up, never that it was sent.
   const viaLink = (linked, off) => linkLive && linkStatus === "linked" ? linked
-    : linkOn && !linkLive ? LINK_EP1_NOTE
     : linkOn ? "The assistant link is on, but your assistant isn't running yet."
     : off || "Turn on the assistant link (More menu) to bring in your co-writer.";
   const askCoWriter = () => viaLink("Your co-writer sees the draft through the link. Ask them about it.");
@@ -962,7 +1033,10 @@ export default function EpisodePage() {
   const writeEpisode = () => {
     if (busy || !outline) return;
     if (linkLive && draftRequest) {
-      push({ kind: "me", text: "Let's write this episode" }, { kind: "bot", tools: true, text: "A draft request is already waiting for your co-writer. Cancel it from the request card above the text if you want to ask for something else." });
+      const elsewhere = requestElsewhere(draftRequest);
+      push({ kind: "me", text: "Let's write this episode" }, { kind: "bot", tools: true, text: elsewhere
+        ? `A draft request for episode ${elsewhere} is already waiting for your co-writer. One request is open at a time; cancel it from that episode if you want to ask for this one.`
+        : "A draft request is already waiting for your co-writer. Cancel it from the request card above the text if you want to ask for something else." });
       return;
     }
     setPhase("busy");
@@ -976,6 +1050,13 @@ export default function EpisodePage() {
     }, 1100);
   };
   const changeRequest = (r) => { setDraftRequest(r); requestRef.current = r; track(REQUEST_KEY, saveObject(REQUEST_KEY, r)); };
+  // The number of the episode a draft request is for, when that is not the open one (0 when it is the open one, or
+  // names no episode: an older request is for the open episode).
+  const requestElsewhere = (r) => {
+    if (!r || !r.episodeId || r.episodeId === epIdRef.current) return 0;
+    const at = nav.findIndex((e) => e.id === r.episodeId);
+    return at >= 0 ? at + 1 : 0;
+  };
   // Ask the co-writer for a draft: the next scene, the rest, or the full episode. Nothing is written here; the
   // request goes to the connector over the link, and the draft arrives through it.
   const requestDraft = (want) => {
@@ -987,7 +1068,7 @@ export default function EpisodePage() {
     if (want === "scene" && next <= n) req = { mode: "scene", scenes: [next], label: `Request Scene ${next}`, note: `Write Scene ${next} only${has ? ", continuing from the episode text already there" : ""}.` };
     else if (sceneDone > 0 && next <= n) req = { mode: "scene", scenes: Array.from({ length: n - sceneDone }, (_, k) => next + k), label: "Request the rest", note: `Write ${next === n ? `Scene ${n}` : `Scenes ${next} to ${n}`}, continuing from the episode text already there.` };
     else req = { mode: "full", scenes: "all", label: "Request full episode", note: "Write the full episode from the plan." + (has ? " The episode already has text. If it is the studio's scaffold, with [Beat: ...] notes, replace it; otherwise add after it." : "") };
-    const r = { id: "dr-" + Date.now().toString(36), requestedAt: new Date().toISOString(), scenes: req.scenes, mode: req.mode, range: settings.range, minWords: MIN_WORDS, note: req.note };
+    const r = { id: "dr-" + Date.now().toString(36), requestedAt: new Date().toISOString(), scenes: req.scenes, mode: req.mode, range: settings.range, minWords: MIN_WORDS, note: req.note, episodeId: epIdRef.current };
     changeRequest(r);
     setLog((l) => l.filter((x) => x.kind !== "choice" && x.kind !== "next"));
     push({ kind: "me", text: req.label }, { kind: "bot", tools: true, text: "Draft requested from your co-writer. In your Claude window, say: Write the requested episode. It will appear here when it lands."
@@ -1001,6 +1082,8 @@ export default function EpisodePage() {
   };
   // The connector cleared the request: the co-writer's write_episode fulfilled it (or another window cancelled it).
   const requestLanded = (was, s, textChanged) => {
+    const elsewhere = requestElsewhere(was);
+    if (elsewhere) { push({ kind: "bot", tools: true, text: s.by === "assistant" ? `The draft request for episode ${elsewhere} was fulfilled. Open episode ${elsewhere} to read it through.` : "The draft request was cleared." }); return; }
     if (s.by !== "assistant" || !textChanged) { push({ kind: "bot", tools: true, text: "The draft request was cleared." }); return; }
     const total = countWords(typeof s.text === "string" ? s.text : textRef.current);
     push({ kind: "bot", tools: true, text: `Your co-writer's draft landed in the editor: ${total} words. Read it through and make it yours${total < MIN_WORDS ? `; you need ${MIN_WORDS} words to publish` : ""}.` });
@@ -1293,8 +1376,8 @@ export default function EpisodePage() {
           <button type="button" className="icon-btn" aria-label="Version history" onClick={() => setToast("Your draft saves in this browser as you type.")}><Clock /></button>
           <button type="button" className="icon-btn" aria-label={showSide ? "Hide side panel" : "Show side panel"} onClick={() => setShowSide((v) => !v)}><PanelRight /></button>
         </div>
-        {linkOn && !linkLive && epN > 1 && <p className="ep-link-note" role="status"><LinkIcon size={14} /> {LINK_EP1_NOTE}</p>}
-        {draftRequest && epN === 1 && <RequestCard request={draftRequest} linkOn={linkLive} linkStatus={linkStatus} onCancel={cancelRequest} />}
+        {draftRequest && requestElsewhere(draftRequest) > 0 && <p className="ep-link-note" role="status"><LinkIcon size={14} /> A draft request for episode {requestElsewhere(draftRequest)} is waiting for your co-writer.</p>}
+        {draftRequest && !requestElsewhere(draftRequest) && <RequestCard request={draftRequest} linkOn={linkLive} linkStatus={linkStatus} onCancel={cancelRequest} />}
         <label htmlFor="ep-text" className="sr-only">Episode text</label>
         <textarea
           id="ep-text" ref={editorRef} className="ep-text" style={{ fontSize: `${(15 * zoom) / 100}px` }} readOnly={Boolean(stream)}

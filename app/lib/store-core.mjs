@@ -34,6 +34,7 @@ export const KEYS = Object.freeze({
   demoUser: "storyline-demo-user",
   assistantLink: "storyline-assistant-link",
   linkSync: "storyline-link-sync",
+  linkUrl: "storyline-link-url",
   laserSeen: "storyline-laser-seen",
   tipSeen: "storyline-tip-seen",
 });
@@ -60,6 +61,8 @@ export const SPEC = Object.freeze({
   [KEYS.demoUser]: { kind: "json", durable: true, label: "Your name" },
   [KEYS.assistantLink]: { kind: "text", durable: false, label: "Assistant link switch" },
   [KEYS.linkSync]: { kind: "json", durable: false, label: "Assistant link bookkeeping" },
+  // For test runs only: another loopback address for the link (app/lib/link-merge.mjs linkUrlFrom). Never set by the studio.
+  [KEYS.linkUrl]: { kind: "text", durable: false, label: "Assistant link address (tests only)" },
   [KEYS.laserSeen]: { kind: "text", durable: false, label: "Selection hint seen" },
   [KEYS.tipSeen]: { kind: "text", durable: false, label: "Chat tip seen" },
 });

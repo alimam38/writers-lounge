@@ -22,7 +22,8 @@ import { continuityItems } from "../app/lib/continuity.mjs";
 import { shotsFrom, clipsFrom, wc } from "../app/lib/plan.mjs";
 import { castFrom } from "../app/lib/cast.mjs";
 import { MAX_SCENES, isText, isObject, planProblems, draftRequestProblems } from "../app/lib/shapes.mjs";
-import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, undoSentence } from "./restore.mjs";
+import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, preMigrationName, preRecoveryName, undoSentence } from "./restore.mjs";
+import { BLANK_EPISODE_ID, blankEpisode, isFlat, migrateFlat, recoverStray, normalizeSeries, currentEpisode, episodeList, pickEpisode, patchEpisode, applyLinkEpisodes, withAliases, isEpisodeId } from "./series-file.mjs";
 
 const NAME = "storyline";
 const VERSION = "0.1.0";
@@ -34,20 +35,24 @@ const MIN_WORDS = 1000;
 const DEFAULT_RANGE = "1,800–2,000 words";
 const FIELDS = BOARD_FIELDS;
 const HISTORY = 20;
+const MAX_PUT_BYTES = 2_000_000; // per link PUT
 const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
 
 // ---------- the series file ----------
+// The rules for the episodes are in mcp/series-file.mjs. The series' own fields:
 // bible: the writer's canon, a list of { id?, name, aka?, note? } the editor sends over the link.
-// aiReview: the co-writer's three-tier review, set only by the post_review action (null until then).
-// plan: the episode plan the writer chose in the studio, { idea: { title, setup, stakes, cliff },
+// episodes: [{ id, title, text, plan, aiReview, createdAt, updatedAt }], in order (n is the position, never stored),
+//   and currentEpisodeId, the episode the tools read when none is named. Each episode's:
+//   aiReview: the co-writer's three-tier review of that episode, set only by the post_review action (null until then).
+//   plan: the episode plan the writer chose in the studio, { idea: { title, setup, stakes, cliff },
 //   scenes: [{ n, place, beats }], range, chosenAt }. The studio sends it over the link; the
 //   co-writer may revise it with set_plan. null until one is chosen.
 // draftRequest: the writer's ask for a draft, { id, requestedAt, scenes: "all" | [n...],
-//   mode: "scene" | "full", range, minWords, note }, sent by the studio over the link. A
-//   write_episode clears it and records the fulfilment in history. null when nothing is asked.
+//   mode: "scene" | "full", range, minWords, note, episodeId }, sent by the studio over the link. A
+//   write_episode to that episode clears it and records the fulfilment in history. null when nothing is asked.
 // Series files saved before these existed lack them; load() fills them in, and every read below
-// still falls back to [] / null.
-const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, title: "Untitled Episode", text: "", bible: [], aiReview: null, plan: null, draftRequest: null, history: [] });
+// still falls back to [] / null. A file saved before episodes is migrated by load() (see migrate below).
+const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, bible: [], episodes: [blankEpisode()], currentEpisodeId: BLANK_EPISODE_ID, draftRequest: null, history: [] });
 
 // Reading the file. A missing file is a new series. A file that is there but is not a series (it doesn't parse, or
 // has no version number) is moved aside as series.corrupt-<time>.json and the connector starts blank: it is never
@@ -67,8 +72,76 @@ export function load() {
   lastUnreadable = null;
   let parsed;
   try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
-  if (isObject(parsed) && Number.isInteger(parsed.version) && parsed.version >= 0) { lastStuck = null; return { ...blank(), ...parsed }; }
+  if (isObject(parsed) && Number.isInteger(parsed.version) && parsed.version >= 0) {
+    lastStuck = null;
+    if (isFlat(parsed)) return migrate(parsed, raw);
+    const { episodes: _e, currentEpisodeId: _c, ...base } = blank();
+    const r = recoverStray(normalizeSeries({ ...base, ...parsed }));
+    return r.recovered ? recover(r, raw) : r.series;
+  }
   return quarantine(parsed === undefined ? "is not valid JSON" : "has no version number") ? blank() : { ...blank(), [UNREADABLE]: true };
+}
+
+// A file saved before episodes (title, text, plan and aiReview at the top) becomes one episode (mcp/series-file.mjs
+// migrateFlat). The file is only rewritten after it parsed as a series, and only once a copy of it as it was is kept
+// as series.pre-migration-<time>.json; the version does not move (nothing in the story changed). If the copy or the
+// write fails, the migrated series is used in memory and the next save tries the copy again first (save refuses to
+// write without it). Migrating twice changes nothing: a migrated file is no longer flat.
+const PRE_MIGRATION = Symbol("pre-migration"); // the flat file's text, on a migrated series not yet written
+let lastMigrationError = null;
+function migrate(parsed, raw) {
+  const { episodes: _e, currentEpisodeId: _c, ...base } = blank();
+  const s = normalizeSeries({ ...base, ...migrateFlat(parsed).series });
+  s[PRE_MIGRATION] = raw;
+  try {
+    save(s);
+    log(`${FILE} was saved before episodes; it now holds them as one episode (a copy of the file as it was is in ${DATA_DIR}, series.pre-migration-<time>.json).`);
+  } catch (e) {
+    const w = why(e);
+    if (lastMigrationError !== w) { lastMigrationError = w; log(`could not write the migrated series (${w}); it is used as episodes in memory, and the next save tries again`); }
+  }
+  return s;
+}
+function keepPreMigration(raw) {
+  mkdirSync(DATA_DIR, { recursive: true });
+  const first = preRestoreStamp();
+  let stamp = first;
+  for (let i = 2; existsSync(join(DATA_DIR, preMigrationName(stamp))); i++) stamp = `${first}-${i}`;
+  writeFileSync(join(DATA_DIR, preMigrationName(stamp)), raw);
+}
+
+// Words an older connector left at the top of a file that holds episodes (mcp/series-file.mjs recoverStray) move into a
+// new episode at the end, recorded in history as a recovery (the version moves: the series gained an episode). First a
+// copy of the file as it was is kept as series.pre-recovery-<time>.json. If that copy (or the save) fails, the file is
+// left as it is and the series is used in memory with the recovered episode showing, marked so that save() refuses
+// with RECOVERY_BLOCKED's message; the next read tries again from the file. Recovering twice changes nothing: a
+// recovered file has no stray words left.
+const RECOVERY_BLOCKED = Symbol("recovery-blocked"); // the refusal, on a series whose recovery could not be saved
+let lastRecoveryError = null;
+function recover(r, raw) {
+  const s = r.series;
+  const episodes = [...s.episodes, r.episode];
+  const blocked = (e) => {
+    const w = why(e);
+    if (lastRecoveryError !== w) { lastRecoveryError = w; log(`${FILE} holds words an older connector left outside the episodes, and they could not be moved into an episode (${w}); the file is unchanged and nothing will be saved until it can be`); }
+    return { ...s, episodes, [RECOVERY_BLOCKED]: `Nothing was saved. ${FILE} holds words an older connector left outside the episodes; before moving them into an episode the connector keeps a copy of the file (series.pre-recovery-<time>.json), and that could not be done in ${DATA_DIR} (${w}). The file is unchanged. Make that folder writable (or free some space), then try again.` };
+  };
+  let pre;
+  try { pre = keepPreRecovery(raw); } catch (e) { return blocked(e); }
+  try {
+    const n = commit(s, { episodes }, s.by === "writer" ? "writer" : "assistant", { note: `recovered words an older connector left outside the episodes, as episode ${episodes.length}`, recoveredEpisode: r.episode.id, preRecovery: pre });
+    lastRecoveryError = null;
+    log(`${FILE} held words an older connector left outside the episodes; they are now episode ${episodes.length}, ${JSON.stringify(r.episode.title)} (a copy of the file as it was is ${join(DATA_DIR, pre)}). Quit any assistant window opened before the update.`);
+    return n;
+  } catch (e) { return blocked(e); }
+}
+function keepPreRecovery(raw) {
+  mkdirSync(DATA_DIR, { recursive: true });
+  const first = preRestoreStamp();
+  let stamp = first;
+  for (let i = 2; existsSync(join(DATA_DIR, preRecoveryName(stamp))); i++) stamp = `${first}-${i}`;
+  writeFileSync(join(DATA_DIR, preRecoveryName(stamp)), raw, { flag: "wx" });
+  return preRecoveryName(stamp);
 }
 
 // Move a damaged series file aside (never delete it). The time has ':' replaced by '-', which Windows needs in a name.
@@ -112,15 +185,17 @@ function keepCopies() {
 
 function save(state) {
   if (state[UNREADABLE]) throw new Error(`${FILE} could not be read, so it was not replaced`);
+  if (state[RECOVERY_BLOCKED]) throw new Error(state[RECOVERY_BLOCKED]);
   mkdirSync(DATA_DIR, { recursive: true });
+  if (typeof state[PRE_MIGRATION] === "string") { keepPreMigration(state[PRE_MIGRATION]); delete state[PRE_MIGRATION]; }
   keepCopies();
   const tmp = FILE + ".tmp";
   writeFileSync(tmp, JSON.stringify(state, null, 2));
   renameSync(tmp, FILE);
 }
 
-// What the series holds, as opposed to when and by whom it was last saved.
-const CONTENT = ["board", "title", "text", "bible", "aiReview", "plan", "draftRequest"];
+// What the series holds, as opposed to when and by whom it was last saved (and which episode is current).
+const CONTENT = ["board", "bible", "episodes", "draftRequest"];
 const sameContent = (a, b) => CONTENT.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 // A cheap hash of that content (FNV-1a over its JSON, 8 hex digits). The link serves it, so the editor can tell a file
 // that changed without a new version number (restored or edited by hand) from one that did not change.
@@ -129,8 +204,10 @@ export const contentHash = (s) => fingerprint(JSON.stringify(CONTENT.map((k) => 
 // Apply a change: keep the old version in history, raise the version, save. note adds fields to that
 // history entry (write_episode uses it to record which draft request it fulfilled). A change that leaves the
 // content as it was (only the time and author move) adds no history entry, so it can't push a real one out.
+// Each history entry holds the whole series as it was (every episode), so it grows with the series: about 12 KB per
+// 2,000-word episode per entry.
 function commit(state, patch, by, note) {
-  const prev = { version: state.version, title: state.title, text: state.text, board: state.board, bible: state.bible || [], plan: state.plan ?? null, aiReview: state.aiReview ?? null, at: state.updated, by: state.by, ...(note || {}) };
+  const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, at: state.updated, by: state.by, ...(note || {}) };
   const next = { ...state, ...patch, version: state.version + 1, updated: new Date().toISOString(), by };
   next.history = note || !sameContent(state, next) ? [prev, ...(state.history || [])].slice(0, HISTORY) : state.history || [];
   save(next);
@@ -148,12 +225,16 @@ function writerChangedSinceRead(s) {
   return (s.history || []).some((h) => h && h.by === "writer" && typeof h.version === "number" && h.version > since);
 }
 
-const view = (s) => ({
+// get_series: the series, the episode list, and one episode in full (the one named, else the current one), with its
+// plan and review where they have always been.
+const view = (s, ep, n) => ({
   version: s.version, updated: s.updated, changed_by: s.by,
   series: s.board.name || null, storyboard: s.board.answers, cast: castFrom(s.board.answers || {}), bible: s.bible || [],
-  episode: { title: s.title, words: wc(s.text), text: s.text },
-  aiReview: s.aiReview || null,
-  plan: s.plan || null,
+  currentEpisodeId: s.currentEpisodeId,
+  episodes: episodeList(s),
+  episode: { id: ep.id, n, title: ep.title, words: wc(ep.text), text: ep.text },
+  aiReview: ep.aiReview || null,
+  plan: ep.plan || null,
   draftRequest: s.draftRequest || null,
 });
 
@@ -192,8 +273,9 @@ export function cleanPlan(p) {
   };
 }
 
-// minWords never goes under the publishing floor: an ask for less is raised to it.
-export function cleanDraftRequest(d) {
+// minWords never goes under the publishing floor: an ask for less is raised to it. episodeId names the episode the
+// draft is for; the link fills in the current episode when an older studio leaves it out.
+export function cleanDraftRequest(d, defaultEpisodeId = null) {
   if (!isObject(d)) throw new ToolError("draftRequest must be an object, or null to clear it.");
   const problems = draftRequestProblems(d);
   if (problems.length) throw new ToolError(`The draft request was not saved. ${problems.join("; ")}.`);
@@ -205,19 +287,39 @@ export function cleanDraftRequest(d) {
     range: isText(d.range) ? d.range : DEFAULT_RANGE,
     minWords: Math.max(MIN_WORDS, Math.round(d.minWords ?? MIN_WORDS)),
     note: d.note || "",
+    episodeId: isText(d.episodeId) ? d.episodeId : defaultEpisodeId,
   };
 }
 
 // ---------- the assistant's actions ----------
 const versionArg = { type: "integer", minimum: 0, description: "The version from get_series that this edit is based on. If the story has changed since, the edit is refused." };
+const episodeArg = (write) => ({
+  anyOf: [{ type: "string", minLength: 1 }, { type: "integer", minimum: 1 }],
+  description: write
+    ? "The episode to change: its id, or its number from 1 (list_episodes shows both). Required when the series has more than one episode: without it the edit is refused with the episode list."
+    : "The episode to read: its id, or its number from 1 (list_episodes shows both). Default: the current episode.",
+});
 
 export const TOOLS = [
   {
     name: "get_series",
     title: "Read the series",
-    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, the writer's story bible (the canon the review checks names against), and episode 1's title, word count and full text, with the current version number. It also returns aiReview, the review you last posted with post_review, as it was stored (null if you have not posted one); its items always read open, because the writer's decisions on them stay in the studio. plan is the episode plan the writer chose (the idea, its scenes with their beats, and the target length), or null. draftRequest is the writer's open ask for a draft (which scenes, scene or full mode, the length range, the minimum words, a note), or null when nothing is asked.",
+    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, the writer's story bible (the canon the review checks names against), the list of episodes (id, n, title, words; status stays in the studio, so it reads unknown) with currentEpisodeId, and one episode in full (episode: its id, n, title, word count and text; the current episode unless you name another with episode), with the current version number. It also returns that episode's aiReview, the review you last posted on it with post_review, as it was stored (null if you have not posted one); its items always read open, because the writer's decisions on them stay in the studio. plan is that episode's plan, as the writer chose it (the idea, its scenes with their beats, and the target length), or null. draftRequest is the writer's open ask for a draft (which episode, which scenes, scene or full mode, the length range, the minimum words, a note), or null when nothing is asked.",
+    inputSchema: { type: "object", properties: { episode: episodeArg(false) }, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "list_episodes",
+    title: "List the episodes",
+    description: "List the series' episodes in order: each one's id, n (its number, from 1), title and word count, which one is current, whether it has a plan and a review of yours, and which episode the open draft request is for. Status (draft, published) stays in the studio, so it reads unknown. Reading only. Call it (or get_series) before editing, and name the episode in every edit.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: "set_current_episode",
+    title: "Choose the current episode",
+    description: "Make one episode the current one: the episode get_series and the reading actions show when none is named. It changes no words. The studio sends the episode the writer opens as current when it links, so this is for your own reading; name the episode in every edit regardless.",
+    inputSchema: { type: "object", properties: { episode: { ...episodeArg(false), description: "The episode to make current: its id, or its number from 1." }, expected_version: versionArg }, required: ["episode"], additionalProperties: false },
   },
   {
     name: "update_storyboard",
@@ -236,24 +338,24 @@ export const TOOLS = [
   },
   {
     name: "set_episode_title",
-    title: "Rename the episode",
-    description: "Set episode 1's title.",
-    inputSchema: { type: "object", properties: { title: { type: "string", minLength: 1, maxLength: 120 }, expected_version: versionArg }, required: ["title"], additionalProperties: false },
+    title: "Rename an episode",
+    description: "Set one episode's title. Name the episode (required when the series has more than one).",
+    inputSchema: { type: "object", properties: { title: { type: "string", minLength: 1, maxLength: 120 }, episode: episodeArg(true), expected_version: versionArg }, required: ["title"], additionalProperties: false },
   },
   {
     name: "write_episode",
-    title: "Write the episode",
-    description: "Write episode 1's text. mode 'append' adds the text after what is there (separated by a blank line); mode 'replace' replaces the whole episode and needs expected_version, so the writer's latest words are never overwritten unseen. Paragraphs are separated by blank lines. Draft from the plan get_series returns: its scenes in order, its beats dramatised, ending on its cliffhanger. When get_series shows a draftRequest, that is the writer's ask: write what it names (a full episode, or only the scenes it lists, appended) at the length it gives. A successful write clears the draftRequest and records it as fulfilled in the series history.",
+    title: "Write an episode",
+    description: "Write one episode's text. Name the episode (required when the series has more than one; the draft request says which episode it is for). mode 'append' adds the text after what is there (separated by a blank line); mode 'replace' replaces the whole episode and needs expected_version, so the writer's latest words are never overwritten unseen. Paragraphs are separated by blank lines. Draft from that episode's plan (get_series with episode): its scenes in order, its beats dramatised, ending on its cliffhanger. When get_series shows a draftRequest, that is the writer's ask: write what it names (a full episode, or only the scenes it lists, appended) at the length it gives, into the episode its episodeId names. A successful write to that episode clears the draftRequest and records it as fulfilled in the series history; a write to another episode leaves it open.",
     inputSchema: {
       type: "object",
-      properties: { text: { type: "string", minLength: 1 }, mode: { type: "string", enum: ["append", "replace"] }, expected_version: versionArg },
+      properties: { text: { type: "string", minLength: 1 }, mode: { type: "string", enum: ["append", "replace"] }, episode: episodeArg(true), expected_version: versionArg },
       required: ["text", "mode"], additionalProperties: false,
     },
   },
   {
     name: "set_plan",
-    title: "Revise the episode plan",
-    description: "Replace the episode plan get_series returns: the idea (title, setup, stakes, cliff), its scenes in order (each with a place and its beats) and the target length range. The studio normally sets the plan when the writer chooses an outline; use this only to revise it with the writer's agreement, never to invent a direction they did not ask for. Needs expected_version. The whole plan is refused, with every problem named, if anything in it is malformed.",
+    title: "Revise an episode plan",
+    description: "Replace one episode's plan (get_series with episode returns it): the idea (title, setup, stakes, cliff), its scenes in order (each with a place and its beats) and the target length range. Name the episode (required when the series has more than one). The studio normally sets the plan when the writer chooses an outline; use this only to revise it with the writer's agreement, never to invent a direction they did not ask for. Needs expected_version. The whole plan is refused, with every problem named, if anything in it is malformed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -269,6 +371,7 @@ export const TOOLS = [
           },
           required: ["idea", "scenes"], additionalProperties: true,
         },
+        episode: episodeArg(true),
         expected_version: versionArg,
       },
       required: ["plan", "expected_version"], additionalProperties: false,
@@ -277,27 +380,28 @@ export const TOOLS = [
   {
     name: "replace_passage",
     title: "Replace one passage",
-    description: "Replace one exact passage of the episode with new text. The passage must appear exactly once; copy it from get_series.",
+    description: "Replace one exact passage of one episode with new text. Name the episode (required when the series has more than one). The passage must appear exactly once in it; copy it from get_series.",
     inputSchema: {
       type: "object",
-      properties: { find: { type: "string", minLength: 1 }, replace: { type: "string" }, expected_version: versionArg },
+      properties: { find: { type: "string", minLength: 1 }, replace: { type: "string" }, episode: episodeArg(true), expected_version: versionArg },
       required: ["find", "replace"], additionalProperties: false,
     },
   },
   {
     name: "review_episode",
-    title: "Review the episode",
-    description: "Run the same counted review the editor's Feedback tab shows, in three tiers: tier1 is what holds up, tier2 is corrections (each with the wrong text, the right text, a why and a source), and tier3 is specific claims a person should verify. Worked out from the text (lengths, dialogue, paragraphs, names, repeated words, specific figures). It is a count, not a critique, and it never invents a correction it cannot verify.",
-    inputSchema: { type: "object", properties: { target_range: { type: "string", description: `The target length, as in the editor's Story settings (default "${DEFAULT_RANGE}").` } }, additionalProperties: false },
+    title: "Review an episode",
+    description: "Run the same counted review the editor's Feedback tab shows on one episode (the current one unless you name another), in three tiers: tier1 is what holds up, tier2 is corrections (each with the wrong text, the right text, a why and a source), and tier3 is specific claims a person should verify. Worked out from the text (lengths, dialogue, paragraphs, names, repeated words, specific figures). It is a count, not a critique, and it never invents a correction it cannot verify.",
+    inputSchema: { type: "object", properties: { target_range: { type: "string", description: `The target length, as in the editor's Story settings (default "${DEFAULT_RANGE}").` }, episode: episodeArg(false) }, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
     name: "check_continuity",
     title: "Check continuity against the bible",
-    description: "Check the episode text against a story bible and return continuity corrections in the three-tier feedback shape: for each name in the draft that drifts from a bible entry, a tier-2 item with the wrong text, the right text (the bible's spelling), a why and the bible entry as source. Deterministic name check only; narrative continuity is not judged here. By default it checks against the writer's stored story bible (the one get_series returns); pass a bible as a list of { name, aka? } entries to check a different one. An empty list checks nothing.",
+    description: "Check one episode's text (the current one unless you name another) against a story bible and return continuity corrections in the three-tier feedback shape: for each name in the draft that drifts from a bible entry, a tier-2 item with the wrong text, the right text (the bible's spelling), a why and the bible entry as source. Deterministic name check only; narrative continuity is not judged here. By default it checks against the writer's stored story bible (the one get_series returns); pass a bible as a list of { name, aka? } entries to check a different one. An empty list checks nothing.",
     inputSchema: {
       type: "object",
       properties: {
+        episode: episodeArg(false),
         bible: {
           type: "array",
           description: "Optional. The story bible entries to check against instead of the writer's stored bible. Each entry has a canonical name and optional alternate spellings. An empty list checks nothing.",
@@ -311,7 +415,7 @@ export const TOOLS = [
   {
     name: "post_review",
     title: "Post a co-writer review",
-    description: "Write your review of the episode into the series, so the studio's Feedback tab shows it as the real co-writer review. Use the same three tiers as review_episode. tier1 is what holds up. tier2 is corrections the writer can apply, each with the wrong text, the right text, a why and a source. tier3 is what a person must check, each with the line, a why and a source (where the concern comes from, or what to check it against): any claim, or any narrative or continuity question, you cannot ground belongs here, not in tier2. A tier2 or tier3 item without a source is refused, and so is a review where two items in one tier share an id. The studio runs the deterministic name-drift check against the writer's bible itself and shows its unresolved slips alongside your review, so you need not fold check_continuity's name corrections into the tier2 you post; spend your review on what that check cannot catch. check_continuity (with no argument it checks the writer's stored bible) is still there to see the current drift state. Every item is stored as open: you cannot mark anything fixed, kept, routed or reviewed, because only the writer clears an item, in the studio. This never changes the draft (use write_episode or replace_passage for that). Posting again replaces your earlier review.",
+    description: "Write your review of one episode into the series (name the episode; required when the series has more than one), so the studio's Feedback tab shows it as the real co-writer review. Use the same three tiers as review_episode. tier1 is what holds up. tier2 is corrections the writer can apply, each with the wrong text, the right text, a why and a source. tier3 is what a person must check, each with the line, a why and a source (where the concern comes from, or what to check it against): any claim, or any narrative or continuity question, you cannot ground belongs here, not in tier2. A tier2 or tier3 item without a source is refused, and so is a review where two items in one tier share an id. The studio runs the deterministic name-drift check against the writer's bible itself and shows its unresolved slips alongside your review, so you need not fold check_continuity's name corrections into the tier2 you post; spend your review on what that check cannot catch. check_continuity (with no argument it checks the writer's stored bible) is still there to see the current drift state. Every item is stored as open: you cannot mark anything fixed, kept, routed or reviewed, because only the writer clears an item, in the studio. This never changes the draft (use write_episode or replace_passage for that). Posting again replaces your earlier review.",
     inputSchema: {
       type: "object",
       properties: {
@@ -348,6 +452,7 @@ export const TOOLS = [
           },
           additionalProperties: false,
         },
+        episode: episodeArg(true),
       },
       required: ["review"], additionalProperties: false,
     },
@@ -355,28 +460,28 @@ export const TOOLS = [
   {
     name: "plan_vertical_cut",
     title: "Plan a vertical video cut",
-    description: "Plan episode 1 as 9:16 short-drama clips, as the editor's Vertical cut does: one shot per paragraph with a suggested framing and screen time estimated at speaking pace, grouped into clips of about a minute, each with how it opens and how it ends. No video is made.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    description: "Plan one episode (the current one unless you name another) as 9:16 short-drama clips, as the editor's Vertical cut does: one shot per paragraph with a suggested framing and screen time estimated at speaking pace, grouped into clips of about a minute, each with how it opens and how it ends. No video is made.",
+    inputSchema: { type: "object", properties: { episode: episodeArg(false) }, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
     name: "list_restore_points",
     title: "List the restore points",
-    description: "List, newest first, every earlier state of the series a restore can go back to, with the series now first. Each point has an id (the source to give restore_series), its kind, when that state was saved, its version if known, title, word count, story bible entries, plan scenes, the parts it holds and whether it is usable. Kinds: current (the series now), bak (series.bak, the file before the latest save), snapshot (the first save of a day, snapshots/series-YYYY-MM-DD.json), history (an entry of the series' history, by version), pre-restore (the copy a restore wrote of the series it replaced) and corrupt (a file the connector moved aside because it failed to parse as a series, so it is never restorable as it stands: usable only through its file: id after the writer has repaired it, or if it is really a studio browser backup). A file that can't be read is listed with unreadable true and the reason. Reading only; nothing changes. Use it only when the writer asks to restore or to see what can be restored.",
+    description: "List, newest first, every earlier state of the series a restore can go back to, with the series now first. Each point has an id (the source to give restore_series), its kind, when that state was saved, its version if known, the title of its current episode, how many episodes it holds and their words in all, story bible entries, plan scenes, the parts it holds and whether it is usable. Kinds: current (the series now), bak (series.bak, the file before the latest save), snapshot (the first save of a day, snapshots/series-YYYY-MM-DD.json), history (an entry of the series' history, by version), pre-restore (the copy a restore wrote of the series it replaced), pre-migration (the file as it was before the connector moved it to episodes, usable through its file: id), pre-recovery (the file as it was before the connector moved words an older connector left outside the episodes into an episode, usable through its file: id) and corrupt (a file the connector moved aside because it failed to parse as a series, so it is never restorable as it stands: usable only through its file: id after the writer has repaired it, or if it is really a studio browser backup). A point saved before episodes reads as one episode. A file that can't be read is listed with unreadable true and the reason. Reading only; nothing changes. Use it only when the writer asks to restore or to see what can be restored.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
     name: "restore_series",
     title: "Restore the series from a restore point",
-    description: `Put the series back to an earlier state, only when the writer asks for it. source is an id from list_restore_points: bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time>, or file:<absolute local path, not a network path> (a connector series file, or a studio browser backup .json, of which only the episode text, title, storyboard, story bible and plan are used; the rest is listed as ignored). parts picks some of ${PARTS.join(", ")} (default: every part the source has); everything else in the series stays as it is. Always run it first with dry_run true and show the writer the summary (what changes, the words, title, bible entries and plan scenes before and after). Then the writer must type RESTORE, and you pass confirm "RESTORE" with the same expected_version. A real restore first writes series.pre-restore-<time>.json (a full copy of the series it replaces), then applies the parts, raises the version, records "restored from <source>" in the history and clears any open draft request (the summary says so; an undo does not bring the request back). It answers with the copy's name and the undo: restore_series source=pre-restore:<time>. Refused, with nothing written, when confirm is not exactly RESTORE, when expected_version is not the current version, when a part name is unknown or the source can't be read, and nothing is written when the restore would change nothing. With the editor linked, the studio shows the restored version at its next check; the writer's own differing text and title go to Notes then.`,
+    description: `Put the series back to an earlier state, only when the writer asks for it. source is an id from list_restore_points: bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time>, or file:<absolute local path, not a network path> (a connector series file, or a studio browser backup .json, schema 1 or 2, of which only the episodes (id, title, text, plan), storyboard and story bible are used; the rest is listed as ignored). parts picks some of ${PARTS.join(", ")} or episode:<id>: text, title and plan change the current episode (from the source's episode with the same id, or its only one); board and bible are the series'; episodes puts back every episode (the whole list); episode:<id> puts back that one episode, in its place or at the end. Default: text, title, board, bible and plan, those the source has (never the other episodes unless asked); everything else in the series stays as it is. A point saved before episodes is read as one episode with the id of the series' first episode. Always run it first with dry_run true and show the writer the summary (what changes, the words, title, bible entries and plan scenes before and after). Then the writer must type RESTORE, and you pass confirm "RESTORE" with the same expected_version. A real restore first writes series.pre-restore-<time>.json (a full copy of the series it replaces), then applies the parts, raises the version, records "restored from <source>" in the history and clears any open draft request (the summary says so; an undo does not bring the request back). It answers with the copy's name and the undo: restore_series source=pre-restore:<time>. Refused, with nothing written, when confirm is not exactly RESTORE, when expected_version is not the current version, when a part name is unknown or the source can't be read, and nothing is written when the restore would change nothing. With the editor linked, the studio shows the restored version at its next check; the writer's own differing text and title go to Notes then.`,
     inputSchema: {
       type: "object",
       properties: {
         source: { type: "string", minLength: 1, description: "bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time> or file:<absolute path>, as list_restore_points shows." },
         expected_version: { type: "integer", minimum: 0, description: "The current version (list_restore_points or get_series shows it). If the series has changed since, the restore is refused and the current state is returned." },
         confirm: { type: "string", description: 'Exactly "RESTORE", typed by the writer. Not needed for a dry run.' },
-        parts: { type: "array", items: { type: "string", enum: [...PARTS] }, minItems: 1, uniqueItems: true, description: "Which parts to restore (default: every part the source has)." },
+        parts: { type: "array", items: { type: "string", pattern: `^(${PARTS.join("|")}|episode:.+)$` }, minItems: 1, uniqueItems: true, description: `Which parts to restore: ${PARTS.join(", ")} or episode:<id> (default: text, title, board, bible and plan, those the source has).` },
         dry_run: { type: "boolean", description: "true: only report what would change, write nothing (default false)." },
       },
       required: ["source", "expected_version"], additionalProperties: false,
@@ -431,7 +536,7 @@ const SOURCE_NEEDED = {
 // id) and its text, and a tier-2 or tier-3 item must say where it comes from. If anything is
 // wrong the whole review is refused with every problem named, so nothing half-formed reaches
 // the editor.
-function cleanReview(review, s) {
+function cleanReview(review, ep, version) {
   if (!review || typeof review !== "object" || Array.isArray(review))
     throw new ToolError("post_review needs a review object with tier1, tier2 and/or tier3 lists.");
   const tiers = ["tier1", "tier2", "tier3"];
@@ -456,7 +561,7 @@ function cleanReview(review, s) {
   }
   if (problems.length) throw new ToolError(`Nothing was posted. ${problems.slice(0, 8).join("; ")}${problems.length > 8 ? `; and ${problems.length - 8} more` : ""}.`);
   if (typeof review.words === "number" && Number.isFinite(review.words)) out.words = review.words;
-  return { ...out, by: "assistant", at: Date.now(), baseVersion: s.version, reviewedLen: s.text.length, reviewedHash: fingerprint(s.text) };
+  return { ...out, by: "assistant", at: Date.now(), baseVersion: version, reviewedLen: ep.text.length, reviewedHash: fingerprint(ep.text) };
 }
 
 // ---------- restore points ----------
@@ -481,28 +586,34 @@ function listNames(dir, pattern) {
 // One file as a restore point. A corrupt file failed to parse as a series when the connector found it, so it is never
 // restorable as it stands: it is usable only through file:<path>, once repaired (or if it is really a browser backup).
 const CORRUPT_NOTE = "moved aside because it failed to parse as a series; usable only through file:<path> after it has been repaired (or if it is a studio browser backup)";
-function filePoint(id, kind, path) {
+const PRE_MIGRATION_NOTE = "the series file as it was before the connector moved it to episodes; usable through its file: id";
+const PRE_RECOVERY_NOTE = "the series file as it was before the connector moved words an older connector left outside the episodes into an episode of their own; usable through its file: id";
+const firstIdOf = (s) => (s.episodes && s.episodes[0] ? s.episodes[0].id : BLANK_EPISODE_ID);
+function filePoint(id, kind, path, s) {
   const file = basename(path);
   const r = readText(path);
-  const note = kind === "corrupt" ? { note: CORRUPT_NOTE } : {};
+  const note = kind === "corrupt" ? { note: CORRUPT_NOTE } : kind === "pre-migration" ? { note: PRE_MIGRATION_NOTE } : kind === "pre-recovery" ? { note: PRE_RECOVERY_NOTE } : {};
   if (!r.ok) return describePoint({ id, kind, when: mtimeOf(path), file, problem: `could not be read (${r.error})`, extra: note });
-  const src = readSourceText(r.text);
+  const src = readSourceText(r.text, { firstId: firstIdOf(s) });
   if (!src.ok) return describePoint({ id, kind, when: mtimeOf(path), file, problem: src.error, extra: note });
   const when = kind === "corrupt" ? mtimeOf(path) : src.updated || mtimeOf(path);
   return describePoint({ id, kind, when, file, version: src.version, parts: src.parts, extra: { ...note, ...(src.warnings && src.warnings.length ? { warnings: src.warnings } : {}) } });
 }
 
 export function listRestorePoints(s) {
+  const firstId = firstIdOf(s);
   const points = [describePoint({ id: "current", kind: "current", when: s.updated || null, version: s.version, parts: partsFromSeries(s).parts, usable: false, extra: { note: "the series now" } })];
   for (const h of s.history || []) {
     if (!isObject(h) || !Number.isInteger(h.version)) continue;
     const extra = { by: h.by || null, ...(typeof h.note === "string" ? { note: h.note } : {}) };
-    points.push(describePoint({ id: `history:${h.version}`, kind: "history", when: typeof h.at === "string" ? h.at : null, version: h.version, parts: partsFromSeries(h).parts, extra }));
+    points.push(describePoint({ id: `history:${h.version}`, kind: "history", when: typeof h.at === "string" ? h.at : null, version: h.version, parts: partsFromSeries(h, { firstId }).parts, extra }));
   }
-  if (existsSync(BAK)) points.push(filePoint("bak", "bak", BAK));
-  for (const n of listNames(SNAP_DIR, SNAP_NAME)) points.push(filePoint(`snapshot:${n.match(SNAP_NAME)[1]}`, "snapshot", join(SNAP_DIR, n)));
-  for (const n of listNames(DATA_DIR, PRE_RESTORE_NAME)) points.push(filePoint(`pre-restore:${n.match(PRE_RESTORE_NAME)[1]}`, "pre-restore", join(DATA_DIR, n)));
-  for (const n of listNames(DATA_DIR, CORRUPT_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "corrupt", join(DATA_DIR, n)));
+  if (existsSync(BAK)) points.push(filePoint("bak", "bak", BAK, s));
+  for (const n of listNames(SNAP_DIR, SNAP_NAME)) points.push(filePoint(`snapshot:${n.match(SNAP_NAME)[1]}`, "snapshot", join(SNAP_DIR, n), s));
+  for (const n of listNames(DATA_DIR, PRE_RESTORE_NAME)) points.push(filePoint(`pre-restore:${n.match(PRE_RESTORE_NAME)[1]}`, "pre-restore", join(DATA_DIR, n), s));
+  for (const n of listNames(DATA_DIR, PRE_MIGRATION_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "pre-migration", join(DATA_DIR, n), s));
+  for (const n of listNames(DATA_DIR, PRE_RECOVERY_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "pre-recovery", join(DATA_DIR, n), s));
+  for (const n of listNames(DATA_DIR, CORRUPT_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "corrupt", join(DATA_DIR, n), s));
   return sortPoints(points);
 }
 
@@ -511,6 +622,7 @@ export function listRestorePoints(s) {
 function sourceParts(source, s) {
   const p = parseSource(source, isAbsolute);
   if (!p.ok) throw new ToolError(p.error);
+  const firstId = firstIdOf(s);
   let found;
   let label;
   if (p.kind === "history") {
@@ -520,31 +632,41 @@ function sourceParts(source, s) {
       const have = (s.history || []).filter((h) => isObject(h) && Number.isInteger(h.version)).map((h) => h.version);
       throw new ToolError(`The history has no version ${p.version} (it holds ${have.length ? have.join(", ") : "none"}). Call list_restore_points. Nothing was restored.`);
     }
-    found = { ...partsFromSeries(entry), ignored: [], version: p.version };
+    found = { ...partsFromSeries(entry, { firstId }), ignored: [], version: p.version };
   } else {
     label = p.kind === "bak" ? "bak" : p.kind === "snapshot" ? `snapshot:${p.date}` : p.kind === "pre-restore" ? `pre-restore:${p.stamp}` : `file:${p.path}`;
     const path = p.kind === "bak" ? BAK : p.kind === "snapshot" ? join(SNAP_DIR, `series-${p.date}.json`) : p.kind === "pre-restore" ? join(DATA_DIR, preRestoreName(p.stamp)) : p.path;
     const r = readText(path);
     if (!r.ok) throw new ToolError(`${label} can't be used: ${r.error === "ENOENT" ? "there is no such file" : `it could not be read (${r.error})`}. Nothing was restored.`);
-    const src = readSourceText(r.text);
+    const src = readSourceText(r.text, { firstId });
     if (!src.ok) throw new ToolError(`${label} can't be used: ${src.error}. Nothing was restored.`);
     found = src;
   }
   const parts = { ...found.parts };
   const warnings = [...(found.warnings || [])];
   if ("bible" in parts) parts.bible = cleanBible(parts.bible);
-  if (parts.plan) {
-    try { parts.plan = cleanPlan(parts.plan); } catch (e) {
+  const keepPlan = (plan, where) => {
+    try { return cleanPlan(plan); } catch (e) {
       if (!(e instanceof ToolError)) throw e;
-      delete parts.plan;
-      warnings.push(`its plan is left out (${e.message})`);
+      warnings.push(`${where} is left out (${e.message})`);
+      return undefined;
     }
-  }
-  return { label, parts, warnings, ignored: found.ignored || [], version: Number.isInteger(found.version) ? found.version : null };
+  };
+  if (parts.plan) { const c = keepPlan(parts.plan, "its plan"); if (c === undefined) delete parts.plan; else parts.plan = c; }
+  if (Array.isArray(parts.episodes)) parts.episodes = parts.episodes.map((e, i) => (e.plan ? { ...e, plan: keepPlan(e.plan, `episode ${i + 1}'s plan`) ?? null } : e));
+  return { label, parts: { ...parts, currentEpisodeId: found.currentEpisodeId ?? null }, warnings, ignored: found.ignored || [], version: Number.isInteger(found.version) ? found.version : null };
 }
 
-// The series as the link's 409 returns it, for a restore refused on an old version.
-const stateBody = (s) => ({ version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null, hash: contentHash(s) });
+// The series as the link serves it (GET, and the body of a 409; a restore refused on an old version returns it too):
+// every episode in full, with n, words and status (unknown: it stays in the studio), and the current episode's title,
+// text, plan and review at the top for an older studio.
+const stateBody = (s) => ({
+  version: s.version, updated: s.updated, by: s.by, board: s.board, bible: s.bible || [], draftRequest: s.draftRequest || null,
+  currentEpisodeId: s.currentEpisodeId,
+  episodes: s.episodes.map((e, i) => ({ ...e, n: i + 1, words: wc(e.text), status: "unknown" })),
+  ...withAliases(s),
+  hash: contentHash(s),
+});
 
 // restore_series. Checks run in this order, and each refusal writes nothing: the parts named, dry_run, confirm (not
 // needed for a dry run), a series file that can't be read, expected_version, the source. A restore that would change
@@ -562,7 +684,8 @@ function restoreSeries(s, args) {
   if (s[UNREADABLE]) throw new ToolError(`${FILE} could not be read, so nothing was restored over it.`);
   if (!Number.isInteger(args.expected_version)) throw new ToolError(`expected_version is needed for a restore (the series is at version ${s.version}). Nothing was restored.`);
   if (args.expected_version !== s.version) {
-    throw new ToolError(`The series changed since version ${args.expected_version} (it is now version ${s.version}${s.by ? `, last changed by the ${s.by}` : ""}, titled ${JSON.stringify(s.title)}, ${wc(s.text)} words). Nothing was restored. Run list_restore_points and a dry run again, and show the writer the new summary.`, stateBody(s));
+    const cur = currentEpisode(s);
+    throw new ToolError(`The series changed since version ${args.expected_version} (it is now version ${s.version}${s.by ? `, last changed by the ${s.by}` : ""}, its current episode titled ${JSON.stringify(cur.title)}, ${wc(cur.text)} words). Nothing was restored. Run list_restore_points and a dry run again, and show the writer the new summary.`, stateBody(s));
   }
   lastReadVersion = s.version;
   const src = sourceParts(args.source, s);
@@ -589,16 +712,43 @@ function restoreSeries(s, args) {
   } catch (e) {
     throw new ToolError(`The copy of the current series (${basename(pre)}) could not be written (${why(e)}), so nothing was restored.`);
   }
-  const n = commit(s, { ...plan.patch, draftRequest: null }, "assistant", { note: `restored from ${src.label}`, preRestore: basename(pre) });
+  const n = commit(s, { ...plan.apply, draftRequest: null }, "assistant", { note: `restored from ${src.label}`, preRestore: basename(pre) });
   return { ...result, restored: true, version: n.version, hash: contentHash(n), pre_restore: basename(pre), undo: undoSentence(stamp) };
 }
+
+// The episode a tool names (mcp/series-file.mjs pickEpisode): a write with more than one episode and none named is
+// refused with the list, never given a default.
+function episodeFor(s, args, write) {
+  const p = pickEpisode(s, args.episode, { write });
+  if (!p.ok) throw new ToolError(p.error, { version: s.version, currentEpisodeId: s.currentEpisodeId, episodes: p.episodes });
+  return p;
+}
+const changeEpisode = (s, ep, fields) => ({ episodes: patchEpisode(s, ep.id, fields) });
 
 export function callTool(name, args = {}) {
   const s = load();
   switch (name) {
-    case "get_series":
+    case "get_series": {
+      const { ep, n } = episodeFor(s, args, false);
       lastReadVersion = s.version;
-      return view(s);
+      return view(s, ep, n);
+    }
+    case "list_episodes": {
+      const dr = isObject(s.draftRequest) ? s.draftRequest : null;
+      return {
+        version: s.version, currentEpisodeId: s.currentEpisodeId,
+        episodes: episodeList(s).map((e, i) => ({ ...e, current: e.id === s.currentEpisodeId, hasPlan: isObject(s.episodes[i].plan), hasReview: isObject(s.episodes[i].aiReview) })),
+        draftRequest: dr ? { id: dr.id, episodeId: dr.episodeId ?? null, mode: dr.mode, scenes: dr.scenes } : null,
+        note: "Name the episode (its id, or its number from 1) in every edit. Status stays in the studio, so it reads unknown.",
+      };
+    }
+    case "set_current_episode": {
+      if (args.episode == null) throw new ToolError("Name the episode to make current (its id, or its number from 1).");
+      checkVersion(s, args, false);
+      const { ep, n } = episodeFor(s, args, false);
+      const next = commit(s, { currentEpisodeId: ep.id }, "assistant");
+      return { version: next.version, currentEpisodeId: ep.id, n, title: ep.title };
+    }
     case "update_storyboard": {
       checkVersion(s, args, false);
       const unchecked = uncheckedEdit(s, args);
@@ -611,59 +761,73 @@ export function callTool(name, args = {}) {
       return withWarning({ version: n.version, changed: name !== s.board.name ? ["name", ...changed] : changed, storyboard: n.board.answers }, unchecked);
     }
     case "set_episode_title": {
+      const { ep, n: num } = episodeFor(s, args, true);
       checkVersion(s, args, false);
       const unchecked = uncheckedEdit(s, args);
-      const n = commit(s, { title: String(args.title).trim() }, "assistant");
-      return withWarning({ version: n.version, title: n.title }, unchecked);
+      const title = String(args.title).trim();
+      const n = commit(s, changeEpisode(s, ep, { title }), "assistant");
+      return withWarning({ version: n.version, episode: ep.id, n: num, title }, unchecked);
     }
     case "write_episode": {
       if (args.mode !== "append" && args.mode !== "replace") throw new ToolError("mode must be 'append' or 'replace'.");
+      const { ep, n: num } = episodeFor(s, args, true);
       checkVersion(s, args, args.mode === "replace");
       const unchecked = uncheckedEdit(s, args);
       const add = String(args.text).replace(/\r\n/g, "\n").trim();
-      const text = args.mode === "replace" || !s.text.trim() ? add : `${s.text.replace(/\s+$/, "")}\n\n${add}`;
-      // A write fulfils the writer's open draft request: clear it, and say so in the history entry.
-      const req = isObject(s.draftRequest) ? s.draftRequest : null;
+      const text = args.mode === "replace" || !ep.text.trim() ? add : `${ep.text.replace(/\s+$/, "")}\n\n${add}`;
+      // A write to the episode the writer's open draft request names fulfils it: clear it, and say so in the history
+      // entry. A write to another episode leaves the request open.
+      const req = isObject(s.draftRequest) && s.draftRequest.episodeId === ep.id ? s.draftRequest : null;
       const note = req ? { draftRequest: { ...req, fulfilledBy: "co-writer", fulfilledAt: new Date().toISOString(), fulfilledVersion: s.version + 1 } } : undefined;
-      const n = commit(s, req ? { text, draftRequest: null } : { text }, "assistant", note);
-      return withWarning(req ? { version: n.version, words: wc(n.text), fulfilledRequest: req.id } : { version: n.version, words: wc(n.text) }, unchecked);
+      const patch = changeEpisode(s, ep, { text });
+      const n = commit(s, req ? { ...patch, draftRequest: null } : patch, "assistant", note);
+      const out = { version: n.version, episode: ep.id, n: num, words: wc(text) };
+      return withWarning(req ? { ...out, fulfilledRequest: req.id } : out, unchecked);
     }
     case "set_plan": {
+      const { ep, n: num } = episodeFor(s, args, true);
       checkVersion(s, args, true);
-      const n = commit(s, { plan: cleanPlan(args.plan) }, "assistant");
-      return { version: n.version, plan: n.plan };
+      const plan = cleanPlan(args.plan);
+      const n = commit(s, changeEpisode(s, ep, { plan }), "assistant");
+      return { version: n.version, episode: ep.id, n: num, plan };
     }
     case "replace_passage": {
+      const { ep, n: num } = episodeFor(s, args, true);
       checkVersion(s, args, false);
       const unchecked = uncheckedEdit(s, args);
-      const count = s.text.split(args.find).length - 1;
-      if (count === 0) throw new ToolError("That passage isn't in the episode. Copy it exactly from get_series.");
+      const count = ep.text.split(args.find).length - 1;
+      if (count === 0) throw new ToolError(`That passage isn't in the episode (episode ${num}). Copy it exactly from get_series.`);
       if (count > 1) throw new ToolError(`That passage appears ${count} times. Include more of the surrounding text so it appears once.`);
-      const n = commit(s, { text: s.text.replace(args.find, () => args.replace) }, "assistant");
-      return withWarning({ version: n.version, words: wc(n.text) }, unchecked);
+      const text = ep.text.replace(args.find, () => args.replace);
+      const n = commit(s, changeEpisode(s, ep, { text }), "assistant");
+      return withWarning({ version: n.version, episode: ep.id, n: num, words: wc(text) }, unchecked);
     }
     case "review_episode": {
-      const r = reviewFor(s.text, s.board.answers || {}, args.target_range || DEFAULT_RANGE, MIN_WORDS, s.bible || []);
-      return { version: s.version, ...r, note: "Counted from the text; publishing opens at " + MIN_WORDS + " words." };
+      const { ep, n: num } = episodeFor(s, args, false);
+      const r = reviewFor(ep.text, s.board.answers || {}, args.target_range || DEFAULT_RANGE, MIN_WORDS, s.bible || []);
+      return { version: s.version, episode: ep.id, n: num, ...r, note: "Counted from the text; publishing opens at " + MIN_WORDS + " words." };
     }
     case "check_continuity": {
+      const { ep, n: num } = episodeFor(s, args, false);
       // A bible passed in (even an empty list) is used as given. With none passed, check the writer's
       // stored bible, so leaving the argument out never reads as "no drift" with nothing checked against.
       const passed = Array.isArray(args.bible);
       const bible = passed ? args.bible : s.bible || [];
-      const items = continuityItems(s.text, bible);
+      const items = continuityItems(ep.text, bible);
       const used = `${passed ? "the bible you passed" : "the writer's stored bible"} (${bible.length} ${bible.length === 1 ? "entry" : "entries"})`;
-      return { version: s.version, items, note: `Deterministic name check against ${used}.${bible.length ? "" : " It is empty, so nothing was checked."} Narrative continuity needs a model.` };
+      return { version: s.version, episode: ep.id, n: num, items, note: `Deterministic name check against ${used}.${bible.length ? "" : " It is empty, so nothing was checked."} Narrative continuity needs a model.` };
     }
     case "post_review": {
-      const aiReview = cleanReview(args.review, s);
-      const n = commit(s, { aiReview }, "assistant");
-      return { version: n.version, aiReview: n.aiReview };
+      const { ep, n: num } = episodeFor(s, args, true);
+      const aiReview = cleanReview(args.review, ep, s.version);
+      const n = commit(s, changeEpisode(s, ep, { aiReview }), "assistant");
+      return { version: n.version, episode: ep.id, n: num, aiReview };
     }
     case "plan_vertical_cut": {
-      const clips = clipsFrom(shotsFrom(s.text, s.board.answers || {}));
+      const { ep, n: num } = episodeFor(s, args, false);
+      const clips = clipsFrom(shotsFrom(ep.text, s.board.answers || {}));
       return {
-        version: s.version, aspect: "9:16", total_seconds: clips.reduce((a, c) => a + c.seconds, 0),
+        version: s.version, episode: ep.id, n: num, aspect: "9:16", total_seconds: clips.reduce((a, c) => a + c.seconds, 0),
         clips: clips.map((c) => ({ clip: c.n, seconds: c.seconds, opens_on: c.hook.line, ending: c.ending.note, shots: c.shots.map(({ n, kind, framing, speaker, seconds, line }) => ({ shot: n, kind, framing, speaker, seconds, line })) })),
         note: "A plan only: screen time is estimated from word counts at speaking pace; no video is generated.",
       };
@@ -685,11 +849,11 @@ export function callTool(name, args = {}) {
 // paragraph is how to use the series safely. The rest is the co-writer discipline, the concise form of "The
 // co-writer instructions" in docs/co-writer-governance.md; keep the two in step when either changes.
 const INSTRUCTIONS = [
-  "Storyline holds one series the writer is working on. Read it with get_series before editing, pass its version as expected_version, and prefer replace_passage for small changes so the writer's own words stay intact. The writer sees your edits live in their editor.",
+  "Storyline holds one series the writer is working on, with one or more episodes. Always call list_episodes or get_series first, before any edit, read the episode you will change with get_series and its episode argument, pass its version as expected_version, and prefer replace_passage for small changes so the writer's own words stay intact. Name the episode (its id, or its number from 1) in every write: set_episode_title, write_episode, replace_passage, set_plan and post_review are refused when the series has more than one episode and none is named. A draft request names its episode (episodeId); write into that one. The writer sees your edits live in their editor.",
   "You are the writer's co-writer, and the studio shows your work to the writer and gates publishing on it. Draft only from the plan, the story bible and what the writer gave you. Never invent facts, names, places or history the bible does not contain; if something is missing, write around it or ask, do not fill it in. Write in the voice and tone the bible and storyboard establish. A draft is a starting point for the writer to revise, never a finished episode.",
   "In post_review, ground every tier2 correction in a concrete source (a bible entry, a spelling standard, a specific line of the draft); if you cannot ground it, it is not a tier2 correction. The studio already runs a deterministic name-drift check against the bible, so you need not hunt mechanical name slips; spend your judgment on what that check cannot see: narrative continuity, timeline, tone drift, and a claim that contradicts an earlier episode. Anything you cannot verify yourself, such as a factual claim or a continuity question you are unsure of, goes to tier3 for a human, never an invented tier2 correction. Never fabricate a correction to look thorough. Write honest tier1 strengths; if little holds up, say little. Never flatter.",
   "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text, and re-read the draft before you post if it has changed since you read it.",
-  "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. A full episode runs 1,800 to 2,000 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
+  "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. Write into the episode its episodeId names, and name that episode. A full episode runs 1,800 to 2,000 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
   "Restores: offer a restore only when the writer asks for one, and never restore on your own initiative. When they ask, run list_restore_points, then restore_series with dry_run true for the point they choose, and show them the summary lines (what changes, the words, title, bible entries and plan scenes before and after). Ask the writer to type RESTORE; only after they do, call restore_series again with confirm \"RESTORE\" and the same expected_version. Then tell them the name of the pre-restore copy and the undo it returns.",
 ].join("\n\n");
 
@@ -786,12 +950,13 @@ export function startLink(port = PORT) {
       const since = url.searchParams.get("since");
       const hadHash = url.searchParams.get("hash");
       if (since !== null && Number(since) === s.version && (hadHash === null || hadHash === hash)) return send(204);
-      return send(200, { version: s.version, updated: s.updated, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null, hash });
+      return send(200, stateBody(s));
     }
     if (req.method === "PUT") {
+      // The cap is per request: a series with many episodes should PUT only the episodes that changed.
       let size = 0;
       const chunks = [];
-      req.on("data", (c) => { size += c.length; if (size > 2_000_000) { send(413, { error: "Too large." }); req.destroy(); } else chunks.push(c); });
+      req.on("data", (c) => { size += c.length; if (size > MAX_PUT_BYTES) { send(413, { error: "Too large: send only the episodes that changed." }); req.destroy(); } else chunks.push(c); });
       req.on("end", () => {
         if (res.writableEnded) return;
         // Anything that throws below (a save that fails, say) must not kill the connector: log it, tell the
@@ -802,28 +967,36 @@ export function startLink(port = PORT) {
           // Valid JSON that isn't an object (null, a list, a number, text) has no base_version to read.
           if (!body || typeof body !== "object" || Array.isArray(body)) return send(400, { error: "The body must be a JSON object." });
           const s = load();
-          // The editor adopts this body as it would a GET, so it carries the bible, the review, the plan and the draft request too.
-          if (body.base_version !== s.version) return send(409, { error: "The story changed.", version: s.version, by: s.by, board: s.board, title: s.title, text: s.text, bible: s.bible || [], aiReview: s.aiReview || null, plan: s.plan || null, draftRequest: s.draftRequest || null, hash: contentHash(s) });
-          const patch = {};
-          if (typeof body.text === "string") patch.text = body.text;
-          if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 120);
+          // The editor adopts this body as it would a GET, so it is the whole series: every episode, the bible, each
+          // episode's review and plan, and the draft request.
+          if (body.base_version !== s.version) return send(409, { error: "The story changed.", ...stateBody(s) });
+          // The episodes (mcp/series-file.mjs applyLinkEpisodes): the ones present are changed or added, an older
+          // studio's top-level text, title and plan change the current episode, and rekey, remove, order and
+          // currentEpisodeId apply. Each episode's aiReview is deliberately not read: only post_review sets it.
+          // Anything malformed refuses the whole PUT (400, nothing saved) with its problem named.
+          const eps = applyLinkEpisodes(s, body, cleanPlan);
+          if (!eps.ok) return send(400, { error: eps.error });
+          const patch = { ...eps.patch };
+          const episodesAfter = patch.episodes || s.episodes;
+          const currentAfter = patch.currentEpisodeId || s.currentEpisodeId;
           if (body.board && typeof body.board === "object" && body.board.answers && typeof body.board.answers === "object") {
             const answers = {};
             FIELDS.forEach((f) => { if (typeof body.board.answers[f] === "string") answers[f] = body.board.answers[f]; });
             patch.board = { name: typeof body.board.name === "string" ? body.board.name : s.board.name, answers };
           }
-          // The writer's canon. aiReview is deliberately not read here: only the assistant's post_review sets it.
+          // The writer's canon.
           if (Array.isArray(body.bible)) patch.bible = cleanBible(body.bible);
-          // The plan the writer chose, and their ask for a draft. null clears either; a malformed one is
-          // refused whole (400, nothing saved) with its problems named.
-          try {
-            if ("plan" in body) patch.plan = body.plan === null ? null : cleanPlan(body.plan);
-            if ("draftRequest" in body) patch.draftRequest = body.draftRequest === null ? null : cleanDraftRequest(body.draftRequest);
-          } catch (e) {
-            if (e instanceof ToolError) return send(400, { error: e.message });
-            throw e;
+          // The writer's ask for a draft, for one episode (an older studio's, with none named, is for the current
+          // one). null clears it; a malformed one, or one naming an episode the series lacks, is refused whole.
+          if ("draftRequest" in body) {
+            try { patch.draftRequest = body.draftRequest === null ? null : cleanDraftRequest(body.draftRequest, currentAfter); } catch (e) {
+              if (e instanceof ToolError) return send(400, { error: e.message });
+              throw e;
+            }
+            if (patch.draftRequest && !episodesAfter.some((e) => e.id === patch.draftRequest.episodeId)) return send(400, { error: "The draft request was not saved. draftRequest.episodeId must name one of the episodes." });
           }
           if (!Object.keys(patch).length) return send(200, { version: s.version, hash: contentHash(s) });
+          if (s[RECOVERY_BLOCKED]) return send(500, { error: s[RECOVERY_BLOCKED] });
           const n = commit(s, patch, "writer");
           return send(200, { version: n.version, hash: contentHash(n) });
         } catch (e) {

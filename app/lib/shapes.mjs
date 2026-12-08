@@ -30,7 +30,7 @@ export function planProblems(p) {
   return problems;
 }
 
-// The writer's ask for a draft: { id, requestedAt, scenes: "all" | [n...], mode, range, minWords, note }.
+// The writer's ask for a draft: { id, requestedAt, scenes: "all" | [n...], mode, range, minWords, note, episodeId }.
 export function draftRequestProblems(d) {
   if (!isObject(d)) return ["draftRequest must be an object, or null to clear it"];
   const problems = [];
@@ -41,6 +41,7 @@ export function draftRequestProblems(d) {
   if (d.range != null && !isText(d.range)) problems.push("draftRequest.range must be text");
   if (d.minWords != null && !(typeof d.minWords === "number" && Number.isFinite(d.minWords))) problems.push("draftRequest.minWords must be a number");
   if (d.note != null && typeof d.note !== "string") problems.push("draftRequest.note must be text");
+  if (d.episodeId != null && !isText(d.episodeId)) problems.push("draftRequest.episodeId must be non-empty text");
   return problems;
 }
 

@@ -32,7 +32,8 @@ export function refusalMessage(error, shown, stored) {
 }
 
 // The ids in a new order with one episode moved by delta places (-1 up, 1 down), or null when it can't move there.
-// pinned keeps the first that many places fixed (the first episode stays first while the link syncs episode 1 only).
+// pinned keeps the first that many places fixed (0 by default; the series map pins none since the link matches episodes
+// by id).
 export function moveIds(ids, id, delta, { pinned = 0 } = {}) {
   const i = ids.indexOf(id);
   const j = i + delta;
