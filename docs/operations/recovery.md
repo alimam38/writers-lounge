@@ -37,23 +37,39 @@ your series (`mcp/storyline-mcp.mjs`).
 
 | File | What it is | What writes it, and when | How long it is kept |
 |---|---|---|---|
-| `series.json` | Your series as the connector holds it now: episode 1's text and title, the storyboard, the story bible, the plan, the co-writer review, the open draft request, and inside it `history`, the last 20 earlier versions | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
+| `series.json` | Your series as the connector holds it now: every episode (its text, title, plan and co-writer review) and which one is current, the storyboard, the story bible, the open draft request, and inside it `history`, the last 20 earlier versions (each a copy of the whole series) | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
 | `series.bak` | `series.json` as it was just before the latest save | Copied before every save | Until the next save replaces it (one copy only) |
 | `snapshots/series-YYYY-MM-DD.json` | `series.json` as it was before the first save of that day (this computer's date) | Copied at the first save of each day | The newest 14 are kept; older ones are deleted at the next day's first save |
 | `series.corrupt-<time>.json` | A `series.json` that was damaged (failed to parse as a series), moved aside untouched; never directly restorable (see scenario 3) | The connector, the moment it finds the damage; it then starts a blank series | Never deleted by the connector; delete it yourself once you are sure |
 | `series.pre-restore-<time>.json` | A full copy of `series.json` taken just before a restore through Claude | Every real restore (`restore_series`), before it changes anything | Never deleted by the connector; delete old ones yourself |
+| `series.pre-migration-<time>.json` | `series.json` byte for byte as it was before the connector moved it to episodes (a file saved with one episode's text and title at the top) | The connector, once, the first time it reads such a file, before it rewrites it | Never deleted by the connector; restorable through its `file:` id (`list_restore_points` lists it) |
+| `series.pre-recovery-<time>.json` | `series.json` byte for byte as it was before the connector moved words an older connector left outside the episodes (a `title` or `text` at the top) into an episode of their own | The connector, the first time it reads such a file, before it rewrites it | Never deleted by the connector; restorable through its `file:` id (`list_restore_points` lists it) |
 
 `<time>` is when it happened, in world time (UTC), with `-` in place of `:`, for example
 `2026-11-30T10-15-30.123Z`. A `series.json.tmp` may appear for a moment during a save; ignore it.
+
+After updating the connector, quit every Claude window that was open before the update. A connector process started
+from the older code (before episodes) can keep running in one, and once `series.json` holds episodes, whatever it
+writes lands at the top of the file as `title` and `text`. The new connector recovers those words the next time it
+reads the file: it first copies the file to `series.pre-recovery-<time>.json`, then adds an episode at the end titled
+"Recovered from older connector" (or with the title the older connector gave, if any) holding them, removes the two
+fields and records the recovery in `history`; the version goes up by one, so the studio picks the new episode up at
+its next check. Nothing else changes, and a file with nothing left over is never rewritten. If the copy can't be
+written (the folder is read-only or the disk is full), `series.json` is left exactly as it is, the words still show as
+that episode, and every save is refused with a message saying why, until the folder is writable again. Each further
+write from an old window adds another recovered episode, so quit those windows; then move or merge the words where
+they belong and remove the extra episode on the series map.
 
 ## What to say to Claude
 
 | You want | Type | What Claude does |
 |---|---|---|
-| See every earlier state | "List the restore points." | `list_restore_points`: the series now first, then every point newest first, with its id, version, title, words, story bible entries and plan scenes |
+| See every earlier state | "List the restore points." | `list_restore_points`: the series now first, then every point newest first, with its id, version, title, how many episodes and their words, story bible entries and plan scenes |
 | See what a restore would change | "Dry-run a restore from snapshot 2026-11-29." | `restore_series` with `dry_run`: shows the words, title, bible entries and scenes before and after; writes nothing |
 | Restore it | "RESTORE from snapshot 2026-11-29 at version 57." | `restore_series` with `confirm: "RESTORE"` at version 57; answers with the new version and the undo |
-| Restore one part only | "Dry-run a restore of only the title from history version 55." | the same, with `parts: ["title"]` (parts are text, title, board, bible, plan) |
+| Restore one part only | "Dry-run a restore of only the title from history version 55." | the same, with `parts: ["title"]` (parts are text, title, plan of the current episode; board, bible; episodes; episode:<id>) |
+| Restore one episode | "Dry-run a restore of only episode 2 from history version 55." | the same, with `parts: ["episode:<its id>"]` (Claude reads the id from `list_episodes`): that episode is put back in its place, or added at the end if it was removed; the others stay |
+| Restore every episode | "Dry-run a restore of all the episodes from snapshot 2026-11-29." | `parts: ["episodes"]`: the whole list of episodes as the source had it, in its order |
 | Restore from a history entry | "Dry-run a restore from history version 55." | source `history:55` |
 | Restore from the previous save | "Dry-run a restore from the bak." | source `bak` |
 | Restore from a file | "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." | source `file:<that path>`; a studio backup or a connector series file, on this computer (a network path such as `\servershare` is refused: copy the file first) |
@@ -112,10 +128,14 @@ keeps none after it closes.
 **Steps (with no backup file, from the connector):**
 
 1. In the editor, open the ⋮ menu, choose **Connect AI assistant** and turn the switch on.
-2. The editor shows the connector's copy: episode 1's text and title, the story bible, the plan, the storyboard and
-   the co-writer review.
-3. Notes, story settings, ownership, published status, the series map's episodes 2 and up, the narrator voice and
-   your review decisions are not in the connector; only a backup file has them.
+2. The editor shows the connector's copy: every episode's text and title (episodes the browser lost are added back,
+   with their plans), the open episode's plan, the story bible, the storyboard and the co-writer review. A browser
+   that starts empty has a blank first episode of its own (no text, no plan, the default title): on this first link it
+   is dropped, the connector's episodes take its place in the connector's order, and the editor reopens on the
+   connector's current episode. A first episode with any text, a plan or a title you gave it is never dropped: it is
+   kept and sent, and the connector's episodes are added beside it.
+3. Notes, story settings, ownership, each episode's published status, beat and arc, the narrator voice and your review
+   decisions are not in the connector; only a backup file has them.
 
 **How to confirm it worked:** the Dashboard shows your story's title and word count, and the editor shows your text.
 Make a fresh backup straight away.
@@ -147,7 +167,8 @@ too, through `file:<path>` (see step 4).
 3. Pick the newest usable point that holds your story: `bak`, else the newest snapshot, else a browser backup file
    (Downloads, `storyline-backup-...json`). Do not pick the corrupt file unless step 4 applies.
 4. Only if you repaired a copy of the quarantined file by hand (copy it elsewhere first, fix it so it is valid JSON
-   with a `version` number, and keep the original): "Dry-run a restore from the file C:UsersyouDocumentsepaired.json."
+   with a `version` number, and keep the original): "Dry-run a restore from the file C:UsersyouDocuments
+epaired.json."
 5. Type: "Dry-run a restore from the bak." (or the point you picked), read it, then "RESTORE from the bak at version
    0." (use the current version the list shows: 0 right after the quarantine, higher once anything was saved).
 
@@ -192,7 +213,8 @@ point, newest first.
 restore: those five parts, and only those. **The open draft request is not restored by undo**: a restore clears it (the
 dry run says so, "The open draft request (id ...) will be cleared; undo does not bring it back."), and the undo does
 not bring it back. If you need it, ask Claude for the draft again. The undo is itself a restore, so it kept its own
-pre-restore copy: you can undo the undo the same way.
+pre-restore copy: you can undo the undo the same way. An undo takes the default parts, so if the restore you are undoing
+was of `episodes` or `episode:<id>`, name the same part in the undo ("RESTORE all the episodes from pre-restore ...").
 
 ## 6. Move the studio to a new computer
 
@@ -228,8 +250,10 @@ shown and yours is in Notes.
 
 1. Type: "List the restore points." to see the current version.
 2. Type: "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." (the full
-   path of the file). Only episode 1's text and title, the storyboard, the story bible and the plan are taken; the
-   summary lists the rest (notes, settings and so on) as ignored, because the connector does not keep them.
+   path of the file). By default the current episode's text, title and plan, the storyboard and the story bible are
+   taken. A schema 2 backup (from the multi-episode studio) holds every episode: to bring them all back, ask for "all
+   the episodes" (`parts: ["episodes"]`), or one with `episode:<id>`. A schema 1 backup reads as one episode. The
+   summary lists the rest (notes, settings, status and so on) as ignored, because the connector does not keep them.
 3. Type: "RESTORE from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json at version 12."
 
 **How to confirm it worked:** "Read my series and tell me the version, title and word count." matches the backup.

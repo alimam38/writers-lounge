@@ -115,15 +115,23 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   one episode, so an edit made to another episode in another tab is kept.
 - **Publish and Clear** act on the open episode only. Each episode's published status, plan and review decisions are
   its own.
-- **The series map** (`/create/map/`) lists every episode with **Open**, its words and status. Episodes 2 and up can be
+- **The series map** (`/create/map/`) lists every episode with **Open**, its words and status. Every episode can be
   renamed, given a beat and an arc, moved **Up** and **Down**, or removed (it asks first, and says how many words of
-  text go with it). Episode 1 stays first while the co-writer link syncs Episode 1 only (below).
+  text go with it). The first episode can't move up, and the last one left can't be removed.
 - **The dashboard** counts every episode: words, episodes, how many are published, and on the journey line how many are
   finished (complete or published) and how many words are published.
-- **What the co-writer link syncs, for now:** Episode 1 only. With the link on and another episode open, the editor
-  says "The co-writer link syncs episode 1 only until the connector update." and sends nothing for that episode;
-  changes from the connector are applied to Episode 1 only. The connector update that syncs every episode is Phase 2
-  (`docs/plans/2026-12-02-multi-episode/plan.md`).
+- **What the co-writer link syncs:** every episode, matched by its id (`app/lib/link-merge.mjs`,
+  `npm run test:series`). The open episode syncs as it is typed (text, title, plan). The other episodes sync whenever
+  the link checks: one the assistant changed is shown here, one changed in another tab is sent, one the assistant added
+  appears in the list (with its plan), and one removed on the series map is removed from the connector too (unless the
+  assistant changed it meanwhile: then it comes back here). When both sides changed the same episode, the assistant's
+  version is shown and your text goes to Notes, as for the open one. An episode the connector no longer has (a restore
+  there) is kept here, with a notice, and sent again when you open it; the open one is sent back at once. On the first
+  link, a browser that starts empty (one episode with no text, no plan and the default title) takes the connector's
+  episodes and drops its blank one; an episode with any text is never dropped. A draft request names its episode; the
+  request card shows only in that episode, and the others say which episode it is waiting in. A connector from before
+  Phase 2 is not linked at all: the editor asks you to restart it.
+  Design and decisions: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`.
 
 ### Where your writing lives
 
@@ -166,16 +174,21 @@ The rule of truth:
   episode text and title go to Notes as above. Step by step for every loss: [[recovery]]
   (`docs/operations/recovery.md`); why the rule is this way: `docs/decisions/0001-rule-of-truth-for-series-data.md`.
 
-What the link syncs: Episode 1's text and title, the story bible, Episode 1's plan and the draft request (both ways);
-the storyboard (sent from the studio only when the connector holds no story yet, then shown from the connector); the
-co-writer review (from the connector only). Never synced, so kept in this browser and its backups only: notes, story
-settings, ownership, published status, episodes 2 and up (their text, plan and status), narrator voice, your decisions on
-review items, and the previous storyboard.
+What the link syncs: every episode's text and title, the story bible, the open episode's plan and the draft request
+(both ways); the order of the episodes (from the studio); the plan of an episode the assistant added (from the
+connector, once; any other episode's plan goes across when you next open that episode); the
+storyboard (sent from the studio only when the connector holds no story yet, then shown from the connector); the open
+episode's co-writer review (from the connector only). Never synced, so kept in this browser and its backups only: notes,
+story settings, ownership, each episode's published status, beat and arc, narrator voice, your decisions on review
+items, and the previous storyboard.
 
 The connector's own copies sit beside `series.json` in its data folder (`%USERPROFILE%\.storyline\`, or
 `STORYLINE_DATA`): `series.bak` (the file as it was before the latest save), `snapshots/series-YYYY-MM-DD.json` (the
 first save of each day; the newest 14 are kept), `series.pre-restore-<time>.json` (the series as it was before each
-restore through the connector; never deleted by the connector) and, if the file was ever damaged,
+restore through the connector; never deleted by the connector), `series.pre-migration-<time>.json` (the file as it
+was before the connector moved it to episodes, written once, never deleted), `series.pre-recovery-<time>.json` (the
+file as it was before words an older connector left outside the episodes were moved into an episode; never deleted)
+and, if the file was ever damaged,
 `series.corrupt-<time>.json` (the damaged file, renamed and never overwritten). The file's `history` holds the last 20
 versions. Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
 it is kept is in [[recovery]].
@@ -189,13 +202,13 @@ assistant's).
 
 ## 2. The MCP connector
 
-One file, no dependencies: `mcp/storyline-mcp.mjs`. A normal launch starts **two things at
-once** (`mcp/storyline-mcp.mjs:606-610`): MCP over stdio *and* the studio's editor link on
-`127.0.0.1:4723`.
+One file, no dependencies: `mcp/storyline-mcp.mjs` (with `mcp/series-file.mjs` and `mcp/restore.mjs` beside it). A
+normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:978-982`): MCP over stdio *and* the studio's
+editor link on `127.0.0.1:4723`.
 
-- **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the twelve
-  tools (`get_series`, `update_storyboard`, `set_episode_title`, `write_episode`,
-  `replace_passage`, `review_episode`, `check_continuity`, `post_review`,
+- **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fourteen
+  tools (`get_series`, `list_episodes`, `set_current_episode`, `update_storyboard`, `set_episode_title`,
+  `write_episode`, `replace_passage`, `review_episode`, `check_continuity`, `post_review`,
   `plan_vertical_cut`, `set_plan`, `list_restore_points`, `restore_series`).
 - **The editor link** — an HTTP server the browser studio talks to so the co-writer's work
   appears in the editor.
@@ -245,12 +258,50 @@ served by `get_series` and the editor link:
 
 | Field | Written by | Cleared by |
 |---|---|---|
-| `plan` | the studio when the writer chooses an outline (editor link PUT), or the co-writer with `set_plan` (needs `expected_version`) | nothing in the studio today: a new outline choice replaces it. The link accepts `plan: null`, but the studio never sends one |
-| `draftRequest` | the studio when the writer asks the co-writer for a draft | a successful `write_episode` (append or replace), logged in history as `fulfilledBy: "co-writer"`, or the writer's Cancel (link PUT `null`) |
+| `plan` (one per episode, in `episodes[]`) | the studio when the writer chooses an outline for the open episode (editor link PUT), or the co-writer with `set_plan` naming the episode (needs `expected_version`) | nothing in the studio today: a new outline choice replaces it. The link accepts `plan: null`, but the studio never sends one |
+| `draftRequest` (one for the series, with `episodeId`) | the studio when the writer asks the co-writer for a draft of the open episode | a successful `write_episode` (append or replace) to the episode its `episodeId` names, logged in history as `fulfilledBy: "co-writer"`, or the writer's Cancel (link PUT `null`). A write to another episode leaves it open |
 
-A series file saved before these fields existed reads both as `null`; nothing to migrate.
+A series file saved before these fields existed reads both as `null`; a draft request saved before `episodeId` reads
+as one for the current episode.
 A malformed `plan` or `draftRequest` in a link PUT is refused with 400 and nothing in that
 PUT is saved.
+
+### Many episodes in the connector
+
+`series.json` holds `episodes: [{ id, title, text, plan, aiReview, createdAt, updatedAt }]` and `currentEpisodeId`;
+the storyboard, the story bible, the version, the history and the draft request stay at series level. Status stays in
+the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-multi-episode-phase2/plan.md`.
+
+- **Migration.** The first read of a file saved before episodes (title and text at the top) copies it, byte for byte,
+  to `series.pre-migration-<time>.json` beside it, then holds it as one episode (marked provisional, so the studio
+  can give it the id of its own Episode 1 when it links). The version does not move. A file already holding episodes
+  is never migrated again. If the copy or the write fails, the connector logs it, works from the migrated series in
+  memory and tries the copy again before the next save; it never writes the file without that copy.
+- **Recovery.** A connector process still on the code from before episodes (a Claude window open since before the
+  update) writes `title` and `text` at the top of a file that holds episodes. The next read copies the file to
+  `series.pre-recovery-<time>.json`, moves those words into a new last episode ("Recovered from older connector", or
+  the stray title), removes the stray keys and records the recovery in history, raising the version. If the copy
+  fails the file is left as it is and every save is refused with the reason. Runbook: [[recovery]].
+- **Reading.** `get_series` and `GET /series` keep `title`, `text`, `plan` and `aiReview` as the current episode's,
+  so an older reader still works, and add `episodes` (`get_series`: id, n, title, words; `GET /series`: each episode
+  in full) and `currentEpisodeId`. Reading actions take `episode` (an id, or its number from 1) and default to the
+  current episode.
+- **Writing: name the episode.** `set_episode_title`, `write_episode`, `replace_passage`, `set_plan` and
+  `post_review` take `episode`. With more than one episode and no `episode`, the write is refused and the answer lists
+  the episodes (number, id, title). With one episode it may be left out. `set_current_episode` changes no words, but
+  raises the version.
+- **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
+  board, draftRequest, currentEpisodeId }`. Only the episodes it carries change; an unknown id is added at the end,
+  or where `order` puts it. `rekey` (`{ connectorId: studioId }`) gives the provisional episode the studio's id;
+  `remove` drops episodes by id (never the last one). An older studio's top-level `title` and `text` go to the current
+  episode. A refused PUT (409, the version moved) answers with the whole series, so the studio can merge. A PUT over
+  2 MB is refused with 413 and nothing saved.
+- **History** keeps the whole series in each of its 20 entries, so the file grows with the number of episodes (about
+  12 KB per entry for every 2,000-word episode). The `hash` covers the storyboard, the bible, every episode and the
+  draft request.
+- **Tests only:** the browser key `storyline-link-url` can point the studio's link at another port on this computer
+  (`http://127.0.0.1:<port>/series`); anything else is ignored. The rehearsals use it to reach a connector on 4753
+  without touching a running one on 4723. Leave it unset in daily use.
 
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
@@ -312,11 +363,11 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 118 checks (117 with no network), restore included: mcp/README.md
-npm run test:series   # 67 checks on the episodes document and its migration
+npm run test:mcp      # 145 checks (144 with no network), restore and episodes included: mcp/README.md
+npm run test:series   # 87 checks on the episodes document, its migration and the link merge
 npm run test:store    # 62 checks on the browser storage registry
 npm run test:backup   # 56 checks on backup files and restore
-npm run test:gate     # 64 checks — mcp/README.md:58
+npm run test:gate     # 64 checks on the publish-gate rules
 npm run test:map      # 56 checks on the series map rules
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 132 checks, eval-scorer self-test

@@ -1,20 +1,33 @@
 // Starts the connector as an assistant would, calls every action, and checks the editor link's
 // rules (this computer only, local pages only, versioned edits). Run: npm run test:mcp
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { PARTS, CONFIRM, PRE_RESTORE_NAME, parseSource, parseParts, normalizeBoard, partsFromSeries, partsFromBackupText, readSourceText, summaryOf, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, undoSentence } from "./restore.mjs";
+import { PARTS, CONFIRM, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, parseSource, parseParts, normalizeBoard, partsFromSeries, partsFromBackupText, readSourceText, summaryOf, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, undoSentence } from "./restore.mjs";
 import { buildBackup } from "../app/lib/backup.mjs";
 import { KEYS, serialize } from "../app/lib/store-core.mjs";
+import { migrateFlat, recoverStray, RECOVERED_TITLE, applyLinkEpisodes, pickEpisode, normalizeSeries } from "./series-file.mjs";
+import { contentHash } from "./storyline-mcp.mjs";
+import { wc } from "../app/lib/plan.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failed = 0;
 let passed = 0;
 const check = (ok, what, extra = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${what}${!ok && extra ? `  -> ${extra}` : ""}`); };
+
+// A series file read as the older checks read it: the current episode's title, text, plan and aiReview at the top
+// (the file keeps them in episodes[] since phase 2).
+const flatView = (f) => {
+  const e = Array.isArray(f.episodes) ? f.episodes.find((x) => x.id === f.currentEpisodeId) || f.episodes[0] : null;
+  return e ? { ...f, title: e.title, text: e.text, plan: e.plan, aiReview: e.aiReview } : f;
+};
+// A series file with the current episode's fields changed (for checks that edit the file by hand).
+const wordsOf = (f) => f.episodes.reduce((t, e) => t + wc(e.text), 0);
+const withCurrent = (f, fields) => ({ ...f, episodes: f.episodes.map((e) => (e.id === f.currentEpisodeId ? { ...e, ...fields } : e)) });
 
 const freePort = () => new Promise((res) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 
@@ -70,6 +83,8 @@ const http = (method, path, { headers = {}, body, raw } = {}) => new Promise((re
 });
 const H = { "x-storyline": "1", origin: "http://127.0.0.1:5555" };
 let restoreChild = null; // the second connector the restore checks start, stopped and removed at the end
+let episodesChild = null; // the third connector (phase 2: many episodes), likewise
+let strayChild = null; // the fourth (words an older connector left beside the episodes), likewise
 
 try {
   // Wait for the link to open.
@@ -114,13 +129,16 @@ try {
     "open inside the first scene": /Open inside the first scene/,
     "end on the cliffhanger": /End on the plan's cliffhanger/,
     "no headings or beat notes": /Do not include scene headings or beat notes/,
+    "list the episodes first": /call list_episodes or get_series first/,
+    "name the episode in every write": /Name the episode \(its id, or its number from 1\) in every write/,
+    "write into the request's episode": /Write into the episode its episodeId names/,
   }).filter(([, rule]) => !rule.test(told)).map(([name]) => name);
-  check(briefUnmet.length === 0 && !told.includes(String.fromCharCode(0x2014)), "initialize instructions carry the drafting brief (draftRequest, length, plan order, dialogue, cliffhanger, no beat notes) with no em dash", `missing: ${briefUnmet.join(", ")}`);
+  check(briefUnmet.length === 0 && !told.includes(String.fromCharCode(0x2014)), "initialize instructions carry the drafting brief (draftRequest, length, plan order, dialogue, cliffhanger, no beat notes) and the episode rules (list first, name the episode in every write, write into the request's episode) with no em dash", `missing: ${briefUnmet.join(", ")}`);
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name).sort();
-  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "list_restore_points", "plan_vertical_cut", "post_review", "replace_passage", "restore_series", "review_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "twelve actions listed", names.join(","));
+  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "list_episodes", "list_restore_points", "plan_vertical_cut", "post_review", "replace_passage", "restore_series", "review_episode", "set_current_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "fourteen actions listed", names.join(","));
   check(list.result.tools.every((t) => t.inputSchema?.type === "object" && t.description), "every action has a description and an input schema");
 
   let r = await call("get_series");
@@ -212,7 +230,7 @@ try {
   } else console.log("SKIP  no network address on this computer to test outside access from");
 
   const file = JSON.parse(readFileSync(join(data, "series.json"), "utf8"));
-  check(file.version === 6 && file.history.length === 6 && file.history[0].version === 5, "the series file keeps earlier versions in its history");
+  check(file.version === 6 && Array.isArray(file.episodes) && file.episodes.length === 1 && !("text" in file) && file.history.length === 6 && file.history[0].version === 5, "the series file keeps earlier versions in its history");
 
   // ---- A6: the writer's bible and the co-writer's review cross the link ----
   // These start from version 6 (the writer's last edit above) and only add to it, so the version
@@ -330,9 +348,11 @@ try {
 
   // A series file saved before A6 has neither field: it must still read, and the next save writes them.
   // A file where they are null rather than missing must read the same way.
+  // (Since phase 2 the review lives on each episode, so it is removed there.)
   const legacy = JSON.parse(readFileSync(join(data, "series.json"), "utf8"));
-  delete legacy.bible; delete legacy.aiReview;
-  writeFileSync(join(data, "series.json"), JSON.stringify({ ...legacy, bible: null, aiReview: null }));
+  delete legacy.bible;
+  legacy.episodes = legacy.episodes.map(({ aiReview: _r, ...e }) => e);
+  writeFileSync(join(data, "series.json"), JSON.stringify({ ...legacy, bible: null, episodes: legacy.episodes.map((e) => ({ ...e, aiReview: null })) }));
   h = await getLink();
   r = await call("review_episode");
   const nullReads = h.status === 200 && isDeepStrictEqual(h.body.bible, []) && h.body.aiReview === null && !r.isError && Array.isArray(r.structuredContent.tier2);
@@ -342,7 +362,7 @@ try {
   const missingReads = h.status === 200 && isDeepStrictEqual(h.body.bible, []) && h.body.aiReview === null && !r.isError && Array.isArray(r.structuredContent.tier2);
   r = await call("set_episode_title", { title: "The Letter", expected_version: 10 });
   const migrated = JSON.parse(readFileSync(join(data, "series.json"), "utf8"));
-  check(nullReads && missingReads && !r.isError && Array.isArray(migrated.bible) && migrated.aiReview === null,
+  check(nullReads && missingReads && !r.isError && Array.isArray(migrated.bible) && migrated.episodes.every((e) => "aiReview" in e && e.aiReview === null),
     "a series file saved before A6 (no bible, no review, or null ones) still reads as [] and null, review_episode runs, and the next save writes both fields", JSON.stringify({ nullReads, missingReads, bible: migrated.bible, aiReview: migrated.aiReview }));
 
   // ---- Batch 1.5: get_series shows the canon and the review; the review carries a draft fingerprint ----
@@ -357,7 +377,7 @@ try {
   r = await call("get_series");
   const noneShown = isDeepStrictEqual(r.structuredContent.bible, []) && r.structuredContent.aiReview === null;
   const onDisk = readFileSync(seriesFile, "utf8");
-  writeFileSync(seriesFile, JSON.stringify({ ...JSON.parse(onDisk), bible: null, aiReview: null }));
+  writeFileSync(seriesFile, JSON.stringify(withCurrent({ ...JSON.parse(onDisk), bible: null }, { aiReview: null })));
   r = await call("get_series");
   const nullsShown = isDeepStrictEqual(r.structuredContent.bible, []) && r.structuredContent.aiReview === null;
   writeFileSync(seriesFile, onDisk);
@@ -504,7 +524,8 @@ try {
   // ---- Drafting: the plan and the draft request ----
   // A series file saved before these existed has neither field: get_series and the link read both as null.
   const beforePlanFile = JSON.parse(readFileSync(seriesFile, "utf8"));
-  delete beforePlanFile.plan; delete beforePlanFile.draftRequest;
+  delete beforePlanFile.draftRequest;
+  beforePlanFile.episodes = beforePlanFile.episodes.map(({ plan: _p, ...e }) => e);
   writeFileSync(seriesFile, JSON.stringify(beforePlanFile));
   const gsOld = (await call("get_series")).structuredContent;
   h = await getLink();
@@ -512,7 +533,7 @@ try {
   r = await call("set_episode_title", { title: "The Letter", expected_version: vOld });
   const savedOld = JSON.parse(readFileSync(seriesFile, "utf8"));
   check(gsOld.plan === null && gsOld.draftRequest === null && h.status === 200 && h.body.plan === null && h.body.draftRequest === null
-    && !r.isError && "plan" in savedOld && savedOld.plan === null && "draftRequest" in savedOld && savedOld.draftRequest === null,
+    && !r.isError && savedOld.episodes.every((e) => "plan" in e && e.plan === null) && "draftRequest" in savedOld && savedOld.draftRequest === null,
   "a series file with no plan or draftRequest reads both as null (get_series and the link), and the next save writes them as null", JSON.stringify({ plan: gsOld.plan, dr: gsOld.draftRequest, link: [h.body.plan, h.body.draftRequest], saved: [savedOld.plan, savedOld.draftRequest] }));
 
   const plan = {
@@ -560,7 +581,7 @@ try {
   const putOk = h.status === 200 && h.body.version === vNow + 1;
   h = await getLink();
   const gsReq = (await call("get_series")).structuredContent;
-  check(putOk && h.body.plan?.idea.title === "A Door Left Open" && isDeepStrictEqual(h.body.draftRequest, { ...request1, minWords: 1000 })
+  check(putOk && h.body.plan?.idea.title === "A Door Left Open" && isDeepStrictEqual(h.body.draftRequest, { ...request1, minWords: 1000, episodeId: h.body.currentEpisodeId })
     && isDeepStrictEqual(gsReq.draftRequest, h.body.draftRequest) && isDeepStrictEqual(gsReq.plan, h.body.plan) && gsReq.changed_by === "writer",
   "a PUT carrying plan and draftRequest is accepted, both are served back, and minWords is raised to 1,000", JSON.stringify(h.body.draftRequest));
 
@@ -570,7 +591,7 @@ try {
   const badPut2 = await putLink({ base_version: vNow, draftRequest: { id: "x", mode: "everything", scenes: [0] } });
   const afterBadPut = (await getLink()).body;
   check(badPut1.status === 400 && /plan\.idea\.title/.test(badPut1.body?.error || "") && badPut2.status === 400 && /draftRequest\.mode/.test(badPut2.body?.error || "") && /draftRequest\.scenes/.test(badPut2.body?.error || "")
-    && afterBadPut.version === vNow && !afterBadPut.text.includes("Should not land.") && isDeepStrictEqual(afterBadPut.draftRequest, { ...request1, minWords: 1000 }),
+    && afterBadPut.version === vNow && !afterBadPut.text.includes("Should not land.") && isDeepStrictEqual(afterBadPut.draftRequest, { ...request1, minWords: 1000, episodeId: afterBadPut.currentEpisodeId }),
   "a malformed plan or draftRequest on the link gets a 400 naming the problems, and nothing in that PUT is saved", JSON.stringify([badPut1.body, badPut2.body]));
 
   // A refused (stale) PUT returns the plan and the request, so the editor can adopt them as from a GET.
@@ -643,7 +664,7 @@ try {
 
   // ---- Data layer: copies before each save, fuller history, unchecked-edit warning, content hash, damaged files ----
   {
-    const readSeries = () => JSON.parse(readFileSync(seriesFile, "utf8"));
+    const readSeries = () => flatView(JSON.parse(readFileSync(seriesFile, "utf8")));
     const bakFile = join(data, "series.bak");
     const snapDir = join(data, "snapshots");
     const d = new Date();
@@ -668,9 +689,11 @@ try {
       "snapshots keep the newest 14 (older ones are pruned, other files are left alone)", JSON.stringify(snaps));
 
     // History entries now carry the bible, the plan and the review.
+    // Since phase 2 an entry holds the whole series: every episode (title, text, plan, review) and the current one.
     const entry = readSeries().history[0];
-    check(["bible", "plan", "aiReview", "text", "title", "board"].every((k) => k in entry) && Array.isArray(entry.bible),
-      "each history entry carries the bible, the plan and the review besides the text, title and board", JSON.stringify(Object.keys(entry)));
+    check(["bible", "board", "episodes", "currentEpisodeId"].every((k) => k in entry) && Array.isArray(entry.bible)
+      && entry.episodes.length >= 1 && entry.episodes.every((e) => ["id", "title", "text", "plan", "aiReview"].every((k) => k in e)),
+      "each history entry carries the bible, the board and every episode with its title, text, plan and review", JSON.stringify(Object.keys(entry)));
 
     // A save that changes nothing but the time and author adds no history entry.
     cur = readSeries();
@@ -708,8 +731,8 @@ try {
     const same = await getLink(`?since=${v}&hash=${hash}`);
     const noHash = await getLink(`?since=${v}`);
     const otherHash = await getLink(`?since=${v}&hash=deadbeef`);
-    const edited = { ...readSeries(), text: "Edited by hand, same version." };
-    writeFileSync(seriesFile, JSON.stringify(edited));
+    const edited = { text: "Edited by hand, same version." };
+    writeFileSync(seriesFile, JSON.stringify(withCurrent(JSON.parse(readFileSync(seriesFile, "utf8")), edited)));
     const afterEdit = await getLink(`?since=${v}&hash=${hash}`);
     check(/^[0-9a-f]{8}$/.test(hash) && same.status === 204 && noHash.status === 204 && otherHash.status === 200
       && afterEdit.status === 200 && afterEdit.body.version === v && afterEdit.body.text === edited.text && afterEdit.body.hash !== hash,
@@ -831,7 +854,7 @@ try {
   const waitPing = reply(idPing), waitList = reply(idList);
   child.stdin.write(JSON.stringify([{ jsonrpc: "2.0", id: idPing, method: "ping" }, { jsonrpc: "2.0", id: idList, method: "tools/list" }]) + "\n");
   const [answerPing, answerList] = await Promise.all([waitPing, waitList]).catch(() => [null, null]);
-  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 12,
+  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 14,
     "a batch of well-formed requests still gets one answer for each", JSON.stringify({ answerPing, tools: answerList?.result?.tools?.length }));
 
   // ---- Restore through the connector: the pure rules (mcp/restore.mjs), then list_restore_points and restore_series ----
@@ -850,18 +873,18 @@ try {
 
     // parseParts: every part by default, known names in a fixed order, unknown ones named.
     const pp = [parseParts(undefined), parseParts(["plan", "text"]), parseParts(["text", "notes", "voice"]), parseParts([]), parseParts("text")];
-    check(pp[0].ok && pp[0].parts === null && isDeepStrictEqual(pp[1].parts, ["text", "plan"]) && !pp[2].ok && /"notes", "voice"/.test(pp[2].error) && !pp[3].ok && !pp[4].ok && isDeepStrictEqual(PARTS, ["text", "title", "board", "bible", "plan"]),
-      "parseParts: left out means every part, names come back in the order text, title, board, bible, plan, and unknown or empty lists are refused with the names", JSON.stringify(pp));
+    check(pp[0].ok && pp[0].parts === null && isDeepStrictEqual(pp[1].parts, ["text", "plan"]) && !pp[2].ok && /"notes", "voice"/.test(pp[2].error) && !pp[3].ok && !pp[4].ok && isDeepStrictEqual(PARTS, ["text", "title", "board", "bible", "plan", "episodes"]),
+      "parseParts: left out means every part, names come back in the order text, title, board, bible, plan, episodes, and unknown or empty lists are refused with the names", JSON.stringify(pp));
 
     // partsFromSeries and normalizeBoard: what a connector-format file holds, with bad shapes left out and named.
     const goodPlan = { idea: { title: "T", setup: "", stakes: "", cliff: "" }, scenes: [{ n: 1, place: "P", beats: ["b"] }], range: "1,800-2,000 words", chosenAt: "2026-11-01T00:00:00.000Z" };
     const fromFull = partsFromSeries({ version: 3, text: "Hello there.", title: "  T1  ", board: { name: "N", answers: { idea: "i", extra: "x", tone: 5 }, more: 1 }, bible: [{ name: "Mara" }], plan: goodPlan });
     const fromBad = partsFromSeries({ version: 3, text: 7, title: 9, board: "x", bible: "x", plan: { idea: {}, scenes: [] } });
     const fromOld = partsFromSeries({ version: 2, text: "Old.", title: "Old", board: { name: "", answers: {} } });
-    check(isDeepStrictEqual(fromFull.parts, { text: "Hello there.", title: "T1", board: { name: "N", answers: { idea: "i" } }, bible: [{ name: "Mara" }], plan: goodPlan }) && fromFull.warnings.length === 0
+    check(isDeepStrictEqual(fromFull.parts, { text: "Hello there.", title: "T1", plan: goodPlan, episodes: [{ id: "ep-1", title: "T1", text: "Hello there.", plan: goodPlan, aiReview: null }], board: { name: "N", answers: { idea: "i" } }, bible: [{ name: "Mara" }] }) && fromFull.warnings.length === 0 && fromFull.currentEpisodeId === "ep-1"
       && isDeepStrictEqual(fromBad.parts, {}) && fromBad.warnings.length === 5 && fromBad.warnings.some((w) => /plan is left out/.test(w))
-      && isDeepStrictEqual(Object.keys(fromOld.parts), ["text", "title", "board"]) && normalizeBoard(null) === null && normalizeBoard({ name: "x" }) === null,
-    "partsFromSeries takes text, title (trimmed), board (six answers, text only), bible and a plan that passes shapes.mjs; bad shapes are left out and named; an old file without bible or plan offers neither", JSON.stringify({ fromFull, fromBad, fromOld }));
+      && isDeepStrictEqual(Object.keys(fromOld.parts), ["text", "title", "episodes", "board"]) && normalizeBoard(null) === null && normalizeBoard({ name: "x" }) === null,
+    "partsFromSeries takes text, title (trimmed), board (six answers, text only), bible and a plan that passes shapes.mjs, and reads a flat file as one episode (ep-1); bad shapes are left out and named; an old file without bible or plan offers neither", JSON.stringify({ fromFull, fromBad, fromOld }));
 
     // partsFromBackupText: a studio browser backup maps its five keys onto the parts and lists the rest as ignored.
     const raw = (key, value) => serialize(key, value).raw;
@@ -873,9 +896,9 @@ try {
     const fb = partsFromBackupText(backup.text);
     const fbEmpty = partsFromBackupText(buildBackup({ [KEYS.notes]: "Only notes." }).text);
     check(fb.ok && fb.parts.text === "Backup words here." && fb.parts.title === "From the browser" && isDeepStrictEqual(fb.parts.board, { name: "S", answers: { idea: "An idea" } })
-      && fb.parts.bible.length === 2 && isDeepStrictEqual(fb.parts.plan, goodPlan) && isDeepStrictEqual(fb.ignored, ["storyline-notes", "storyline-series", "storyline-settings"]) && fb.exportedAt === "2026-11-29T09:00:00.000Z"
+      && fb.parts.bible.length === 2 && isDeepStrictEqual(fb.parts.plan, goodPlan) && fb.parts.episodes?.length === 1 && isDeepStrictEqual(fb.ignored, ["storyline-notes", "storyline-settings"]) && fb.exportedAt === "2026-11-29T09:00:00.000Z"
       && !fbEmpty.ok && /none of the parts/.test(fbEmpty.errors.join(" ")),
-    "partsFromBackupText maps storyline-episode-1, -title, storyboard, bible and plan onto text, title, board, bible, plan, lists the other keys as ignored, and refuses a backup with none of them", JSON.stringify({ fb, fbEmpty }));
+    "partsFromBackupText maps the episodes document (built here from storyline-episode-1, -title and plan), storyboard and bible onto episodes, text, title, board, bible, plan, lists the other keys as ignored, and refuses a backup with none of them", JSON.stringify({ fb, fbEmpty }));
 
     // readSourceText tells the two formats apart and refuses anything else.
     const rs = [readSourceText(JSON.stringify({ version: 4, updated: "2026-11-28T00:00:00.000Z", text: "x" })), readSourceText(backup.text), readSourceText("{not json"), readSourceText("{}"), readSourceText(""), readSourceText(JSON.stringify({ app: "storyline", schema: 9, keys: {} }))];
@@ -902,9 +925,9 @@ try {
     check(prOrder.ok && prOrder.noop && prOrder.changes.length === 0 && prOrder.after.version === 4 && !prOrderDiff.noop && isDeepStrictEqual(prOrderDiff.changes, ["board", "bible"])
       && prDraft.lines.includes("The open draft request (id dr-9) will be cleared; undo does not bring it back.") && !prDraftNoop.lines.some((l) => /draft request/.test(l)) && !pr.lines.some((l) => /draft request/.test(l)),
     "planRestore compares boards (answers in any order, extra keys dropped), the bible and the plan without regard to key order, so a reordered copy is a no-op; a real difference still counts; an open draft request is named when a restore will clear it", JSON.stringify({ prOrder: prOrder.changes, prOrderDiff: prOrderDiff.changes, lines: prDraft.lines }));
-    check(isDeepStrictEqual(summaryOf(now), { version: 9, title: "Now", words: 3, bible: 1, scenes: 0 })
+    check(isDeepStrictEqual(summaryOf(now), { version: 9, title: "Now", words: 3, episodes: 1, totalWords: 3, bible: 1, scenes: 0 })
       && pr.ok && isDeepStrictEqual(pr.changes, ["text", "bible", "plan"]) && isDeepStrictEqual(pr.unchanged, ["title"]) && isDeepStrictEqual(Object.keys(pr.patch), ["text", "bible", "plan"])
-      && isDeepStrictEqual(pr.after, { version: 10, title: "Now", words: 2, bible: 2, scenes: 1 }) && !pr.noop && pr.lines.some((l) => /3 words now, 2 after the restore \(1 fewer\)/.test(l)) && pr.lines.some((l) => /from 9 to 10/.test(l))
+      && isDeepStrictEqual(pr.after, { version: 10, title: "Now", words: 2, episodes: 1, totalWords: 2, bible: 2, scenes: 1 }) && !pr.noop && pr.lines.some((l) => /3 words now, 2 after the restore \(1 fewer\)/.test(l)) && pr.lines.some((l) => /from 9 to 10/.test(l))
       && isDeepStrictEqual(prTitle.patch, { title: "Then" }) && prTitle.after.words === 3 && prTitle.lines.some((l) => /Not touched: text, board, bible, plan/.test(l))
       && prSame.ok && prSame.noop && prSame.after.version === 9 && prSame.lines.some((l) => /Nothing would change/.test(l))
       && !prMissing.ok && /no board/.test(prMissing.error) && !prNothing.ok,
@@ -961,7 +984,7 @@ try {
     });
     for (let i = 0; i < 50 && !err2.includes("Editor link on"); i++) await new Promise((r) => setTimeout(r, 100));
     const file2 = join(data2, "series.json");
-    const read2 = () => JSON.parse(readFileSync(file2, "utf8"));
+    const read2 = () => flatView(JSON.parse(readFileSync(file2, "utf8")));
     const preFiles = () => readdirSync(data2).filter((n) => PRE_RESTORE_NAME.test(n)).sort();
     const d = new Date();
     const todayDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -985,7 +1008,7 @@ try {
     writeFileSync(join(data2, "lacks-plan.json"), JSON.stringify({ version: 2, text: "A file with no plan.", title: "No plan" }));
     const s4 = read2();
     check(isDeepStrictEqual(seeded, [200, 200, 3, 200]) && s4.version === 4 && s4.text === textC && s4.draftRequest?.id === "dr-r" && JSON.parse(readFileSync(join(data2, "series.bak"), "utf8")).version === 3
-      && JSON.parse(readFileSync(join(data2, "snapshots", `series-${todayDate}.json`), "utf8")).text === textA,
+      && flatView(JSON.parse(readFileSync(join(data2, "snapshots", `series-${todayDate}.json`), "utf8"))).text === textA,
     "restore fixture: two writer saves, an assistant rewrite and a draft request (version 4); series.bak holds version 3 and today's snapshot holds version 1", JSON.stringify({ seeded, v: s4.version }));
 
     // Refusals: each writes nothing (same version, no pre-restore copy).
@@ -1000,7 +1023,7 @@ try {
     const noHistory = await refuse({ source: "history:99", expected_version: 4, confirm: "RESTORE" }, /history has no version 99 \(it holds 3, 2, 1, 0\)/);
     const badSource = await refuse({ source: "yesterday", expected_version: 4, confirm: "RESTORE" }, /not a restore source/);
     const relFile = await refuse({ source: "file:series.json", expected_version: 4, confirm: "RESTORE" }, /absolute path/);
-    const lacks = await refuse({ source: `file:${join(data2, "lacks-plan.json")}`, expected_version: 4, confirm: "RESTORE", parts: ["plan"] }, /The source has no plan \(it has text, title\)/);
+    const lacks = await refuse({ source: `file:${join(data2, "lacks-plan.json")}`, expected_version: 4, confirm: "RESTORE", parts: ["plan"] }, /The source has no plan \(it has text, title, episodes; its episodes are ep-1\)/);
     check(!!noConfirm && !!wrongConfirm && !!wrongVersion && wrongVersion.structuredContent?.version === 4 && wrongVersion.structuredContent.text === textC && /^[0-9a-f]{8}$/.test(wrongVersion.structuredContent.hash) && !!unknownPart,
       "restore_series refuses with nothing written: no confirm, a confirm that is not exactly RESTORE, an old expected_version (returning the current state with its hash, like the link's 409), an unknown part", JSON.stringify({ noConfirm: !!noConfirm, wrongConfirm: !!wrongConfirm, wrongVersion: wrongVersion?.structuredContent?.version, unknownPart: !!unknownPart }));
     check(!!unreadable && !!folder && !!missing && !!noHistory && !!badSource && !!relFile,
@@ -1054,7 +1077,7 @@ try {
     const fromBackup = (await call2("restore_series", { source: `file:${backupPath}`, expected_version: 8, confirm: "RESTORE" }))?.structuredContent;
     const s9 = read2();
     check(fromBackup?.restored && s9.version === 9 && s9.text === "Backup words here." && s9.title === "From the browser" && isDeepStrictEqual(s9.board, { name: "S", answers: { idea: "An idea" } })
-      && s9.bible.length === 2 && s9.plan?.idea.title === "T" && isDeepStrictEqual(fromBackup.ignored, ["storyline-notes", "storyline-series", "storyline-settings"]) && s9.history[0].note === `restored from file:${backupPath}`,
+      && s9.bible.length === 2 && s9.plan?.idea.title === "T" && isDeepStrictEqual(fromBackup.ignored, ["storyline-notes", "storyline-settings"]) && s9.history[0].note === `restored from file:${backupPath}`,
     "restore from a browser backup file maps the episode text, title, storyboard, bible and plan, and lists notes and settings as ignored", JSON.stringify(fromBackup));
 
     // The list: every kind, newest first, unreadable points marked, nothing thrown.
@@ -1108,6 +1131,387 @@ try {
     check(bigRefused && uncRefused && slashRefused && traversalRefused,
       "restore_series refuses, writing nothing: a file of 20 MB + 1 byte (larger than 20 MB), a UNC path (two backslashes and two slashes) and pre-restore:..\\..\\x", JSON.stringify({ bigRefused, uncRefused, slashRefused, traversalRefused }));
   }
+  // ---- Phase 2: many episodes (mcp/series-file.mjs). A third connector, in its own folder, starts from a file saved by
+  // the phase-1 connector (flat: title, text, plan and aiReview at the top) ----
+  {
+    const data3 = mkdtempSync(join(tmpdir(), "storyline-episodes-"));
+    const port3 = await freePort();
+    const file3 = join(data3, "series.json");
+    const raw3 = () => readFileSync(file3, "utf8");
+    const read3 = () => JSON.parse(raw3());
+    const ep3 = (f, id) => f.episodes.find((e) => e.id === id);
+    const planP = { idea: { title: "The First Crack", setup: "s", stakes: "t", cliff: "c" }, scenes: [{ n: 1, place: "The archive", beats: ["Mara finds the letter."] }], range: "1,800-2,000 words", chosenAt: "2026-11-28T10:00:00.000Z" };
+    const flat = {
+      version: 7, updated: "2026-12-01T10:00:00.000Z", by: "writer", board: { name: "The Lighthouse Letters", answers: { idea: "A letter" } }, bible: [{ name: "Mara" }],
+      title: "Pilot", text: "Mara found the letter on the mat.", plan: planP, aiReview: null,
+      draftRequest: { id: "dr-f", requestedAt: "2026-12-01T09:00:00.000Z", scenes: "all", mode: "full", range: "1,800-2,000 words", minWords: 1000, note: "" },
+      history: [{ version: 6, board: { name: "The Lighthouse Letters", answers: { idea: "A letter" } }, bible: [], text: "Mara.", title: "Pilot", plan: null, aiReview: null, at: "2026-12-01T09:59:00.000Z", by: "writer" }],
+    };
+    const flatText = JSON.stringify(flat, null, 2);
+    writeFileSync(file3, flatText);
+    const c3 = spawn(process.execPath, [join(here, "storyline-mcp.mjs")], { env: { ...process.env, STORYLINE_DATA: data3, STORYLINE_PORT: String(port3) }, stdio: ["pipe", "pipe", "pipe"] });
+    episodesChild = { child: c3, data: data3 };
+    let err3 = "";
+    c3.stderr.on("data", (d) => { err3 += d; });
+    c3.stdin.on("error", () => {});
+    const wait3 = new Map();
+    let buf3 = "";
+    c3.stdout.on("data", (d) => {
+      buf3 += d;
+      let i;
+      while ((i = buf3.indexOf("\n")) >= 0) { const line = buf3.slice(0, i); buf3 = buf3.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); const a = wait3.get(m.id); if (a) { wait3.delete(m.id); a(m); } }
+    });
+    c3.on("exit", () => { for (const [id, a] of wait3) { wait3.delete(id); a(null); } });
+    let id3 = 1;
+    const call3 = (name, args = {}) => new Promise((res, rej) => {
+      const id = id3++;
+      const t = setTimeout(() => rej(new Error(`timeout on ${name}`)), 5000);
+      wait3.set(id, (m) => { clearTimeout(t); res(m && m.result); });
+      c3.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
+    });
+    const link3 = (method, body, query = "", raw) => new Promise((res, rej) => {
+      const req = request({ host: "127.0.0.1", port: port3, method, path: "/series" + query, headers: { host: `127.0.0.1:${port3}`, ...H, "content-type": "application/json" } }, (r) => {
+        let t = ""; r.on("data", (c) => { t += c; }); r.on("end", () => { let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } res({ status: r.statusCode, body: b }); });
+      });
+      req.on("error", rej);
+      if (raw !== undefined) req.write(raw); else if (body !== undefined) req.write(JSON.stringify(body));
+      req.end();
+    });
+    for (let i = 0; i < 50 && !err3.includes("Editor link on"); i++) await new Promise((r) => setTimeout(r, 100));
+    const preMig = () => readdirSync(data3).filter((n) => PRE_MIGRATION_NAME.test(n));
+
+    // Migration: the first read turns the flat file into one episode, after a byte-for-byte copy; the version stays.
+    let g = await link3("GET");
+    const m1 = read3();
+    const mid = m1.episodes?.[0]?.id;
+    const pre = preMig();
+    check(g.status === 200 && g.body.version === 7 && m1.version === 7 && m1.episodes.length === 1 && !("text" in m1) && !("title" in m1) && !("plan" in m1) && typeof m1.migratedAt === "string"
+      && ep3(m1, mid).text === flat.text && ep3(m1, mid).title === "Pilot" && isDeepStrictEqual(ep3(m1, mid).plan, planP) && ep3(m1, mid).provisional === true
+      && m1.currentEpisodeId === mid && m1.draftRequest?.episodeId === mid && pre.length === 1 && readFileSync(join(data3, pre[0]), "utf8") === flatText && !pre[0].includes(":"),
+    "a flat (phase 1) series file is migrated on the first read: one episode holding its title, text and plan, the draft request given that episode, the version unchanged, and series.pre-migration-<time>.json a byte-for-byte copy written first", JSON.stringify({ status: g.status, pre, keys: Object.keys(m1) }));
+
+    // Idempotent: reading again (link and tools) changes nothing and writes no second copy; the pure function agrees.
+    const bytes1 = raw3();
+    g = await link3("GET");
+    await call3("get_series");
+    const again = migrateFlat(m1);
+    check(raw3() === bytes1 && preMig().length === 1 && again.migrated === false && again.series === m1 && migrateFlat(flat, { newId: () => "ep-x", now: "2026-12-07T00:00:00.000Z" }).series.episodes[0].id === "ep-x",
+      "migration is idempotent: a second read leaves the file byte for byte and writes no second copy, and migrateFlat returns a migrated series unchanged", JSON.stringify({ pre: preMig() }));
+
+    // Aliases: the link and get_series keep title, text, plan and aiReview as the current episode's, and add the list.
+    const gs0 = (await call3("get_series"))?.structuredContent;
+    check(g.body.title === "Pilot" && g.body.text === flat.text && isDeepStrictEqual(g.body.plan, planP) && g.body.aiReview === null && g.body.currentEpisodeId === mid
+      && g.body.episodes.length === 1 && g.body.episodes[0].n === 1 && g.body.episodes[0].words === 7 && g.body.episodes[0].text === flat.text && /^[0-9a-f]{8}$/.test(g.body.hash)
+      && gs0.currentEpisodeId === mid && isDeepStrictEqual(gs0.episodes, [{ id: mid, n: 1, title: "Pilot", words: 7, status: "unknown" }]) && gs0.episode.id === mid && gs0.episode.text === flat.text && isDeepStrictEqual(gs0.plan, planP),
+    "GET /series and get_series keep title, text, plan and aiReview as the current episode's, and add episodes (id, n, title, words) and currentEpisodeId", JSON.stringify({ alias: [g.body.title, g.body.episodes?.[0]], list: gs0?.episodes }));
+
+    // Rekey: the studio gives the provisional episode the id it uses; the current episode and the draft request follow.
+    let p = await link3("PUT", { base_version: 7, rekey: { [mid]: "ep-A" } });
+    const rk = read3();
+    const rekeyAgain = await link3("PUT", { base_version: 8, rekey: { "ep-A": "ep-Q" } });
+    check(p.status === 200 && p.body.version === 8 && rk.episodes[0].id === "ep-A" && !("provisional" in rk.episodes[0]) && rk.currentEpisodeId === "ep-A" && rk.draftRequest.episodeId === "ep-A" && rk.episodes[0].text === flat.text
+      && rekeyAgain.status === 400 && /only rename an episode the connector made/.test(rekeyAgain.body.error) && read3().version === 8,
+    "rekey gives the provisional episode the studio's id (current episode and draft request follow), once: renaming an episode that is not provisional is refused with a 400", JSON.stringify({ p: p.body, again: rekeyAgain.body }));
+
+    // Unknown ids append; order puts them in place. Without order they keep the order they came in.
+    p = await link3("PUT", { base_version: 8, episodes: [{ id: "ep-C", title: "Third", text: "Gamma words here." }, { id: "ep-B", title: "Second", text: "Beta words, the second episode." }], order: ["ep-A", "ep-B", "ep-C"] });
+    const ap = read3();
+    const noOrder = applyLinkEpisodes({ episodes: [{ id: "a", title: "A", text: "" }], currentEpisodeId: "a", draftRequest: null }, { episodes: [{ id: "z", text: "z" }, { id: "y", text: "y" }] }, (x) => x, "2026-12-07T00:00:00.000Z");
+    check(p.status === 200 && p.body.version === 9 && isDeepStrictEqual(ap.episodes.map((e) => e.id), ["ep-A", "ep-B", "ep-C"]) && ep3(ap, "ep-B").title === "Second" && ep3(ap, "ep-C").text === "Gamma words here."
+      && ep3(ap, "ep-A").text === flat.text && ap.currentEpisodeId === "ep-A" && typeof ep3(ap, "ep-B").createdAt === "string"
+      && noOrder.ok && isDeepStrictEqual(noOrder.patch.episodes.map((e) => e.id), ["a", "z", "y"]),
+    "a PUT with unknown episode ids adds them (ordered by order when given, else as sent, at the end); the episodes already there are untouched", JSON.stringify(ap.episodes.map((e) => [e.id, e.title])));
+
+    // With more than one episode, a write that names none is refused with the list, and nothing is written.
+    const v9 = read3().version;
+    const bytes9 = raw3();
+    const refusals = [];
+    for (const [name, args] of [["set_episode_title", { title: "X" }], ["write_episode", { text: "More.", mode: "append" }], ["replace_passage", { find: "Gamma", replace: "Delta" }], ["set_plan", { plan: planP, expected_version: v9 }], ["post_review", { review: { tier1: [{ id: "a", label: "L", why: "W" }] } }]]) {
+      const q = await call3(name, args);
+      refusals.push(q?.isError === true && /Name the episode to change with episode/.test(q.content[0].text) && /1\. "Pilot" \(id ep-A, 7 words, current\); 2\. "Second" \(id ep-B/.test(q.content[0].text)
+        && q.structuredContent?.episodes?.length === 3);
+    }
+    check(refusals.every(Boolean) && raw3() === bytes9,
+      "with more than one episode, set_episode_title, write_episode, replace_passage, set_plan and post_review without episode are refused, listing the episodes (n, title, id, words, current), and nothing is written", JSON.stringify(refusals));
+    const badN = await call3("write_episode", { text: "x", mode: "append", episode: 9 });
+    const badId = await call3("write_episode", { text: "x", mode: "append", episode: "nope" });
+    check(badN?.isError && /no episode number 9/.test(badN.content[0].text) && badId?.isError && /no episode with id "nope"/.test(badId.content[0].text) && raw3() === bytes9,
+      "an episode number or id the series lacks is refused with the list, and nothing is written");
+
+    // Per-episode writes and reads: by id, by number and by number as text; the other episodes stay byte for byte.
+    const before9 = read3();
+    let w = await call3("write_episode", { text: "Theo read it twice.", mode: "append", episode: "ep-B" });
+    const a10 = read3();
+    check(!w?.isError && w.structuredContent.episode === "ep-B" && w.structuredContent.n === 2 && ep3(a10, "ep-B").text === "Beta words, the second episode.\n\nTheo read it twice."
+      && isDeepStrictEqual(ep3(a10, "ep-A"), ep3(before9, "ep-A")) && isDeepStrictEqual(ep3(a10, "ep-C"), ep3(before9, "ep-C")),
+    "write_episode with episode (an id) changes that episode only; the others are untouched, times included", JSON.stringify(w?.structuredContent));
+    w = await call3("write_episode", { text: "Gamma, rewritten.", mode: "replace", episode: 3, expected_version: a10.version });
+    const t1 = await call3("set_episode_title", { title: "The Second", episode: "2" });
+    const a12 = read3();
+    check(!w?.isError && ep3(a12, "ep-C").text === "Gamma, rewritten." && !t1?.isError && ep3(a12, "ep-B").title === "The Second" && ep3(a12, "ep-A").title === "Pilot",
+      "an episode can be named by its number (3) or its number as text (\"2\")");
+    const rv2 = (await call3("review_episode", { episode: 2 }))?.structuredContent;
+    const cc2 = (await call3("check_continuity", { episode: "ep-B", bible: [{ name: "Thea", aka: "Theo" }] }))?.structuredContent;
+    const pv3 = (await call3("plan_vertical_cut", { episode: 3 }))?.structuredContent;
+    const rvCur = (await call3("review_episode"))?.structuredContent;
+    const gs2 = (await call3("get_series", { episode: 2 }))?.structuredContent;
+    check(rv2?.episode === "ep-B" && rv2.n === 2 && cc2?.episode === "ep-B" && Array.isArray(cc2.items) && pv3?.episode === "ep-C" && pv3.clips.length >= 1 && rvCur?.episode === "ep-A"
+      && gs2.episode.id === "ep-B" && gs2.episode.n === 2 && gs2.episode.text.includes("Theo read it twice.") && gs2.currentEpisodeId === "ep-A",
+    "review_episode, check_continuity, plan_vertical_cut and get_series read the episode named, and the current one when none is", JSON.stringify({ rv2: rv2?.episode, cc2: cc2?.episode, pv3: pv3?.episode, cur: rvCur?.episode, gs2: gs2?.episode?.id }));
+    const planB = { ...planP, idea: { ...planP.idea, title: "Episode Two Plan" } };
+    const sp = await call3("set_plan", { plan: planB, episode: "ep-B", expected_version: a12.version });
+    const pr = await call3("post_review", { review: { tier1: [{ id: "h1", label: "Holds", why: "A reason." }] }, episode: 3 });
+    const a14 = read3();
+    const gsC = (await call3("get_series", { episode: "ep-C" }))?.structuredContent;
+    check(!sp?.isError && ep3(a14, "ep-B").plan.idea.title === "Episode Two Plan" && isDeepStrictEqual(ep3(a14, "ep-A").plan, planP) && ep3(a14, "ep-C").plan === null
+      && !pr?.isError && ep3(a14, "ep-C").aiReview?.by === "assistant" && ep3(a14, "ep-C").aiReview.reviewedLen === "Gamma, rewritten.".length && ep3(a14, "ep-A").aiReview === null && ep3(a14, "ep-B").aiReview === null
+      && gsC.aiReview?.tier1?.[0]?.id === "h1" && gsC.plan === null,
+    "set_plan and post_review change the named episode's plan and review only, stamped from that episode's text; get_series with episode returns them", JSON.stringify({ sp: sp?.isError, pr: pr?.isError }));
+
+    // The draft request names its episode: a write to another episode leaves it open; a write to that one clears it.
+    const v14 = a14.version;
+    p = await link3("PUT", { base_version: v14, draftRequest: { id: "dr-b", scenes: "all", mode: "full", episodeId: "ep-B" } });
+    const wA = await call3("write_episode", { text: "Pilot, one more line.", mode: "append", episode: "ep-A" });
+    const openStill = read3().draftRequest;
+    const wB = await call3("write_episode", { text: "The draft for two.", mode: "append", episode: "ep-B" });
+    const a17 = read3();
+    const ghost = await link3("PUT", { base_version: a17.version, draftRequest: { id: "dr-g", scenes: "all", mode: "full", episodeId: "ghost" } });
+    const older = await link3("PUT", { base_version: a17.version, draftRequest: { id: "dr-o", scenes: "all", mode: "full" } });
+    const a18 = read3();
+    check(p.status === 200 && !wA?.isError && !("fulfilledRequest" in wA.structuredContent) && openStill?.id === "dr-b" && openStill.episodeId === "ep-B"
+      && wB?.structuredContent?.fulfilledRequest === "dr-b" && a17.draftRequest === null && a17.history[0].draftRequest?.id === "dr-b" && a17.history[0].draftRequest.episodeId === "ep-B"
+      && ghost.status === 400 && /episodeId must name one of the episodes/.test(ghost.body.error) && older.status === 200 && a18.draftRequest.episodeId === "ep-A",
+    "the draft request is scoped by episodeId: a write to another episode leaves it open, a write to its episode clears it (history records it); a request naming no episode the series has is a 400; an older studio's request without episodeId is for the current episode", JSON.stringify({ openStill, dr: a17.draftRequest, ghost: ghost.body, older: a18.draftRequest?.episodeId }));
+
+    // PUT a subset: only the episodes present change, the others stay byte for byte (times included).
+    p = await link3("PUT", { base_version: a18.version, episodes: [{ id: "ep-C", text: "Gamma, the writer's turn." }] });
+    const a19 = read3();
+    check(p.status === 200 && ep3(a19, "ep-C").text === "Gamma, the writer's turn." && ep3(a19, "ep-C").title === "Third" && isDeepStrictEqual(ep3(a19, "ep-A"), ep3(a18, "ep-A")) && isDeepStrictEqual(ep3(a19, "ep-B"), ep3(a18, "ep-B")) && a19.by === "writer",
+      "a PUT carrying some episodes changes those only (a missing title is kept); every other episode stays as it was, times included", JSON.stringify(p.body));
+
+    // An older studio's PUT (top-level text and title, no episodes) changes the current episode only.
+    p = await link3("PUT", { base_version: a19.version, text: "Old studio words.", title: "Old Studio Title" });
+    const a20 = read3();
+    check(p.status === 200 && ep3(a20, "ep-A").text === "Old studio words." && ep3(a20, "ep-A").title === "Old Studio Title" && isDeepStrictEqual(ep3(a20, "ep-B"), ep3(a19, "ep-B")) && isDeepStrictEqual(ep3(a20, "ep-C"), ep3(a19, "ep-C")),
+      "an older studio's PUT (top-level text and title) changes the current episode and nothing else", JSON.stringify(p.body));
+
+    // A refused (stale) PUT returns the whole series: every episode in full, the aliases and the hash.
+    p = await link3("PUT", { base_version: a20.version - 1, episodes: [{ id: "ep-B", text: "Stale." }] });
+    check(p.status === 409 && p.body.version === a20.version && p.body.episodes.length === 3 && p.body.episodes.map((e) => e.text).join("|") === a20.episodes.map((e) => e.text).join("|")
+      && p.body.episodes.every((e, i) => e.n === i + 1 && typeof e.words === "number") && p.body.text === "Old studio words." && p.body.currentEpisodeId === "ep-A" && /^[0-9a-f]{8}$/.test(p.body.hash) && ep3(read3(), "ep-B").text !== "Stale.",
+    "a stale PUT gets a 409 with the full state: every episode in full (with n and words), the current episode's aliases and the hash; nothing is saved", JSON.stringify({ status: p.status, n: p.body?.episodes?.length }));
+    // The guard on remove and rekey is the same version check, made before either is read: a studio that last read an
+    // older version can't remove or rename an episode changed since (the 409 body lets it see the change).
+    const bytes20 = raw3();
+    const staleRm = await link3("PUT", { base_version: a20.version - 1, remove: ["ep-C"] });
+    const staleRk = await link3("PUT", { base_version: a20.version - 1, rekey: { "ep-C": "ep-Q" }, remove: ["ep-B"] });
+    check(staleRm.status === 409 && staleRk.status === 409 && staleRm.body.episodes.some((e) => e.id === "ep-C") && raw3() === bytes20,
+      "a stale PUT carrying remove or rekey is refused (409) before either is looked at; nothing is removed or renamed", JSON.stringify({ rm: staleRm.status, rk: staleRk.status }));
+
+    // set_current_episode and list_episodes. Choosing the current episode raises the version and adds no history entry.
+    const le = (await call3("list_episodes"))?.structuredContent;
+    const sc = await call3("set_current_episode", { episode: 2, expected_version: a20.version });
+    const a21 = read3();
+    const scNone = await call3("set_current_episode", {});
+    g = await link3("GET");
+    check(le?.episodes?.length === 3 && le.episodes[0].current === true && le.episodes[1].hasPlan === true && le.episodes[2].hasReview === true && le.draftRequest?.episodeId === "ep-A" && /Name the episode/.test(le.note)
+      && !sc?.isError && sc.structuredContent.currentEpisodeId === "ep-B" && a21.version === a20.version + 1 && a21.currentEpisodeId === "ep-B" && a21.history.length === a20.history.length && a21.by === "assistant"
+      && scNone?.isError && g.body.text === ep3(a21, "ep-B").text && g.body.title === "The Second",
+    "list_episodes shows each episode (current, plan, review) and the draft request's episode; set_current_episode is versioned, changes no content (no history entry) and moves the aliases; without episode it is refused", JSON.stringify({ le: le?.episodes, sc: sc?.structuredContent }));
+
+    // The content hash covers board, bible, every episode and the draft request, not which episode is current.
+    const base = { board: { name: "", answers: {} }, bible: [], episodes: [{ id: "a", title: "A", text: "x" }, { id: "b", title: "B", text: "y" }], draftRequest: null, currentEpisodeId: "a" };
+    const h0 = contentHash(base);
+    check(contentHash({ ...base, currentEpisodeId: "b", version: 9, updated: "now" }) === h0 && contentHash({ ...base, episodes: [base.episodes[0], { ...base.episodes[1], text: "z" }] }) !== h0
+      && contentHash({ ...base, board: { name: "N", answers: {} } }) !== h0 && contentHash({ ...base, bible: [{ name: "M" }] }) !== h0 && contentHash({ ...base, draftRequest: { id: "d" } }) !== h0
+      && contentHash({ ...base, episodes: [base.episodes[1], base.episodes[0]] }) !== h0 && g.body.hash === contentHash(a21)
+      && contentHash({ ...base, episodes: [base.episodes[0], { ...base.episodes[1], title: "B, renamed" }] }) !== h0
+      && contentHash({ ...base, episodes: [base.episodes[0], { ...base.episodes[1], plan: { idea: { title: "P" } } }] }) !== h0,
+    "the content hash covers the board, the bible, every episode (a change to one that is not current, its title alone or its plan alone, or a new order) and the draft request, but not the current episode, the version or the time");
+
+    // 2 MB per request: a bigger PUT is refused (413) and nothing is saved.
+    const big = await link3("PUT", undefined, "", JSON.stringify({ base_version: a21.version, episodes: [{ id: "ep-A", text: "x".repeat(2_000_001) }] })).catch(() => ({ status: 0 }));
+    check((big.status === 413 || big.status === 0) && read3().version === a21.version && ep3(read3(), "ep-A").text === "Old studio words.",
+      "a PUT over 2 MB is refused (413) and nothing is saved", JSON.stringify({ status: big.status }));
+
+    // remove: the studio removed an episode; the last one can't go.
+    p = await link3("PUT", { base_version: a21.version, remove: ["ep-C"] });
+    const a22 = read3();
+    check(p.status === 200 && isDeepStrictEqual(a22.episodes.map((e) => e.id), ["ep-A", "ep-B"]) && a22.history[0].episodes.length === 3,
+      "a PUT with remove takes those episodes out (the history entry keeps the whole series as it was)", JSON.stringify(p.body));
+
+    // Restore parts: episode:<id> puts one episode back (at the end, here), episodes puts back the whole list, and the
+    // default parts change only the current episode. A flat history entry reads through the migration.
+    const hv = a21.version; // the history entry holding ep-C
+    const dryOne = (await call3("restore_series", { source: `history:${hv}`, expected_version: a22.version, parts: ["episode:ep-C"], dry_run: true }))?.structuredContent;
+    const one = (await call3("restore_series", { source: `history:${hv}`, expected_version: a22.version, parts: ["episode:ep-C"], confirm: "RESTORE" }))?.structuredContent;
+    const a23 = read3();
+    const dryAll = (await call3("restore_series", { source: "history:6", expected_version: a23.version, parts: ["episodes"], dry_run: true }))?.structuredContent;
+    const dryDefault = (await call3("restore_series", { source: "history:6", expected_version: a23.version, dry_run: true }))?.structuredContent;
+    const both = await call3("restore_series", { source: "history:6", expected_version: a23.version, parts: ["episodes", "text"], dry_run: true });
+    check(dryOne?.dry_run && isDeepStrictEqual(dryOne.changes, ["episode:ep-C"]) && dryOne.after.episodes === 3 && dryOne.before.episodes === 2
+      && one?.restored && isDeepStrictEqual(a23.episodes.map((e) => e.id), ["ep-A", "ep-B", "ep-C"]) && ep3(a23, "ep-C").text === "Gamma, the writer's turn." && isDeepStrictEqual(ep3(a23, "ep-A"), ep3(a22, "ep-A")) && isDeepStrictEqual(ep3(a23, "ep-B"), ep3(a22, "ep-B"))
+      && dryAll?.after.episodes === 1 && dryAll.before.episodes === 3 && dryAll.lines.some((l) => /Episodes: 3 now, 1 after/.test(l))
+      && dryDefault?.lines.some((l) => /Every other episode stays as it is/.test(l)) && dryDefault.after.episodes === 3
+      && both?.isError && /episodes already restores every episode/.test(both.content[0].text),
+    "restore_series parts: episode:<id> puts one episode back and leaves the others; episodes would put back the whole list (a flat history entry read as one episode); the default parts leave the other episodes; episodes with text is refused", JSON.stringify({ dryOne: dryOne?.changes, dryAll: dryAll?.after, dryDefault: dryDefault?.lines }));
+
+    // A schema-2 studio backup is a file: source: its episodes (ids, titles, text, plans) are read.
+    const doc2 = { schema: 2, currentEpisodeId: "ep-A", migratedAt: "2026-12-01T00:00:00.000Z", episodes: [
+      { id: "ep-A", title: "Pilot (backup)", text: "From the backup, episode one.", status: { status: "draft", publishedAt: null }, plan: null, beat: "", arc: 0, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: "ep-Z", title: "Zed", text: "A backup-only episode.", status: { status: "draft", publishedAt: null }, plan: planB, beat: "", arc: 0, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" },
+    ] };
+    const bk = buildBackup({ [KEYS.series]: serialize(KEYS.series, doc2).raw, [KEYS.notes]: "A note." }, { exportedAt: "2026-12-02T00:00:00.000Z" });
+    const bkPath = join(data3, "storyline-backup-schema2.json");
+    writeFileSync(bkPath, bk.text);
+    const curNow = read3();
+    const bkAll = (await call3("restore_series", { source: `file:${bkPath}`, expected_version: curNow.version, parts: ["episodes"], dry_run: true }))?.structuredContent;
+    const bkOne = (await call3("restore_series", { source: `file:${bkPath}`, expected_version: curNow.version, parts: ["episode:ep-A"], confirm: "RESTORE" }))?.structuredContent;
+    const a24 = read3();
+    const pts = (await call3("list_restore_points"))?.structuredContent?.points || [];
+    const pm = pts.find((x) => x.kind === "pre-migration");
+    const h6 = pts.find((x) => x.id === "history:6");
+    check(bkAll?.after.episodes === 2 && bkAll.after.totalWords === 8 && bkAll.ignored?.includes("storyline-notes")
+      && bkOne?.restored && ep3(a24, "ep-A").text === "From the backup, episode one." && ep3(a24, "ep-A").title === "Pilot (backup)" && isDeepStrictEqual(ep3(a24, "ep-B"), ep3(curNow, "ep-B"))
+      && pts[0].episodes === 3 && pts[0].words === wordsOf(a24) && pm?.usable === true && pm.episodes === 1 && pm.id.startsWith("file:") && h6?.episodes === 1 && h6.words === 1,
+    "a schema-2 studio backup works as a file: source (its episodes by id); list_restore_points gives each point's episode count and words, lists the pre-migration copy (usable through file:) and reads a flat history entry as one episode", JSON.stringify({ bkAll: bkAll?.after, ignored: bkAll?.ignored, pm, h6 }));
+
+    // The pure rules of the episode list (mcp/series-file.mjs) the tools and the link rest on.
+    const s3 = normalizeSeries({ episodes: [{ id: "a", text: "one" }, { id: "a", text: "two" }, "junk", { text: "no id" }], currentEpisodeId: "zz", draftRequest: { id: "d" } });
+    const pk = [pickEpisode(s3, undefined), pickEpisode(s3, undefined, { write: true }), pickEpisode(s3, 2), pickEpisode(s3, "a-2"), pickEpisode(s3, 0), pickEpisode(s3, 1.5), pickEpisode(s3, true)];
+    check(isDeepStrictEqual(s3.episodes.map((e) => e.id), ["a", "a-2", "ep-n3"]) && s3.currentEpisodeId === "a" && s3.draftRequest.episodeId === "a" && s3.episodes[0].title === "Untitled Episode"
+      && pk[0].ok && pk[0].ep.id === "a" && !pk[1].ok && pk[2].ep.id === "a-2" && pk[3].n === 2 && !pk[4].ok && !pk[5].ok && !pk[6].ok
+      && normalizeSeries({ episodes: [] }).episodes[0].id === "ep-1",
+    "normalizeSeries keeps every episode with a unique id (repeats get -2), drops non-objects, makes a lost current episode the first and gives a draft request its episode; pickEpisode reads the current one, refuses a write with none named, and takes an id or a number from 1 only", JSON.stringify({ ids: s3.episodes.map((e) => e.id), pk: pk.map((x) => x.ok) }));
+  }
+
+  // ---- Words an older connector left beside the episodes (mcp/series-file.mjs recoverStray). A connector process still
+  // running the phase-1 code, writing into a file that holds episodes, saves title and text at the top. A fourth
+  // connector, in its own folder, reads such files ----
+  {
+    const data4 = mkdtempSync(join(tmpdir(), "storyline-stray-"));
+    const port4 = await freePort();
+    const file4 = join(data4, "series.json");
+    const raw4 = () => readFileSync(file4, "utf8");
+    const preRec = () => readdirSync(data4).filter((n) => PRE_RECOVERY_NAME.test(n));
+    const c4 = spawn(process.execPath, [join(here, "storyline-mcp.mjs")], { env: { ...process.env, STORYLINE_DATA: data4, STORYLINE_PORT: String(port4) }, stdio: ["pipe", "pipe", "pipe"] });
+    strayChild = { child: c4, data: data4 };
+    let err4 = "";
+    c4.stderr.on("data", (d) => { err4 += d; });
+    c4.stdin.on("error", () => {});
+    const wait4 = new Map();
+    let buf4 = "";
+    c4.stdout.on("data", (d) => {
+      buf4 += d;
+      let i;
+      while ((i = buf4.indexOf("\n")) >= 0) { const line = buf4.slice(0, i); buf4 = buf4.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); const a = wait4.get(m.id); if (a) { wait4.delete(m.id); a(m); } }
+    });
+    c4.on("exit", () => { for (const [id, a] of wait4) { wait4.delete(id); a(null); } });
+    let id4 = 1;
+    const call4 = (name, args = {}) => new Promise((res, rej) => {
+      const id = id4++;
+      const t = setTimeout(() => rej(new Error(`timeout on ${name}`)), 5000);
+      wait4.set(id, (m) => { clearTimeout(t); res(m && m.result); });
+      c4.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
+    });
+    const link4 = (method, body) => new Promise((res, rej) => {
+      const req = request({ host: "127.0.0.1", port: port4, method, path: "/series", headers: { host: `127.0.0.1:${port4}`, ...H, "content-type": "application/json" } }, (r) => {
+        let t = ""; r.on("data", (c) => { t += c; }); r.on("end", () => { let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } res({ status: r.statusCode, body: b }); });
+      });
+      req.on("error", rej);
+      if (body !== undefined) req.write(JSON.stringify(body));
+      req.end();
+    });
+    for (let i = 0; i < 50 && !err4.includes("Editor link on"); i++) await new Promise((r) => setTimeout(r, 100));
+    const epA = { id: "ep-A", title: "Pilot", text: "Episode words.", plan: null, aiReview: null, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" };
+    const fileWith = (extra) => JSON.stringify({ version: 4, updated: "2026-12-07T10:00:00.000Z", by: "assistant", board: { name: "The Lighthouse Letters", answers: {} }, bible: [], episodes: [epA], currentEpisodeId: "ep-A", draftRequest: null, history: [], ...extra }, null, 2);
+
+    // Nothing stray: a clean file, and one carrying only what the older connector saves on every write (the default
+    // title, blank text, a null plan and review) or the current episode's own title, are read without a write; the pure
+    // rule agrees.
+    const unchanged = [];
+    for (const text of [fileWith({}), fileWith({ title: "Untitled Episode", text: "  \n", plan: null, aiReview: null }), fileWith({ title: "Pilot", text: "" })]) {
+      writeFileSync(file4, text);
+      const g = await link4("GET");
+      const gs = (await call4("get_series"))?.structuredContent;
+      unchanged.push(g.status === 200 && g.body.version === 4 && g.body.episodes.length === 1 && gs?.episodes?.length === 1 && raw4() === text && preRec().length === 0);
+    }
+    const clean = normalizeSeries({ episodes: [epA], currentEpisodeId: "ep-A" });
+    const noise = recoverStray({ ...clean, title: "Untitled Episode", text: "", plan: null, aiReview: null });
+    check(unchanged.every(Boolean) && recoverStray(clean).series === clean && recoverStray(clean).recovered === false && noise.recovered === false && !("title" in noise.series) && !("text" in noise.series),
+      "a file with episodes and nothing stray at the top (none of the old keys; only the default title, blank text and null plan and review an older connector saves on any write; or the current episode's own title) is read without a write or a pre-recovery copy", JSON.stringify({ unchanged, files: readdirSync(data4) }));
+
+    // Stray text is recovered once: a byte-for-byte pre-recovery copy first, then a new last episode holding the words,
+    // the stray keys gone, the version raised and the recovery in history. A second read changes nothing.
+    const strayFile = fileWith({ title: "Untitled Episode", text: "OLD CONNECTOR WORDS from a window left open.", plan: null, aiReview: null });
+    writeFileSync(file4, strayFile);
+    const g1 = await link4("GET");
+    const f1 = JSON.parse(raw4());
+    const rec = f1.episodes?.[1];
+    const pre1 = preRec();
+    const gs1 = (await call4("get_series", { episode: 2 }))?.structuredContent;
+    const bytes1 = raw4();
+    await link4("GET");
+    await call4("list_episodes");
+    const pts4 = (await call4("list_restore_points"))?.structuredContent?.points || [];
+    check(g1.status === 200 && g1.body.version === 5 && g1.body.episodes.length === 2 && f1.version === 5 && f1.episodes.length === 2 && isDeepStrictEqual(f1.episodes[0], epA)
+      && rec?.text === "OLD CONNECTOR WORDS from a window left open." && rec.title === RECOVERED_TITLE && rec.id.startsWith("ep-recovered-") && rec.createdAt === "2026-12-07T10:00:00.000Z" && f1.currentEpisodeId === "ep-A"
+      && ["title", "text", "plan", "aiReview"].every((k) => !(k in f1)) && f1.history[0].version === 4 && f1.history[0].recoveredEpisode === rec.id && /recovered/.test(f1.history[0].note) && f1.history[0].episodes.length === 1
+      && pre1.length === 1 && f1.history[0].preRecovery === pre1[0] && readFileSync(join(data4, pre1[0]), "utf8") === strayFile && !pre1[0].includes(":")
+      && gs1?.episode?.text === rec.text && raw4() === bytes1 && preRec().length === 1 && pts4.some((x) => x.kind === "pre-recovery" && x.usable === true && x.id === `file:${join(data4, pre1[0])}`),
+    "stray text an older connector left at the top is recovered once: series.pre-recovery-<time>.json a byte-for-byte copy first, then a new last episode titled \"Recovered from older connector\" with the words, the stray keys removed, the version raised and history recording the recovery; a second read changes nothing and list_restore_points lists the copy", JSON.stringify({ g1: g1.body?.version, keys: Object.keys(f1), rec, pre1, h: f1.history?.[0] }));
+
+    // A stray title (besides the default and the current episode's) names the recovered episode; the id is the same on
+    // every read of the same words, and never one the series already has.
+    const titled = recoverStray({ ...clean, title: "  The Old Window ", text: "" });
+    const again = recoverStray({ ...clean, title: "  The Old Window ", text: "" });
+    const taken = recoverStray({ ...clean, episodes: [...clean.episodes, { ...epA, id: titled.episode.id }], title: "  The Old Window ", text: "" });
+    const planOnly = recoverStray({ ...clean, plan: { idea: { title: "P" } } });
+    check(titled.recovered && titled.episode.title === "The Old Window" && titled.episode.text === "" && again.episode.id === titled.episode.id && taken.episode.id === `${titled.episode.id}-2`
+      && planOnly.recovered && planOnly.episode.title === RECOVERED_TITLE && planOnly.episode.plan.idea.title === "P",
+    "recoverStray: a stray title names the recovered episode, the id is stable for the same words and never repeats an episode's, and a stray plan alone is recovered too", JSON.stringify({ titled: titled.episode, planOnly: planOnly.episode }));
+
+    // The copy can't be written (file creation denied in the folder): the file stays byte for byte, the words show in
+    // memory with the same id on every read, and a tool write or a link PUT is refused with the reason. Once the folder
+    // is writable again, the next read recovers them.
+    const strayFile2 = fileWith({ title: "Untitled Episode", text: "Second window, more old words.", plan: null, aiReview: null });
+    writeFileSync(file4, strayFile2);
+    const filesBefore = readdirSync(data4).sort().join("|");
+    // Windows: a deny entry for this account on the folder alone (the System32 tools by path, so a Unix whoami on PATH
+    // is not used); elsewhere a read-only folder.
+    const sys32 = (exe) => join(process.env.SystemRoot || "C:\\Windows", "System32", exe);
+    let sid = null;
+    const deny = () => {
+      if (process.platform === "win32") {
+        sid = execFileSync(sys32("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }).trim().split(",").pop().replace(/"/g, "");
+        execFileSync(sys32("icacls.exe"), [data4, "/deny", `*${sid}:(WD,AD)`], { stdio: "ignore" });
+      } else chmodSync(data4, 0o555);
+    };
+    const allow = () => { if (process.platform === "win32") { if (sid) execFileSync(sys32("icacls.exe"), [data4, "/remove:d", `*${sid}`], { stdio: "ignore" }); } else chmodSync(data4, 0o755); };
+    let denied = false;
+    const blocked = {};
+    try {
+      deny();
+      try { writeFileSync(join(data4, "probe.json"), ""); rmSync(join(data4, "probe.json")); } catch { denied = true; }
+      if (denied) {
+        const ga = await link4("GET");
+        const gb = await link4("GET");
+        const w = await call4("write_episode", { text: "New words.", mode: "append", episode: 1 });
+        const put = await link4("PUT", { base_version: 4, episodes: [{ id: "ep-A", text: "Writer words." }] });
+        blocked.shown = ga.status === 200 && ga.body.version === 4 && ga.body.episodes.length === 2 && ga.body.episodes[1].text === "Second window, more old words." && gb.body.episodes[1].id === ga.body.episodes[1].id && gb.body.hash === ga.body.hash;
+        blocked.toolRefused = w?.isError === true && /Nothing was saved/.test(w.content[0].text) && /pre-recovery/.test(w.content[0].text) && /writable/.test(w.content[0].text);
+        blocked.putRefused = put.status === 500 && /Nothing was saved/.test(put.body?.error || "");
+        blocked.fileSame = raw4() === strayFile2 && readdirSync(data4).sort().join("|") === filesBefore;
+      }
+    } finally { allow(); }
+    if (denied) {
+      await link4("GET");
+      const f2 = JSON.parse(raw4());
+      blocked.recoveredLater = f2.episodes.length === 2 && f2.episodes[1].text === "Second window, more old words." && !("text" in f2) && preRec().length === 2;
+      check(Object.values(blocked).every(Boolean) && Object.keys(blocked).length === 5,
+        "when the pre-recovery copy can't be written (file creation denied), the file stays byte for byte and no file is added, the words show in memory with a stable id, write_episode and a link PUT are refused saying nothing was saved and why; once the folder is writable the next read recovers them", JSON.stringify(blocked));
+    } else console.log("SKIP  the pre-recovery copy failure (this account can create files in a read-only folder, so the failure can't be staged)");
+  }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {
@@ -1115,6 +1519,8 @@ try {
   child.kill();
   rmSync(data, { recursive: true, force: true });
   if (restoreChild) { restoreChild.child.stdin.end(); restoreChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(restoreChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+  if (episodesChild) { episodesChild.child.stdin.end(); episodesChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(episodesChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+  if (strayChild) { strayChild.child.stdin.end(); strayChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(strayChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
