@@ -378,7 +378,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 146 checks (quoted from the 2026-12-13 run on this branch; one SKIP with no network is possible)
+npm run test:mcp      # 151 checks (quoted from the 2026-12-13 run on this branch; one SKIP with no network is possible)
 npm run test:series   # 87 checks on the episodes document, its migration and the link merge
 npm run test:store    # 63 checks on the browser storage registry
 npm run test:backup   # 56 checks on backup files and restore
@@ -388,7 +388,7 @@ npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
-npm run test:packet   # 13 checks on the episode packet and ledger shape
+npm run test:packet   # 25 checks on the episode packet and ledger shape
 npm run test:contest  # 64 checks on the Contest Brief record and validator
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run build         # must exit 0

@@ -35,7 +35,8 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
-| `test:eval` | Eval scorer: 155 |
+| `test:eval` | Eval scorer: 158 |
+| `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
 | `test:packet` | Episode packet and ledger, including the link's ledger rules: 25 |
 | `test:store` | Browser storage registry: 63 |
@@ -44,7 +45,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:contest` | Contest Brief record, validator and summary: 64 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
 
-Run the tests as `npm run test:<name>`. The ten suites (the original nine plus `test:packet`) and their quoted counts live in PR #14 Checks. Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today thirteen); the counts above are from the 2026-12-13 run on `main` plus PR #16. Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 ## Where things live
 
