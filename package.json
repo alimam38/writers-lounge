@@ -13,6 +13,7 @@
     "test:map": "node app/lib/seriesmap.test.mjs",
     "test:scaffold": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/scaffold.test.mjs",
     "test:eval": "node app/lib/eval/eval.test.mjs",
+    "test:style": "node app/lib/eval/style-gate.test.mjs",
     "test:pack": "node app/lib/sherpa-pack.test.mjs",
     "test:packet": "node app/lib/packet.test.mjs",
     "test:store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/store.test.mjs",

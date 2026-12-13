@@ -89,6 +89,6 @@ Run the tests as `npm run test:<name>`. The ten suites (the original nine plus `
 5. **GoDaddy deploy is pending** on the owner's side (Connect GitHub, Import and Deploy; steps in `docs/operations/running.md`). Updates are manual (Pull from GitHub, then Publish Now).
 6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp is fixed by `npm audit fix`. Both affect the build, not the pages in `out/`. Not applied.
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
-8. **The owner's uncommitted style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the `_superseded/` folders, the two owner handoff pages): needs tests behind an npm script and frontmatter before it can be committed.
+8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; wiring into the gate still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 
 For a new developer: start with `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations).

@@ -89,3 +89,8 @@ Append-only. Newest entries at the bottom.
 - Connector side verified sound: `ledger` rides the version and content hash, a stale PUT is refused and leaves it, `write_episode`, `set_plan` and `restore_series` (dry run and real, `episodes`) leave it (`npm run test:mcp`, five "ledger:" checks).
 - Browser link fixed (`app/assistant-link.js`, `app/create/episode/page.jsx`, helpers in `app/lib/packet.mjs`): an older connector no longer empties the STATE tab; rows typed before linking or before a reload are kept and sent; a row naming an episode the connector lacks no longer makes every PUT fail; rows the link does not send stay in the browser. The recap item no longer offers a Fix that wrote "open inside the scene" into the draft. `.ledger-h` uses tokens.
 - `reference/audio-style-rules` gets back what 63f33bb dropped (Exposition Ceiling, reasons, System Notification Format, two guardrails) without em dashes. New [[0002-publish-gate-ledger]]. Choices table in the plan. Rehearsal on a temp data folder, connector port 4753.
+
+## [2026-12-13] grow | owner's style-gate work committed with tests, usage notes and frontmatter (branch `feat/style-gate-owner-work`, verified at fb08fa7)
+
+- Added `app/lib/eval/style-gate.test.mjs` (23 checks, `npm run test:style`); `style-gate.mjs` takes an injectable runner, exports `parseValeJson` and contains a malformed Vale stdout; nothing else in the owner's files changed.
+- `operations/running.md` section 6 gained the stylometric-distance usage note and section 4 the `test:style` line; the two owner handoff pages got frontmatter (body unchanged) and are linked from the index. The gate is not wired into publish or the eval.
