@@ -229,8 +229,8 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
    (`mcp/README.md`, "Check it works"), so expect fewer than 145 passes there (not verified).
 2. **A PR template** (`.github/pull_request_template.md`) with Summary, Checks, Rehearsals and Known limits, the
    sections PRs 11 and 12 used by hand. No code risk.
-3. **Clean the 12 docs-lint problems**: add frontmatter to the six pages and link them from `docs/index.md` with
-   `[[links]]`, or move the five design notes into `docs/raw/` (excluded by the linter). Small, docs only.
+3. **Clean the 12 docs-lint problems**: done on branch `docs/lint-cleanup` (frontmatter on the six pages, linked
+   from `docs/index.md` with `[[links]]`, the eleven stale pages re-verified). Docs only.
 4. **A stable migration id**: derive it from the file's bytes, as `recoverStray` already does for recovered
    episodes (plan, choices table). Connector change: needs a test and a live rehearsal.
 5. **A connector-side reorder tool**, so order no longer flows from the studio only. Touches the data-loss surface.
