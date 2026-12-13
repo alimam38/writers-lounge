@@ -10,7 +10,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/lib/store-core.mjs
   - code: app/create/episode/page.jsx
-verified_at: 7a242ae
+verified_at: 7f4df59
 ---
 
 # 0002: The episode ledger is an additive series field outside restore
@@ -18,6 +18,9 @@ verified_at: 7a242ae
 ## Status
 
 Accepted, 2026-12-13 (PR #14, with the review fixes recorded in its plan).
+
+Note added 2026-12-13: the ledger's row cap is decided in [[0003-ledger-row-cap]] (6 state rows and 3 threads per
+episode, 400 and 200 for the series; the connector refuses, the browser holds). This record is otherwise unchanged.
 
 ## Context
 

@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: 53a0f02
+verified_at: 7f4df59
 ---
 
 # Engineering brief: state of the repo (update at e0d698e, snapshot at 50dfd6c)
@@ -77,7 +77,8 @@ Because 1 and 2 are not on `main`, "No CI" in the snapshot below still holds tod
   in one additive, series-level `ledger` field (`series.json`; `storyline-ledger` in the browser). It rides the
   version and the content hash, every history entry carries it, and `get_series` returns it through `packet`
   (`app/lib/packet.mjs`). It is not a restore part: `restore_series` leaves it as it is. Accepted debts: a restore
-  cannot bring an older ledger back, and the row cap and a restore part are not built (`HANDOFF.md`, open item 10).
+  cannot bring an older ledger back, and a restore part is not built (`HANDOFF.md`, open item 10). The row cap is
+  built on branch `feat/ledger-row-cap` ([[0003-ledger-row-cap]]).
 - **The hard gate, in short.** Under the hard gate (Story settings) an episode waits for a person's Keep when it is
   outside the series word range (house default 1,500 to 1,800), opens with a recap phrase (`RECAP` in
   `app/lib/serial.mjs`: "Previously", "As he remembered", "As she remembered", "Last time", "In the previous", "When we
