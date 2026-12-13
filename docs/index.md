@@ -25,6 +25,7 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 
 - [[0001-rule-of-truth-for-series-data]] -- which copy of the series is the record (browser or connector), backups as the recovery path, and RESTORE for connector restores. Index: docs/decisions/README.md.
 - [[0002-publish-gate-ledger]] -- the episode ledger (STATE tab) as an additive series field that rides the version and hash, outside restore, and what a rebuilt connector file loses.
+- [[README]] -- the decisions folder index: what a decision record is, and the table of records with their status.
 
 ## reference
 
@@ -46,15 +47,15 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md) (repo root) -- how the development and engineering teams work together: branches, PR checks, the data-loss surface, secrets, roles.
 
-## Design notes (not yet wiki pages)
+## Design notes
 
-Earlier design documents live in docs/ as plain markdown (no wiki frontmatter). They are source material a later /project-docs-setup run would fold into pages:
+Earlier design documents, kept for the record. Each carries wiki frontmatter and says on its first line that it is a historical note and is not updated; a later /project-docs-setup run may fold them into pages.
 
-- docs/a6-route-a-design.md -- the A6 Route A co-writer layer design.
-- docs/co-writer-governance.md -- the governance layer (the three gate decisions).
-- docs/co-writer-eval.md -- the eval harness design and compare workflow.
-- docs/writing-studio-parity-spec.md -- the studio parity spec.
-- docs/site-comparison.md -- reference-site comparison notes.
+- [[a6-route-a-design]] -- the A6 Route A co-writer layer design.
+- [[co-writer-governance]] -- the governance layer (the three gate decisions).
+- [[co-writer-eval]] -- the eval harness design and compare workflow.
+- [[writing-studio-parity-spec]] -- the studio parity spec.
+- [[site-comparison]] -- reference-site comparison notes.
 
 ## Using this wiki
 

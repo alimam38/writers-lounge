@@ -1,4 +1,22 @@
+---
+title: Co-writer eval harness (v1)
+type: history
+created: 2026-11-12
+updated: 2026-11-13
+sources:
+  - code: app/lib/eval/capture.mjs
+  - code: app/lib/eval/fixtures.mjs
+  - code: app/lib/eval/score.mjs
+  - code: app/lib/eval/run.mjs
+  - code: app/lib/eval/eval.test.mjs
+  - code: app/lib/review.mjs
+  - code: package.json
+verified_at: 47a988b
+---
+
 # Co-writer eval harness (v1)
+
+Historical design note from 2026-11-12; kept for the record, not updated.
 
 **Status:** design + build spec, 2026-11-12. Repo: `C:\Users\alima\Code\writers-lounge`.
 Follows the governance layer (docs/co-writer-governance.md). Methodology adapted from the `evaluation` plugin (design-benchmark) to a v1 scope; the full apparatus (50 inputs, statistical A/B, drift automation, auto-run) is the documented scale-up path, not v1.

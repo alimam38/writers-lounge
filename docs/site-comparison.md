@@ -1,4 +1,15 @@
+---
+title: "Micro-drama and ArtCraft sites, compared with Storyline"
+type: history
+created: 2026-11-09
+updated: 2026-11-09
+sources: []
+verified_at: 47a988b
+---
+
 # Micro-drama and ArtCraft sites, compared with Storyline
+
+Historical design note from 2026-11-09; kept for the record, not updated.
 
 Looked at on 9 November 2026, signed out, desktop width (1440 px), home page only. Menus, sign-in, and pages behind links were not opened. Everything under "What each site shows" was read from the pages themselves; "What it means for Storyline" is my suggestion, not something the sites say.
 

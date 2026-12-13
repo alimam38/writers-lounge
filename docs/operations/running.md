@@ -22,7 +22,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 8261c56
+verified_at: 47a988b
 ---
 
 # Running Storyline
@@ -42,7 +42,7 @@ Plus the **test gates** that prove a change is sound.
 - **Node.js 20 or newer** (`node --version`). `package.json` `engines`; `mcp/README.md:7`.
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, from `package.json:6-19`. There is no `dev` script and no code lint script
+- The npm scripts, from `package.json:6-23`. There is no `dev` script and no code lint script
   (`lint:prose` is an editorial prose check, see section 6); `start` exists for hosting (see
   "Putting the studio online" below):
 
@@ -218,7 +218,7 @@ assistant's).
 ## 2. The MCP connector
 
 One file, no dependencies: `mcp/storyline-mcp.mjs` (with `mcp/series-file.mjs` and `mcp/restore.mjs` beside it). A
-normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:978-982`): MCP over stdio *and* the studio's
+normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1028-1031`): MCP over stdio *and* the studio's
 editor link on `127.0.0.1:4723`.
 
 - **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fourteen
@@ -284,7 +284,7 @@ PUT is saved.
 ### Many episodes in the connector
 
 `series.json` holds `episodes: [{ id, title, text, plan, aiReview, createdAt, updatedAt }]` and `currentEpisodeId`;
-the storyboard, the story bible, the version, the history and the draft request stay at series level. Status stays in
+the storyboard, the story bible, the ledger, the version, the history and the draft request stay at series level. Status stays in
 the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-multi-episode-phase2/plan.md`.
 
 - **Migration.** The first read of a file saved before episodes (title and text at the top) copies it, byte for byte,
@@ -306,14 +306,14 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   the episodes (number, id, title). With one episode it may be left out. `set_current_episode` changes no words, but
   raises the version.
 - **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
-  board, draftRequest, currentEpisodeId }`. Only the episodes it carries change; an unknown id is added at the end,
+  board, draftRequest, ledger?, currentEpisodeId }`. Only the episodes it carries change; an unknown id is added at the end,
   or where `order` puts it. `rekey` (`{ connectorId: studioId }`) gives the provisional episode the studio's id;
   `remove` drops episodes by id (never the last one). An older studio's top-level `title` and `text` go to the current
   episode. A refused PUT (409, the version moved) answers with the whole series, so the studio can merge. A PUT over
   2 MB is refused with 413 and nothing saved.
 - **History** keeps the whole series in each of its 20 entries, so the file grows with the number of episodes (about
-  12 KB per entry for every 2,000-word episode). The `hash` covers the storyboard, the bible, every episode and the
-  draft request.
+  12 KB per entry for every 2,000-word episode). The `hash` covers the storyboard, the bible, every episode, the
+  draft request and the ledger.
 - **Tests only:** the browser key `storyline-link-url` can point the studio's link at another port on this computer
   (`http://127.0.0.1:<port>/series`); anything else is ignored. The rehearsals use it to reach a connector on 4753
   without touching a running one on 4723. Leave it unset in daily use.
@@ -321,7 +321,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
 > link**, though the attached Claude's stdio tools still work
-> (`mcp/storyline-mcp.mjs:600`). If the studio won't link, check that port first.
+> (`mcp/storyline-mcp.mjs:1021`). If the studio won't link, check that port first.
 
 > ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
 > update the path** in the `claude mcp add` command / Desktop config, or the client will
@@ -355,7 +355,7 @@ $env:POE_API_KEY = "..."          # PowerShell
 node app/lib/eval/capture.mjs --model claude-sonnet-4.6
 ```
 
-It reviews all seven fixtures, saves `app/lib/eval/runs/<model>.json` (gitignored), and
+It reviews all nine fixtures, saves `app/lib/eval/runs/<model>.json` (gitignored), and
 prints a scorecard. Repeat per model and read the cards side by side on fabrication
 (must be 0), grounding, catch, and routing. `curl -H "Authorization: Bearer $POE_API_KEY"
 https://api.poe.com/v1/models` lists model names (PowerShell: `curl.exe`).

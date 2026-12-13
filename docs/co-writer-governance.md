@@ -1,4 +1,21 @@
+---
+title: Co-writer governance layer
+type: history
+created: 2026-11-12
+updated: 2026-12-13
+sources:
+  - code: mcp/storyline-mcp.mjs
+  - code: app/lib/gate.mjs
+  - code: app/lib/gate.test.mjs
+  - code: app/lib/continuity.mjs
+  - code: app/lib/packet.mjs
+  - code: app/create/episode/page.jsx
+verified_at: 47a988b
+---
+
 # Co-writer governance layer
+
+Historical design note from 2026-11-11; kept for the record, not updated.
 
 **Status:** design + instruction source, approved 2026-11-11. Repo: `C:\Users\alima\Code\writers-lounge`.
 Builds on A6 (docs/a6-route-a-design.md). The connector is the co-writer's hands; this is its conscience.

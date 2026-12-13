@@ -1,4 +1,21 @@
+---
+title: "A6 Route A real-AI layer: build design"
+type: history
+created: 2026-11-12
+updated: 2026-11-12
+sources:
+  - code: mcp/storyline-mcp.mjs
+  - code: app/assistant-link.js
+  - code: app/create/episode/page.jsx
+  - code: app/feedback.jsx
+  - code: app/lib/review.mjs
+  - code: app/voice.css
+verified_at: 47a988b
+---
+
 # A6 — Route A real-AI layer: build design
+
+Historical design note from 2026-11-10; kept for the record, not updated.
 
 **Status:** design, approved to build 2026-11-10. Scope: full A6 (real draft + real judgment items + round-trip), model-agnostic.
 **Repo:** `C:\Users\alima\Code\writers-lounge` (the Next.js static-export app). NOT the Dropbox single-HTML studio.

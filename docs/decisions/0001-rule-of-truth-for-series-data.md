@@ -2,7 +2,7 @@
 title: "0001: The rule of truth for series data"
 type: decision
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-13
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
@@ -10,7 +10,7 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/lib/backup.mjs
   - code: app/assistant-link.js
-verified_at: 06ea77c
+verified_at: 47a988b
 ---
 
 # 0001: The rule of truth for series data
@@ -66,10 +66,11 @@ Bad, accepted:
   kept is not kept anywhere.
 - **The connector's history is 20 entries.** Older versions live only in the 14 daily snapshots, `series.bak`, the
   pre-restore copies and the writer's own backup files.
-- What the link never syncs (notes, settings, ownership, published status, the series map's episodes 2 and up, the
-  narrator voice, review decisions) has the browser and its backups as its only record, link on or off.
-- A connector restore changes only the five parts it knows (text, title, board, bible, plan) and clears an open draft
-  request; the co-writer review stays and reads stale if the text changed.
+- What the link never syncs (notes, settings, ownership, each episode's published status, beat and arc, the narrator
+  voice, review decisions) has the browser and its backups as its only record, link on or off.
+- A connector restore changes by default only the five parts text, title, board, bible and plan (`episodes`, the
+  whole list, or `episode:<id>`, one episode, only when asked) and clears an open draft request; the co-writer review
+  stays and reads stale if the text changed.
 - Pre-restore copies are never pruned; the folder grows by one file per restore until the writer deletes them.
 
 ## Alternatives considered

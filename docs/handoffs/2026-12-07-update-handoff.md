@@ -2,7 +2,7 @@
 title: "Handoff: 7 December 2026 update (PRs 11 and 12)"
 type: history
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-13
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/series-file.mjs
@@ -19,7 +19,7 @@ sources:
   - code: package.json
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: 50dfd6c
+verified_at: 2fb40e1
 ---
 
 # Handoff: 7 December 2026 update (PRs 11 and 12)
@@ -81,7 +81,7 @@ No connector or studio code changed in this PR.
     `openOnRefusal`, `mergeEpisodesFromConnector`, `linkUrlFrom`), tested in `test:series`.
   - `app/assistant-link.js`: the link syncs every episode by id with a per-episode fingerprint kept in
     `storyline-link-sync`. A reader notices that an older connector is refused with a notice
-    (`app/assistant-link.js:251`).
+    (`app/assistant-link.js:278`).
   - `app/create/episode/page.jsx`: the draft-request card shows only in the episode it names; the others say which
     episode the request is waiting in, and a new request names the open episode (`episodeId`).
   - `app/seriesmap.jsx` and `app/lib/seriesmap.mjs`: Episode 1 is no longer pinned; every episode can move or be
@@ -108,7 +108,7 @@ No connector or studio code changed in this PR.
 2. **The link PUT carries a subset.** `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?,
    remove?, bible, board, draftRequest, currentEpisodeId }`. Only the episodes present change; `rekey` gives the
    provisional episode the studio's id; `remove` drops ids (never the last episode). A version mismatch is a 409 whose
-   body is the whole series (`mcp/storyline-mcp.mjs:972`), so the studio can merge. A PUT over 2 MB is a 413.
+   body is the whole series (`mcp/storyline-mcp.mjs:974`), so the studio can merge. A PUT over 2 MB is a 413.
 3. **Phase-1 connectors are refused by the browser.** A `GET /series` without `episodes` is not linked; the editor
    says "Your assistant's connector is older than this studio. Restart it (npm run mcp) to link your episodes."
 4. **Migration.** The first read of a flat file copies it byte for byte to `series.pre-migration-<time>.json`, then
@@ -151,7 +151,8 @@ npm run lint:prose     # Vale over episodes/ and drafts/; needs Vale installed
 npx next dev -p 3000   # live development; there is no dev script
 ```
 
-The full gate, from the plan's completion command:
+The full gate, from the plan's completion command (since then `test:packet`, `test:style`, `test:contest` and
+`test:schedule` were added; the gate is now every `test:*` script, `CONTRIBUTING.md` rule 5):
 
 ```bash
 npm run test:series && npm run test:store && npm run test:backup && npm run test:mcp && npm run test:gate && npm run test:map && npm run test:pack && npm run test:scaffold && npm run test:eval && npm run build
@@ -177,7 +178,8 @@ section; PR #11 changed no test file, so it stands for 2681cad.
 | `npm run build` | exit 0 | exit 0 | `Generating static pages (9/9)`, `Exporting (2/2)` |
 
 `test:mcp` prints 144 on a computer with no non-loopback network address (one check skipped), and skips one more
-where the account can still create files in a denied folder (`mcp/README.md`, "Check it works").
+where the account can still create files in a denied folder (`mcp/README.md`, "Check it works"). Later counts:
+[[running]], section 4.
 
 ## Known limits and open decisions
 
@@ -194,15 +196,18 @@ where the account can still create files in a denied folder (`mcp/README.md`, "C
   that "All ten PRs are merged", and lists Phase 2 as "awaiting review and merge".
 - **`lint:prose` has nothing to lint yet.** The `episodes/` and `drafts/` folders do not exist, so the script has no
   files until a manuscript is saved there, and Vale is not installed on the owner's machine.
-- **The owner's style-gate work is uncommitted and untested.** In the working tree, not in git:
+- **The owner's style-gate work was uncommitted and untested at 50dfd6c.** In the working tree, not in git:
   `app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, two pages in `docs/handoffs/`,
   `scripts/_superseded/`, `docs/reference/_superseded/`, and an edit to `docs/reference/audio-style-rules.md`. No
-  npm script and no test file refers to `style-gate.mjs`. Before it can merge it needs:
+  npm script and no test file referred to `style-gate.mjs`. Before it could merge it needed:
   1. tests behind an npm script (a tenth `test:*` entry, or checks inside an existing suite);
-  2. wiki frontmatter on the two handoff pages and a link from `docs/index.md` (today they add 4 docs-lint problems:
+  2. wiki frontmatter on the two handoff pages and a link from `docs/index.md` (then they added 4 docs-lint problems:
      2 orphan, 2 missing frontmatter);
   3. a decision on whether `style-gate.mjs` joins the publish gate or stays an editorial tool beside Vale (the gate
      runs in the browser, so a Python script cannot be part of it).
+
+  Items 1 and 2 were done in 52b4555 (`npm run test:style`, 23 checks; frontmatter and index links). Item 3 is still
+  open: only its own test imports `style-gate.mjs`, so it is not wired into the publish gate or the eval.
 
 ## Where the evidence lives
 
