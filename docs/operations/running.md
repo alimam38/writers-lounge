@@ -5,6 +5,7 @@ created: 2026-11-13
 updated: 2026-12-13
 sources:
   - code: package.json
+  - code: .github/workflows/checks.yml
   - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
@@ -377,7 +378,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 `node app/lib/eval/run.mjs <file>` re-scores a saved run.
 
 > ⚠️ `capture.mjs` exits 0 even when the scorecard says CONCERN — it is a *measurement*
-> tool, not a pass/fail gate. Read the scorecard, not just the exit code. The eval gate (run locally; there is no CI workflow yet) is
+> tool, not a pass/fail gate. Read the scorecard, not just the exit code. The eval gate (run locally, and on GitHub by the `Checks` workflow) is
 > `npm run test:eval`, which does exit non-zero on failure.
 
 > ⚠️ The key is read from the env var and only ever enters the `Authorization` header —
@@ -408,6 +409,20 @@ npm run build         # must exit 0
 
 All green is the bar for the co-writer arc. `test:eval` is the honest gate for the
 eval itself (`capture.mjs --dry-run` only checks plumbing).
+
+### Checks on GitHub
+
+`.github/workflows/checks.yml` ("Checks") runs on every pull request and on every push to `main`, on
+`ubuntu-latest` with Node 22. Steps, in order: `npm ci`; one step that runs every `test:*` script it finds in
+`package.json` (fourteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
+an em dash under `app/`, `mcp/` or `scripts/`.
+
+- **docs-lint is advisory there** (`continue-on-error`): it exits 0 on `main` today (0 problems), but the step is
+  non-failing so a linter or Python hiccup does not block a merge. Remove `continue-on-error` to make it blocking.
+- **`test:mcp` may show a few checks fewer on CI** than the count above: its network-dependent checks print SKIP where
+  the account can create files in a denied folder (root on a runner).
+- The PR description follows `.github/pull_request_template.md`; quote the local gate output in its Checks section
+  as well, since the workflow is not a substitute for it.
 
 ## 5. Export for Sherpa
 

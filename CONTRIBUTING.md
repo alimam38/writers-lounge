@@ -5,6 +5,8 @@ created: 2026-12-07
 updated: 2026-12-13
 sources:
   - code: package.json
+  - code: .github/workflows/checks.yml
+  - code: .github/pull_request_template.md
   - code: .gitignore
   - code: .claude/scripts/docs-lint.py
   - code: mcp/storyline-mcp.mjs
@@ -45,7 +47,9 @@ latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`; running state: `HA
    PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .
    ```
 
-   Reason: there is no CI yet (no `.github/` folder), so the PR is the only proof the gates ran.
+   Reason: CI (`.github/workflows/checks.yml`, workflow "Checks") runs every `test:*` script, the build and docs-lint on every PR
+   (docs-lint there is advisory), but the PR is still the proof you ran them. Fill in `.github/pull_request_template.md`
+   and quote your own output.
 6. **Docs updated in the same PR**, following the wiki contract in `docs/CLAUDE.md` (frontmatter, `[[links]]`,
    the "When you change code" table). docs-lint must report no new problems.
    Reason: docs written later are docs never written; four pages are already stale.
