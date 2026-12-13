@@ -18,7 +18,11 @@ sources:
   - code: app/sherpa-export.jsx
   - code: scripts/lint-prose.mjs
   - code: .vale.ini
-verified_at: 63f33bb
+  - code: app/lib/eval/style-gate.mjs
+  - code: app/lib/eval/style-gate.test.mjs
+  - code: scripts/stylometric_distance.py
+  - code: styles/gold/function_words.txt
+verified_at: 8261c56
 ---
 
 # Running Storyline
@@ -379,7 +383,8 @@ npm run test:backup   # 56 checks on backup files and restore
 npm run test:gate     # 64 checks on the publish-gate rules
 npm run test:map      # 56 checks on the series map rules
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
-npm run test:eval     # 155 checks, eval-scorer self-test
+npm run test:eval     # 158 checks, eval-scorer self-test
+npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
 npm run test:packet   # 13 checks on the episode packet and ledger shape
 npm run build         # must exit 0
@@ -449,6 +454,15 @@ characters and a round trip of a sample shaped like the saved series).
 An editorial lint for episode manuscripts, not for documentation. It is not part of the browser publish gate: the gate
 runs in the browser (`app/lib/gate.mjs`) and cannot run Vale, so a clean or a failing Vale run never clears or holds a
 publish. It is also not a dependency: `package.json` does not install Vale.
+
+**Stylometric distance** (the owner's script, Python standard library only, not wired into any gate):
+
+- Measures how far an episode's function-word profile (the, of, and, ...) sits from your approved gold episodes: cosine distance, 0 is the same profile.
+- Inputs: the episode `.md`; the word list `styles/gold/function_words.txt`; the gold episodes, every `.md` in `styles/gold/` (none are committed, so a default run reports `SKIPPED`).
+- Output: `OK` below 0.25, `WARNING` from 0.25, `STRONG WARNING` from 0.35 (`--warn`, `--strong`), plus the closest gold files and the five words that drift most.
+- Command, from the repo root: `python -I scripts/stylometric_distance.py episodes/ep-01.md --human` (leave off `--human` for JSON; `--gold-dir` and `--words` change the inputs).
+- `app/lib/eval/style-gate.mjs` runs it with Vale and returns PASS, REVIEW or BLOCK (Vale errors block); it is tested by `npm run test:style` and nothing calls it yet.
+- Background: [[Handoff - Audio Fiction Style Gate (Vale + Stylometric Distance)]]. Wiring it into the publish gate or the eval is the owner's decision (HANDOFF.md item 8).
 
 **What the rules check** (`styles/StorylineAudio/`, switched on only for `episodes/*.md` and `drafts/*.md` by `.vale.ini`;
 the rules are prose rules, so they are deliberately not applied to `docs/` or to any other `.md` file):

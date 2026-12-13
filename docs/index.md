@@ -38,6 +38,8 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 ## history
 
 - [[2026-12-07-update-handoff]] -- handoff for the development team: what PRs 11 and 12 changed, behaviour changes, test counts, open decisions.
+- [[Handoff - Audio Fiction Style Gate (Vale + Stylometric Distance)]] -- the owner's handoff for the dual-layer style gate: Vale rules plus function-word stylometric distance, and how they combine into PASS, REVIEW or BLOCK.
+- [[Handoff - Serialized Audio & Superpower Framework Integration]] -- the owner's handoff for the serialized-audio and system-fiction upgrade to the wiki traps and the eval harness, and the downstream production handoff.
 
 ## Working together
 
