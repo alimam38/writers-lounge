@@ -1,8 +1,8 @@
 ---
-title: "Engineering brief: state of the repo at 50dfd6c"
+title: "Engineering brief: state of the repo (update at e0d698e, snapshot at 50dfd6c)"
 type: architecture
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-13
 sources:
   - code: package.json
   - code: next.config.mjs
@@ -18,10 +18,82 @@ sources:
   - code: .vale.ini
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: 50dfd6c
+  - ext: https://github.com/alimam38/writers-lounge/pull/14
+  - ext: https://github.com/alimam38/writers-lounge/pull/16
+  - code: app/lib/serial.mjs
+  - code: app/lib/packet.mjs
+  - code: docs/decisions/0002-publish-gate-ledger.md
+verified_at: e0d698e
 ---
 
-# Engineering brief: state of the repo at 50dfd6c
+# Engineering brief: state of the repo (update at e0d698e, snapshot at 50dfd6c)
+
+## Update 13 December 2026 (from `main` at e0d698e)
+
+PRs #14, #15 and #16 merged on 13 December. This section replaces the facts below that changed; everything after
+the line "7 December snapshot" is the original text, kept as written at 50dfd6c. Figures here were read from the
+test runners, `package.json`, `vale --version` and the docs-lint run on 13 December 2026 (Windows, from `main` at
+e0d698e); nothing else was re-measured.
+
+### Suites: thirteen, 882 checks
+
+| Suite | Result | Suite | Result |
+|---|---|---|---|
+| `test:mcp` | 151 passed, 0 failed | `test:packet` | 25 passed, 0 failed |
+| `test:gate` | 64 passed, 0 failed | `test:store` | 63 passed, 0 failed |
+| `test:map` | 56 passed, 0 failed | `test:backup` | 56 passed, 0 failed |
+| `test:scaffold` | 14 passed, 0 failed | `test:series` | 87 passed, 0 failed |
+| `test:eval` | 158 passed, 0 failed | `test:contest` | 64 passed, 0 failed |
+| `test:style` | 23 passed, 0 failed | `test:schedule` | 58 passed, 0 failed |
+| `test:pack` | 63 passed, 0 failed | **Total** | **882** |
+
+`test:mcp` is machine-conditional: 151 here, 150 on a machine with no non-loopback network address (one SKIP in
+`mcp/test.mjs`), and one fewer again where the account can create files in a denied folder (a second SKIP). Four
+suites are new since 7 December (`test:style`, `test:packet`, `test:contest`, `test:schedule`); `test:eval` went from
+132 to 158 and `test:store` from 62 to 63. `npm run build` exits 0 ("Generating static pages (9/9)", "Exporting
+(2/2)"). Vale 3.30.0 is installed (`vale --version`), which retires the 7 December note that Vale was missing; no
+manuscript folder exists, so the rules still have not been run on a real episode (not verified).
+
+### Recommendations, status
+
+| # | Recommendation | Status at e0d698e |
+|---|---|---|
+| 1 | GitHub Actions workflow on every PR | Built on branch `chore/ci-and-pr-template`, not pushed: the GitHub token lacks the workflow scope |
+| 2 | PR template | Same branch, same block; not on `main`, so PRs still write the sections by hand |
+| 3 | Clean the docs-lint problems | Open: 12 problems (six pages, each an orphan and missing frontmatter) |
+| 4 | Stable migration id | Open |
+| 5 | Connector-side reorder tool | Open |
+| 6 | History stored as differences | Open |
+| 7 | Browser rehearsal script in `scripts/` | Open |
+| 8 | Contest brief and scheduler modules | Step 1 done in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`); the card, connector tool and prompts are next |
+
+Because 1 and 2 are not on `main`, "No CI" in the snapshot below still holds today.
+
+### New facts
+
+- **The ledger field** ([[0002-publish-gate-ledger]]). The STATE tab's character and power state and open threads live
+  in one additive, series-level `ledger` field (`series.json`; `storyline-ledger` in the browser). It rides the
+  version and the content hash, every history entry carries it, and `get_series` returns it through `packet`
+  (`app/lib/packet.mjs`). It is not a restore part: `restore_series` leaves it as it is. Accepted debts: a restore
+  cannot bring an older ledger back, and the row cap and a restore part are not built (`HANDOFF.md`, open item 10).
+- **The hard gate, in short.** Under the hard gate (Story settings) an episode waits for a person's Keep when it is
+  outside the series word range (house default 1,500 to 1,800), opens with a recap phrase (`RECAP` in
+  `app/lib/serial.mjs`: "Previously", "As he remembered", "As she remembered", "Last time", "In the previous", "When we
+  last", "The events of"; "Earlier", "It had been" and "It was only" were dropped because they also start ordinary cold
+  opens), or ends on a last paragraph over 80 words while in range. Four or more pipe-table lines only warn. Name drift
+  already blocked. Under the default soft gate these are warnings. Source: plan
+  `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+- **The Vale mirror.** `styles/StorylineAudio/RecapOpening.yml` mirrors that `RECAP` list; the two now agree
+  ([[running]], section 6).
+- **PR #14 lessons.** During PR #14 an agent ran a rehearsal against the live connector and worked in the main tree.
+  `CONTRIBUTING.md` rules 4 (parallel work in a `git worktree`, never the owner's main tree) and 10 (a live rehearsal
+  and a browser rehearsal, outputs saved) now matter in practice: run rehearsals on a temporary data folder and a spare
+  port (the PR #14 review's rehearsal used a temporary folder and port 4753, recorded in `docs/log.md`), and keep the
+  live `~/.storyline` untouched (`HANDOFF.md`, open item 9, tracks a staged cleanup).
+- **docs-lint is unchanged at 12 problems** (the same six pages), with 11 stale pages by its own count (12 before this
+  update re-verified this brief) and 1 unverified page with no code sources. `HANDOFF.md` no longer calls PR #11 or #12 unmerged.
+
+## 7 December snapshot (state at 50dfd6c)
 
 For the engineering team that reviews, merges and keeps `main` releasable. Owner: Aliman Neal. Every figure below
 was read from git, `package.json`, the test runners or the cited page on 7 December 2026; anything not checked says

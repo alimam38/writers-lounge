@@ -52,7 +52,7 @@ Plus the **test gates** that prove a change is sound.
   | `serve` | `node scripts/serve.mjs` | Serves `out/` at `http://127.0.0.1:3000/` (tries 3001, 3002 if busy). |
   | `start` | `node scripts/serve.mjs` | Same as serve, but when the host sets PORT it binds 0.0.0.0 on that port and never opens a browser; this is what hosting runs. |
   | `mcp` | `node mcp/storyline-mcp.mjs` | Runs the connector standalone. |
-  | `lint:prose` | `node scripts/lint-prose.mjs` | Runs the Vale prose rules over `docs/` and any `.md` files you name; needs Vale installed (section 6). |
+  | `lint:prose` | `node scripts/lint-prose.mjs` | Runs the Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed (section 6). |
   | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
   | `test:map` | `node app/lib/seriesmap.test.mjs` | Series-map rules (status, totals, milestones, layout). |
@@ -473,7 +473,7 @@ the rules are prose rules, so they are deliberately not applied to `docs/` or to
 
 | Rule | Level | Flags |
 |---|---|---|
-| `RecapOpening` | error | a paragraph that opens like a recap ("Previously", "Last time", "It had been", ...) |
+| `RecapOpening` | error | a paragraph that opens like a recap ("Previously", "Last time", "The events of", ...); mirrors the `RECAP` list in `app/lib/serial.mjs`, so change both together |
 | `NoBlueBox` | error | Markdown tables, decorative borders of 8 or more `-` or `=`, and stat-sheet runs (STR, HP, Cooldown ... followed by three more lines) |
 | `SystemAlertLength` | error | a `[SYSTEM: ...]` block of more than 3 lines, or one with a vertical bar (table formatting) inside it |
 | `ActionSentenceLength` | warning | a sentence with two or more action verbs (punched, struck, fired, ...) |
