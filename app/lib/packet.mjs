@@ -9,6 +9,11 @@ import { isObject, isText } from "./shapes.mjs";
 export const ENDING_WORDS = 150;
 export const STATE_MAX = 400;
 export const THREAD_MAX = 240;
+// Row caps (docs/decisions/0003-ledger-row-cap.md): per episode first, then a stop for the whole ledger.
+export const STATE_PER_EPISODE = 6;
+export const THREADS_PER_EPISODE = 3;
+export const STATES_MAX = 400;
+export const THREADS_MAX = 200;
 
 const wordsOf = (t) => {
   const s = String(t || "").trim();
@@ -68,31 +73,55 @@ export function ledgerProblems(ledger, episodeIds) {
       else if (isText(row.closed)) known(row.closed, `${where}.closed`);
     });
   }
+  // The row caps: one problem per episode over its cap, then the series stops.
+  const overCap = (rows, key, per) => {
+    const count = new Map();
+    for (const row of rows) if (isObject(row) && isText(row[key])) count.set(row[key], (count.get(row[key]) || 0) + 1);
+    return [...count].filter(([, n]) => n > per).map(([id]) => id);
+  };
+  if (Array.isArray(ledger.states)) {
+    for (const id of overCap(ledger.states, "asOf", STATE_PER_EPISODE)) problems.push(`Episode ${id} has more than ${STATE_PER_EPISODE} state rows`);
+    if (ledger.states.length > STATES_MAX) problems.push(`More than ${STATES_MAX} state rows`);
+  }
+  if (Array.isArray(ledger.threads)) {
+    for (const id of overCap(ledger.threads, "opened", THREADS_PER_EPISODE)) problems.push(`Episode ${id} opens more than ${THREADS_PER_EPISODE} threads`);
+    if (ledger.threads.length > THREADS_MAX) problems.push(`More than ${THREADS_MAX} threads`);
+  }
   return problems;
 }
 
 // The ledger split in two: send, the rows complete enough to store; held, the writer's rows the link leaves out (a
-// half-typed card, one over the length limit, a repeat, or one naming an episode not in episodeIds). Held rows stay
-// in the browser as typed.
+// half-typed card, one over the length limit, a repeat, one naming an episode not in episodeIds, or one past a row
+// cap). Held rows stay in the browser as typed. The caps count sendable rows in array order: the 7th and later state
+// rows of an episode, the 4th and later threads opened in an episode, and anything past the series stops are held;
+// capped lists their indexes so the STATE tab can mark them.
 function partitionLedger(ledger, episodeIds) {
   const ids = new Set(episodeIds || []);
   const src = isObject(ledger) ? ledger : { states: [], threads: [] };
+  const capped = { states: [], threads: [] };
+  const full = (count, id, per, total, max) => (count.get(id) || 0) >= per || total >= max;
   const states = [];
   const heldStates = [];
   const seenS = new Set();
-  for (const row of Array.isArray(src.states) ? src.states : []) {
+  const perS = new Map();
+  for (const [i, row] of (Array.isArray(src.states) ? src.states : []).entries()) {
     const key = isObject(row) && isText(row.name) ? `${row.name.trim()}\n${row.asOf}` : null;
     if (!key || !isText(row.text) || !isText(row.asOf) || !ids.has(row.asOf) || row.text.trim().length > STATE_MAX || seenS.has(key)) { heldStates.push(row); continue; }
+    if (full(perS, row.asOf, STATE_PER_EPISODE, states.length, STATES_MAX)) { heldStates.push(row); capped.states.push(i); continue; }
     seenS.add(key);
+    perS.set(row.asOf, (perS.get(row.asOf) || 0) + 1);
     states.push({ name: row.name.trim(), asOf: row.asOf, text: row.text.trim() });
   }
   const threads = [];
   const heldThreads = [];
   const seenT = new Set();
-  for (const row of Array.isArray(src.threads) ? src.threads : []) {
+  const perT = new Map();
+  for (const [i, row] of (Array.isArray(src.threads) ? src.threads : []).entries()) {
     const id = isObject(row) && isText(row.id) ? row.id.trim() : null;
     if (!id || !isText(row.what) || !isText(row.opened) || !ids.has(row.opened) || row.what.trim().length > THREAD_MAX || seenT.has(id)) { heldThreads.push(row); continue; }
+    if (full(perT, row.opened, THREADS_PER_EPISODE, threads.length, THREADS_MAX)) { heldThreads.push(row); capped.threads.push(i); continue; }
     seenT.add(id);
+    perT.set(row.opened, (perT.get(row.opened) || 0) + 1);
     threads.push({
       id,
       what: row.what.trim(),
@@ -101,10 +130,15 @@ function partitionLedger(ledger, episodeIds) {
       closed: isText(row.closed) && ids.has(row.closed) ? row.closed : null,
     });
   }
-  return { send: { states, threads }, held: { states: heldStates, threads: heldThreads }, ids };
+  return { send: { states, threads }, held: { states: heldStates, threads: heldThreads }, capped, ids };
 }
 
-// Rows complete enough to store. A half-typed card stays in the browser and is left out.
+// The indexes of the writer's rows a row cap holds in the browser: { states: [i], threads: [i] }.
+export function cappedRows(ledger, episodeIds) {
+  return partitionLedger(ledger, episodeIds).capped;
+}
+
+// Rows complete enough to store. A half-typed card, or a row past a cap, stays in the browser and is left out.
 export function sendableLedger(ledger, episodeIds) {
   const { send: shaped, ids } = partitionLedger(ledger, episodeIds);
   return ledgerProblems(shaped, [...ids]).length ? { states: [], threads: [] } : cleanLedger(shaped);
@@ -143,7 +177,8 @@ export function ledgerIds(docIds, remoteIds, { add = [], drop = [] } = {}) {
 }
 
 // The connector's ledger as the browser keeps it: the connector's rows, then the writer's rows the link would not send
-// under episodeIds (held: half-typed, too long, a repeat, or naming an episode the connector does not have). Taking the
+// under episodeIds (held: half-typed, too long, a repeat, naming an episode the connector does not have, or past a
+// row cap). Taking the
 // connector's ledger therefore never deletes a row the connector never had. A held row the connector already has (the
 // same state, or a thread with the same id) is not doubled.
 export function mergeLedgerIn(local, remote, episodeIds) {

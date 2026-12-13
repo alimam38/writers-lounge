@@ -1,6 +1,6 @@
 // The drafting packet: as of this episode only. Run: npm run test:packet
 import { isDeepStrictEqual } from "node:util";
-import { cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX } from "./packet.mjs";
+import { cappedRows, cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX, STATE_PER_EPISODE, STATES_MAX, THREADS_PER_EPISODE, THREADS_MAX } from "./packet.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -118,6 +118,37 @@ check(same(mergeLedgerIn(merged, remote, ["ep-1", "ep-2"]), merged),
   "review 4: taking the same connector ledger again changes nothing (no growth on each poll)");
 const removedThere = mergeLedgerIn({ states: [{ name: "Mara", asOf: "ep-1", text: "On the pier." }], threads: [] }, { states: [], threads: [] }, ["ep-1"]);
 check(removedThere.states.length === 0, "review 4: a sent row the connector no longer has (removed in another tab) is removed here too");
+
+// ---------- Row caps (docs/decisions/0003-ledger-row-cap.md): 6 states and 3 threads per episode, 400 and 200 in all ----------
+check(STATE_PER_EPISODE === 6 && THREADS_PER_EPISODE === 3 && STATES_MAX === 400 && THREADS_MAX === 200, "the caps are 6 states and 3 threads per episode, 400 states and 200 threads in all");
+const st = (n, asOf, tag = "s") => Array.from({ length: n }, (_, i) => ({ name: `${tag}${i + 1}`, asOf, text: `State ${i + 1}.` }));
+const th = (n, opened, tag = "t") => Array.from({ length: n }, (_, i) => ({ id: `${tag}${i + 1}`, what: `Thread ${i + 1}.`, opened, due: null, closed: null }));
+const many = Array.from({ length: 80 }, (_, i) => `e${i + 1}`);
+check(ledgerProblems({ states: st(6, "ep-1"), threads: th(3, "ep-1") }, ids).length === 0, "caps: 6 state rows and 3 threads on one episode are accepted", show(ledgerProblems({ states: st(6, "ep-1"), threads: th(3, "ep-1") }, ids)));
+check(same(ledgerProblems({ states: st(7, "ep-1"), threads: [] }, ids), ["Episode ep-1 has more than 6 state rows"]), "caps: a 7th state row on one episode is refused, in plain words", show(ledgerProblems({ states: st(7, "ep-1"), threads: [] }, ids)));
+check(same(ledgerProblems({ states: [], threads: th(4, "ep-2") }, ids), ["Episode ep-2 opens more than 3 threads"]), "caps: a 4th thread opened in one episode is refused, in plain words", show(ledgerProblems({ states: [], threads: th(4, "ep-2") }, ids)));
+const fullStates = many.flatMap((e) => st(5, e, e)).slice(0, 400);
+const fullThreads = many.flatMap((e) => th(3, e, e)).slice(0, 200);
+check(ledgerProblems({ states: fullStates, threads: fullThreads }, many).length === 0, "caps: 400 state rows and 200 threads across the series are accepted");
+check(same(ledgerProblems({ states: [...fullStates, ...st(1, "e80", "x")], threads: [...fullThreads, ...th(1, "e80", "x")] }, many), ["More than 400 state rows", "More than 200 threads"]),
+  "caps: a 401st state row and a 201st thread are refused, in plain words", show(ledgerProblems({ states: [...fullStates, ...st(1, "e80", "x")], threads: [...fullThreads, ...th(1, "e80", "x")] }, many)));
+
+// The browser holds the extras instead of sending a ledger the connector would refuse, counting in array order.
+const over = { states: [...st(3, "ep-1"), { name: "half", asOf: "ep-1", text: "" }, ...st(4, "ep-1", "late"), ...st(2, "ep-2")], threads: [...th(5, "ep-1"), ...th(1, "ep-2", "u")] };
+const sent = sendableLedger(over, ids);
+check(ledgerProblems(sent, ids).length === 0 && same(sent.states.map((r) => r.name), ["s1", "s2", "s3", "late1", "late2", "late3", "s1", "s2"]) && same(sent.threads.map((r) => r.id), ["t1", "t2", "t3", "u1"]),
+  "caps: sendableLedger sends the first 6 complete state rows and 3 threads per episode (a half-typed card does not use a place) and every other episode's", show(sent));
+check(same(cappedRows(over, ids), { states: [7], threads: [3, 4] }), "caps: cappedRows names the held rows by index, for the STATE tab", show(cappedRows(over, ids)));
+const seriesOver = { states: [...fullStates, ...st(1, "e80", "x")], threads: [...fullThreads, ...th(1, "e80", "x")] };
+const seriesSent = sendableLedger(seriesOver, many);
+check(seriesSent.states.length === 400 && seriesSent.threads.length === 200 && same(cappedRows(seriesOver, many), { states: [400], threads: [200] }),
+  "caps: past the series stops the extra rows are held and the 400 and 200 before them still go", show(cappedRows(seriesOver, many)));
+const takenBack = mergeLedgerIn(over, sent, ids);
+check(takenBack.states.length === over.states.length && takenBack.states.some((r) => r.name === "late4") && takenBack.threads.some((r) => r.id === "t4") && takenBack.threads.some((r) => r.id === "t5"),
+  "caps: taking the connector's capped ledger keeps the held rows in the browser", show(takenBack));
+check(same(mergeLedgerIn(takenBack, sent, ids), takenBack) && same(sendableLedger(takenBack, ids), sent), "caps: taking it again changes nothing, and the same rows are sent");
+const roomMade = mergeLedgerIn(takenBack, { ...sent, states: sent.states.filter((r) => r.name !== "s1" || r.asOf !== "ep-1") }, ids);
+check(sendableLedger(roomMade, ids).states.some((r) => r.name === "late4"), "caps: once a row is removed on the connector, the held row takes its place and is sent");
 
 check(episodePacket(series, "missing") === null, "an episode the series does not have has no packet");
 check(episodePacket({ episodes: series.episodes }, "ep-2").state.length === 0 && episodePacket({ episodes: series.episodes }, "ep-2").threads.length === 0,

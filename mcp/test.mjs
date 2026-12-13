@@ -1591,6 +1591,25 @@ try {
     check(!dry?.isError && afterDry.version === vNow && isDeepStrictEqual(afterDry.ledger, L)
       && !real?.isError && real.structuredContent.restored === true && afterReal.version === vNow + 1 && isDeepStrictEqual(afterReal.ledger, L),
       "ledger: restore_series of episodes leaves it alone, on a dry run and on a real restore", JSON.stringify({ dry: dry?.content?.[0]?.text?.slice(0, 300), real: real?.content?.[0]?.text?.slice(0, 300), eps: afterReal.episodes.map((e) => e.id) }));
+
+    // Row caps (docs/decisions/0003-ledger-row-cap.md): 6 state rows on one episode are kept, a 7th refuses the whole
+    // PUT and the stored ledger stays as it was; the series stop refuses a 401st state row the same way.
+    const rows = (n, asOf, tag = "s") => Array.from({ length: n }, (_, i) => ({ name: `${tag}${i + 1}`, asOf, text: `State ${i + 1}.` }));
+    const six = { states: rows(6, "ep-1"), threads: [] };
+    const g0 = (await link5("GET")).body;
+    const put6 = await link5("PUT", { base_version: g0.version, ledger: six });
+    const g6 = (await link5("GET")).body;
+    check(put6.status === 200 && g6.version === g0.version + 1 && isDeepStrictEqual(g6.ledger, six),
+      "ledger caps: a PUT with exactly 6 state rows on one episode is accepted and raises the version", JSON.stringify({ put6, v: [g0.version, g6.version] }));
+    const put7 = await link5("PUT", { base_version: g6.version, ledger: { states: rows(7, "ep-1"), threads: [] } });
+    const g7 = (await link5("GET")).body;
+    check(put7.status === 400 && put7.body?.error === "The ledger was not saved. Episode ep-1 has more than 6 state rows" && g7.version === g6.version && g7.hash === g6.hash && isDeepStrictEqual(g7.ledger, six),
+      "ledger caps: a PUT with 7 state rows on one episode is refused (400, named) and the stored ledger is unchanged", JSON.stringify({ put7, v: g7.version }));
+    const manyEps = Array.from({ length: 80 }, (_, i) => ({ id: `e${i + 1}`, title: `E${i + 1}`, text: "Words." }));
+    const put401 = await link5("PUT", { base_version: g7.version, episodes: manyEps, ledger: { states: [...manyEps.flatMap((e) => rows(5, e.id, e.id)), ...rows(1, "e80", "x")], threads: [] } });
+    const g401 = (await link5("GET")).body;
+    check(put401.status === 400 && put401.body?.error === "The ledger was not saved. More than 400 state rows" && g401.version === g7.version && g401.episodes.length === g7.episodes.length && isDeepStrictEqual(g401.ledger, six),
+      "ledger caps: a 401st state row across the series refuses the whole PUT (400, named), its episodes with it, and nothing changes", JSON.stringify({ put401, v: g401.version, eps: g401.episodes.length }));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
