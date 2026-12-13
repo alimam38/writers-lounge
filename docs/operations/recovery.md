@@ -75,7 +75,7 @@ they belong and remove the extra episode on the series map.
 | Restore every episode | "Dry-run a restore of all the episodes from snapshot 2026-11-29." | `parts: ["episodes"]`: the whole list of episodes as the source had it, in its order |
 | Restore from a history entry | "Dry-run a restore from history version 55." | source `history:55` |
 | Restore from the previous save | "Dry-run a restore from the bak." | source `bak` |
-| Restore from a file | "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." | source `file:<that path>`; a studio backup or a connector series file, on this computer (a network path such as `\servershare` is refused: copy the file first) |
+| Restore from a file | "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." | source `file:<that path>`; a studio backup or a connector series file, on this computer (a network path such as `\\server\share` is refused: copy the file first) |
 | Undo a restore | "Undo the last restore." then "RESTORE from pre-restore 2026-11-30T10-15-30.123Z at version 58." | source `pre-restore:<time>`, which the restore's answer named |
 | Check where things stand | "Read my series and tell me the version, title and word count." | `get_series` |
 
