@@ -47,7 +47,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:schedule` | 100K scheduler and pace status: 58 |
 | `test:briefcard` | Dashboard Contest brief card and the contest page's form text: 60 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on `main` at e0d698e, with `test:store`, `test:backup` and `test:briefcard` from the run on branch `feat/contest-brief-card`. Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on branch `feat/contest-brief-card` (fourteen suites, 951 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 ## Where things live
 
