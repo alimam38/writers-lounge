@@ -24,6 +24,7 @@ export const KEYS = Object.freeze({
   storyboard: "storyline-storyboard",
   storyboardPrev: "storyline-storyboard-prev",
   bible: "storyline-bible",
+  ledger: "storyline-ledger",
   plan: "storyline-plan",
   draftRequest: "storyline-draft-request",
   episodes: "storyline-episodes",
@@ -51,6 +52,7 @@ export const SPEC = Object.freeze({
   [KEYS.storyboard]: { kind: "json", durable: true, label: "Storyboard" },
   [KEYS.storyboardPrev]: { kind: "json", durable: true, label: "Previous storyboard (kept copy)" },
   [KEYS.bible]: { kind: "json", durable: true, label: "Story bible" },
+  [KEYS.ledger]: { kind: "json", durable: true, label: "Episode ledger" },
   [KEYS.plan]: { kind: "json", durable: true, legacy: true, label: "Episode plan (before multi-episode)" },
   [KEYS.draftRequest]: { kind: "json", durable: false, label: "Draft request" },
   [KEYS.episodes]: { kind: "json", durable: true, legacy: true, label: "Planned episodes (before multi-episode)" },
@@ -149,6 +151,20 @@ export function validate(key, value) {
       return boardProblems(value, "storyboard");
     case KEYS.storyboardPrev:
       return boardProblems(value, "previous storyboard");
+    case KEYS.ledger: {
+      if (!isObject(value) || !Array.isArray(value.states) || !Array.isArray(value.threads)) return ["the ledger must be an object with states and threads"];
+      const p = [];
+      value.states.forEach((e, i) => {
+        if (!isObject(e)) { p.push(`ledger.states[${i}] must be an object`); return; }
+        if (!isStr(e.name) || !isStr(e.text) || !isStr(e.asOf)) p.push(`ledger.states[${i}] needs text for the name, the state and the episode`);
+      });
+      value.threads.forEach((e, i) => {
+        if (!isObject(e)) { p.push(`ledger.threads[${i}] must be an object`); return; }
+        if (!isStr(e.id) || !isStr(e.what) || !isStr(e.opened)) p.push(`ledger.threads[${i}] needs an id, text and the episode it opened`);
+        if (!(e.due == null || isStr(e.due)) || !(e.closed == null || isStr(e.closed))) p.push(`ledger.threads[${i}] due and closed must be text or empty`);
+      });
+      return p;
+    }
     case KEYS.bible: {
       if (!Array.isArray(value)) return ["the story bible must be a list"];
       const p = [];

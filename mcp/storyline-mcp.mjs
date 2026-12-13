@@ -22,6 +22,7 @@ import { continuityItems } from "../app/lib/continuity.mjs";
 import { shotsFrom, clipsFrom, wc } from "../app/lib/plan.mjs";
 import { castFrom } from "../app/lib/cast.mjs";
 import { MAX_SCENES, isText, isObject, planProblems, draftRequestProblems } from "../app/lib/shapes.mjs";
+import { cleanLedger, episodePacket, ledgerProblems } from "../app/lib/packet.mjs";
 import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, preMigrationName, preRecoveryName, undoSentence } from "./restore.mjs";
 import { BLANK_EPISODE_ID, blankEpisode, isFlat, migrateFlat, recoverStray, normalizeSeries, currentEpisode, episodeList, pickEpisode, patchEpisode, applyLinkEpisodes, withAliases, isEpisodeId } from "./series-file.mjs";
 
@@ -32,7 +33,7 @@ const DATA_DIR = process.env.STORYLINE_DATA || join(homedir(), ".storyline");
 const FILE = join(DATA_DIR, "series.json");
 const PORT = Number(process.env.STORYLINE_PORT || 4723);
 const MIN_WORDS = 1000;
-const DEFAULT_RANGE = "1,800–2,000 words";
+const DEFAULT_RANGE = "1,500–1,800 words";
 const FIELDS = BOARD_FIELDS;
 const HISTORY = 20;
 const MAX_PUT_BYTES = 2_000_000; // per link PUT
@@ -195,7 +196,7 @@ function save(state) {
 }
 
 // What the series holds, as opposed to when and by whom it was last saved (and which episode is current).
-const CONTENT = ["board", "bible", "episodes", "draftRequest"];
+const CONTENT = ["board", "bible", "episodes", "draftRequest", "ledger"];
 const sameContent = (a, b) => CONTENT.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 // A cheap hash of that content (FNV-1a over its JSON, 8 hex digits). The link serves it, so the editor can tell a file
 // that changed without a new version number (restored or edited by hand) from one that did not change.
@@ -207,7 +208,7 @@ export const contentHash = (s) => fingerprint(JSON.stringify(CONTENT.map((k) => 
 // Each history entry holds the whole series as it was (every episode), so it grows with the series: about 12 KB per
 // 2,000-word episode per entry.
 function commit(state, patch, by, note) {
-  const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, at: state.updated, by: state.by, ...(note || {}) };
+  const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, ledger: state.ledger || null, at: state.updated, by: state.by, ...(note || {}) };
   const next = { ...state, ...patch, version: state.version + 1, updated: new Date().toISOString(), by };
   next.history = note || !sameContent(state, next) ? [prev, ...(state.history || [])].slice(0, HISTORY) : state.history || [];
   save(next);
@@ -236,6 +237,7 @@ const view = (s, ep, n) => ({
   aiReview: ep.aiReview || null,
   plan: ep.plan || null,
   draftRequest: s.draftRequest || null,
+  packet: episodePacket(s, ep.id),
 });
 
 // The story bible as the editor's link may store it: a list of { id?, name, aka?, note? }.
@@ -304,7 +306,7 @@ export const TOOLS = [
   {
     name: "get_series",
     title: "Read the series",
-    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, the writer's story bible (the canon the review checks names against), the list of episodes (id, n, title, words; status stays in the studio, so it reads unknown) with currentEpisodeId, and one episode in full (episode: its id, n, title, word count and text; the current episode unless you name another with episode), with the current version number. It also returns that episode's aiReview, the review you last posted on it with post_review, as it was stored (null if you have not posted one); its items always read open, because the writer's decisions on them stay in the studio. plan is that episode's plan, as the writer chose it (the idea, its scenes with their beats, and the target length), or null. draftRequest is the writer's open ask for a draft (which episode, which scenes, scene or full mode, the length range, the minimum words, a note), or null when nothing is asked.",
+    description: "Read the writer's series: the storyboard answers (idea, characters, cast, world, tone, themes), the cast, the writer's story bible (the canon the review checks names against), the list of episodes (id, n, title, words; status stays in the studio, so it reads unknown) with currentEpisodeId, and one episode in full (episode: its id, n, title, word count and text; the current episode unless you name another with episode), with the current version number. It also returns that episode's aiReview, the review you last posted on it with post_review, as it was stored (null if you have not posted one); its items always read open, because the writer's decisions on them stay in the studio. plan is that episode's plan, as the writer chose it (the idea, its scenes with their beats, and the target length), or null. draftRequest is the writer's open ask for a draft (which episode, which scenes, scene or full mode, the length range, the minimum words, a note), or null when nothing is asked. packet is the drafting packet for that episode: its plan, the previous episode's last 150 words, character and power state as of that episode only, and threads still open then.",
     inputSchema: { type: "object", properties: { episode: episodeArg(false) }, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -661,7 +663,7 @@ function sourceParts(source, s) {
 // every episode in full, with n, words and status (unknown: it stays in the studio), and the current episode's title,
 // text, plan and review at the top for an older studio.
 const stateBody = (s) => ({
-  version: s.version, updated: s.updated, by: s.by, board: s.board, bible: s.bible || [], draftRequest: s.draftRequest || null,
+  version: s.version, updated: s.updated, by: s.by, board: s.board, bible: s.bible || [], draftRequest: s.draftRequest || null, ledger: s.ledger || null,
   currentEpisodeId: s.currentEpisodeId,
   episodes: s.episodes.map((e, i) => ({ ...e, n: i + 1, words: wc(e.text), status: "unknown" })),
   ...withAliases(s),
@@ -853,7 +855,7 @@ const INSTRUCTIONS = [
   "You are the writer's co-writer, and the studio shows your work to the writer and gates publishing on it. Draft only from the plan, the story bible and what the writer gave you. Never invent facts, names, places or history the bible does not contain; if something is missing, write around it or ask, do not fill it in. Write in the voice and tone the bible and storyboard establish. A draft is a starting point for the writer to revise, never a finished episode.",
   "In post_review, ground every tier2 correction in a concrete source (a bible entry, a spelling standard, a specific line of the draft); if you cannot ground it, it is not a tier2 correction. The studio already runs a deterministic name-drift check against the bible, so you need not hunt mechanical name slips; spend your judgment on what that check cannot see: narrative continuity, timeline, tone drift, and a claim that contradicts an earlier episode. Anything you cannot verify yourself, such as a factual claim or a continuity question you are unsure of, goes to tier3 for a human, never an invented tier2 correction. Never fabricate a correction to look thorough. Write honest tier1 strengths; if little holds up, say little. Never flatter.",
   "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text, and re-read the draft before you post if it has changed since you read it.",
-  "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. Write into the episode its episodeId names, and name that episode. A full episode runs 1,800 to 2,000 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
+  "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. Read get_series.packet first. It holds this episode's plan, the previous episode's last 150 words, character and power state as of this episode only, and threads still open. Do not use a state or a thread from a later episode. Do not invent a power, a cooldown, or a closed thread the packet does not list. Write into the episode its episodeId names, and name that episode. A full episode runs 1,500 to 1,800 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
   "Restores: offer a restore only when the writer asks for one, and never restore on your own initiative. When they ask, run list_restore_points, then restore_series with dry_run true for the point they choose, and show them the summary lines (what changes, the words, title, bible entries and plan scenes before and after). Ask the writer to type RESTORE; only after they do, call restore_series again with confirm \"RESTORE\" and the same expected_version. Then tell them the name of the pre-restore copy and the undo it returns.",
 ].join("\n\n");
 
@@ -994,6 +996,14 @@ export function startLink(port = PORT) {
               throw e;
             }
             if (patch.draftRequest && !episodesAfter.some((e) => e.id === patch.draftRequest.episodeId)) return send(400, { error: "The draft request was not saved. draftRequest.episodeId must name one of the episodes." });
+          }
+          if ("ledger" in body) {
+            if (body.ledger === null) patch.ledger = null;
+            else {
+              const problems = ledgerProblems(body.ledger, episodesAfter.map((e) => e.id));
+              if (problems.length) return send(400, { error: `The ledger was not saved. ${problems.join(" ")}` });
+              patch.ledger = cleanLedger(body.ledger);
+            }
           }
           if (!Object.keys(patch).length) return send(200, { version: s.version, hash: contentHash(s) });
           if (s[RECOVERY_BLOCKED]) return send(500, { error: s[RECOVERY_BLOCKED] });

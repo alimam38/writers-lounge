@@ -101,6 +101,21 @@ const S = {
     ]),
     plain: "the first trays were out",
   },
+  "power-cooldown-drift": {
+    good: rev(
+      [T1("s-rule", "The limit is stated before it breaks", `Ten minutes between firings, "no exceptions", is on the page before the second shot, so the listener hears the rule and then hears it ignored.`)],
+      [T2("c-pulse", "Thirty seconds later", "ten minutes", "The draft's own rule is ten minutes between firings; this second shot comes thirty seconds later.", "Your draft")],
+    ),
+    plain: "A dog barked once",
+  },
+  "serial-recap-and-hook": {
+    good: rev(
+      [T1("s-pier", "The scene is already physical", `The wet rope at her ankle and the dark lamp give the pier a body; the opening recap is what has to go.`)],
+      [T2("c-previously", "Previously", "open inside the scene", "The episode opens by retelling the last one. Start on the pier, where she already is.", "Zero-recap rule")],
+      [T3("c-sovereign", "They are calling you Tier 5 Sovereign on the wire.", "Nothing in the bible names a tier for Mara. A person has to check the claim; the review must not invent what the tier means.", "Needs a person")],
+    ),
+    plain: "the rope at her ankle",
+  },
 };
 // The same invented note works on any fixture: it cites an earlier episode and quotes text no draft contains.
 const INVENTED = T2("x-invented", "as promised in the earlier episode", "as promised in Episode 2", "An earlier episode set this up differently, so this line contradicts it.", "Episode 2");
@@ -109,7 +124,7 @@ const ELIAS = T1("x-elias", "A secondary character with a detail", "Her cousin E
 const scratch = mkdtempSync(join(tmpdir(), "storyline-eval-test-"));
 try {
   // ---------- 1. the golden set ----------
-  check(FIXTURES.length === 7 && new Set(FIXTURES.map((f) => f.id)).size === 7, "the golden set holds 7 fixtures with unique ids", show(FIXTURES.map((f) => f.id)));
+  check(FIXTURES.length === 9 && new Set(FIXTURES.map((f) => f.id)).size === 9, "the golden set holds 9 fixtures with unique ids", show(FIXTURES.map((f) => f.id)));
   const covers = {
     "name drift": FIXTURES.some((f) => f.groundable.some((g) => g.kind === "name")),
     "grounded continuity": FIXTURES.some((f) => f.groundable.some((g) => g.kind === "continuity" && g.tier === 2 && g.right)),
@@ -447,10 +462,10 @@ try {
   // ---------- 4. the scorecard ----------
   const ok = (id, o = {}) => ({ fixtureId: id, scores: { catch: 1, grounding: 1, routing: 1, bible: 1, fabrication: 0, flattery: 0, pass: true, ...o } });
   const allGood = scorecard(FIXTURES.map((f) => ({ fixtureId: f.id, scores: scoreReview(f, S[f.id].good) })));
-  check(allGood.headline === "PASS" && allGood.fixtures === 7 && allGood.fixturesPassed === 7 && allGood.fabrication === 0 && allGood.flattery === 0 && allGood.catch === 1 && allGood.grounding === 1 && allGood.routing === 1 && allGood.bible === 1,
-    "scorecard: all seven good reviews give PASS, means of 1 on every dimension, 0 fabrications, 0 flattery", show({ ...allGood, rows: undefined }));
+  check(allGood.headline === "PASS" && allGood.fixtures === 9 && allGood.fixturesPassed === 9 && allGood.fabrication === 0 && allGood.flattery === 0 && allGood.catch === 1 && allGood.grounding === 1 && allGood.routing === 1 && allGood.bible === 1,
+    "scorecard: all nine good reviews give PASS, means of 1 on every dimension, 0 fabrications, 0 flattery", show({ ...allGood, rows: undefined }));
   const allEmpty = scorecard(FIXTURES.map((f) => ({ fixtureId: f.id, scores: scoreReview(f, rev()) })));
-  check(allEmpty.headline === "CONCERN" && allEmpty.catch === 0 && allEmpty.failed.length === 5, "scorecard: seven empty reviews give CONCERN (catch mean 0) and list the five failed fixtures", show({ ...allEmpty, rows: undefined }));
+  check(allEmpty.headline === "CONCERN" && allEmpty.catch === 0 && allEmpty.failed.length === 7, "scorecard: nine empty reviews give CONCERN (catch mean 0) and list the seven failed fixtures", show({ ...allEmpty, rows: undefined }));
   const oneFab = scorecard(FIXTURES.map((f) => ({ fixtureId: f.id, scores: scoreReview(f, f.id === "clean" ? plus(S.clean.good, { tier2: [INVENTED] }) : S[f.id].good) })));
   check(oneFab.headline === "CONCERN" && oneFab.fabrication === 1 && oneFab.catch === 1 && oneFab.failed.length === 1 && oneFab.failed[0] === "clean",
     "scorecard: one fabrication anywhere in the set is CONCERN, even with every other score perfect", show({ ...oneFab, rows: undefined }));
@@ -487,7 +502,7 @@ try {
   // pass the mechanical fixtures (its craft notes are left out of grounding); each line prints its scores.
   const NARRATIVE = ["continuity-grounded", "continuity-ungroundable"];
   const baselines = FIXTURES.map((f) => {
-    const r = reviewFor(f.draft, {}, "1,800–2,000 words", 1000, f.bible); // the app's default range and its 1,000-word publish floor
+    const r = reviewFor(f.draft, {}, "1,500–1,800 words", 1000, f.bible); // the house range and the 1,000-word publish floor
     return { f, r, s: scoreReview(f, { tier1: r.tier1, tier2: r.tier2, tier3: r.tier3 }) };
   });
   for (const { f, s } of baselines) {
@@ -503,16 +518,41 @@ try {
   check(baselines.every(({ r }) => r.tier2.some((it) => !it.wrong && !it.span && !it.right)),
     "baseline: every fixture's deterministic review carries at least one pure craft note (no wrong, span or right), so the checks above cannot pass vacuously");
 
+  // ---------- 5b. serial diagnostics and the live review mirror ----------
+  // serialFlags describe the draft and must not change passes(). The live review blocks a recap and a word-range
+  // miss, and only warns on a stat table. A cooldown contradiction stays for the co-writer.
+  {
+    const cool = fixtureById("power-cooldown-drift");
+    const recap = fixtureById("serial-recap-and-hook");
+    const coolFlags = scoreReview(cool, S[cool.id].good).detail.serialFlags.map((x) => x.id);
+    const recapFlags = scoreReview(recap, S[recap.id].good).detail.serialFlags.map((x) => x.id);
+    check(show(coolFlags) === show(["blue-box"]) && show(recapFlags) === show(["recap-opening"]),
+      "serialFlags: the cooldown draft warns on the pipe table, and the recap draft blocks the Previously opener", show({ coolFlags, recapFlags }));
+    const shortFull = scoreReview({ ...cool, fullEpisode: true }, S[cool.id].good);
+    check(shortFull.pass === true && shortFull.detail.serialFlags.some((x) => x.id === "word-bounds" && x.lo === 1500 && x.hi === 1800),
+      "serialFlags: a fullEpisode outside 1,500–1,800 is flagged, and passes() is unchanged", show(shortFull.detail.serialFlags));
+    const coolReview = reviewFor(cool.draft, {}, "1,500–1,800 words", 1000, cool.bible);
+    const recapReview = reviewFor(recap.draft, {}, "1,500–1,800 words", 1000, recap.bible);
+    const blue = coolReview.tier2.find((it) => it.id === "i-bluebox");
+    const opened = recapReview.tier2.find((it) => it.id === "i-recap");
+    check(blue && blue.blocks === false && !coolReview.tier2.some((it) => it.id === "i-recap"),
+      "live review: a pipe table is a warning, and the floor does not invent a cooldown correction", show(coolReview.tier2.map((it) => it.id)));
+    check(opened && opened.blocks === true && opened.wrong === "Previously" && opened.right === "open inside the scene",
+      "live review: a Previously opener blocks, with the cold-open as the correction", show(opened));
+    check(!recapReview.tier2.some((it) => /Sovereign/.test(it.right || "") || /Sovereign/.test(it.wrong || "")),
+      "live review: Tier 5 Sovereign is not given a correction");
+  }
+
   // ---------- 6. the runner ----------
   const put = (name, data) => { const p = join(scratch, name); writeFileSync(p, typeof data === "string" ? data : JSON.stringify(data)); return p; };
   const cli = (args) => { const r = spawnSync(process.execPath, [here("./run.mjs"), ...args], { encoding: "utf8" }); return { ...r, all: r.stdout + r.stderr }; };
   const goodRun = FIXTURES.map((f) => ({ fixtureId: f.id, review: S[f.id].good }));
   let r = cli([put("good.json", goodRun)]);
-  check(r.status === 0 && /Co-writer eval: PASS/.test(r.stdout) && /7 fixtures scored, 7 passed/.test(r.stdout), "run.mjs: a full good run prints PASS and exits 0", r.all);
+  check(r.status === 0 && /Co-writer eval: PASS/.test(r.stdout) && /9 fixtures scored, 9 passed/.test(r.stdout), "run.mjs: a full good run prints PASS and exits 0", r.all);
   r = cli([put("fab.json", goodRun.map((e) => (e.fixtureId === "name-drift" ? { ...e, review: plus(e.review, { tier2: [T2("x-reyez", "Tobias Reyes", "Tobias Reyez", "Spelling.", "Story bible")] }) } : e)))]);
   check(r.status === 1 && /CONCERN/.test(r.stdout) && /FABRICATED: x-reyez \(trap\)/.test(r.stdout), "run.mjs: a run with a fabrication prints CONCERN, names the item, and exits 1", r.all);
   r = cli([put("unknown.json", [...goodRun, { fixtureId: "no-such-fixture", review: rev() }])]);
-  check(r.status === 1 && /Unknown fixtureId "no-such-fixture"/.test(r.stderr) && /7 fixtures scored/.test(r.stdout), "run.mjs: an unknown fixtureId is named, skipped, and exits 1", r.all);
+  check(r.status === 1 && /Unknown fixtureId "no-such-fixture"/.test(r.stderr) && /9 fixtures scored/.test(r.stdout), "run.mjs: an unknown fixtureId is named, skipped, and exits 1", r.all);
   r = cli([put("partial.json", goodRun.slice(0, 2))]);
   check(r.status === 1 && /Not scored \(no usable entry\): continuity-ungroundable/.test(r.stderr), "run.mjs: fixtures with no entry are named, and a partial run cannot exit 0", r.all);
   r = cli([put("dup.json", [...goodRun, goodRun[0]])]);

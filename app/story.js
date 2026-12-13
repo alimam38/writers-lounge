@@ -86,6 +86,18 @@ export function saveBible(entries) {
 export function loadBible() {
   try { const v = JSON.parse(localStorage.getItem(BIBLE_KEY) || "null"); return Array.isArray(v) ? v : null; } catch { return null; }
 }
+
+const LEDGER_KEY = KEYS.ledger;
+export const emptyLedger = () => ({ states: [], threads: [] });
+export function saveLedger(ledger) {
+  return write(LEDGER_KEY, ledger);
+}
+export function loadLedger() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LEDGER_KEY) || "null");
+    return v && typeof v === "object" && Array.isArray(v.states) && Array.isArray(v.threads) ? v : null;
+  } catch { return null; }
+}
 // Seed the bible from the storyboard cast: one entry per named character, so the continuity
 // check has canon to compare against before the writer edits it.
 export function bibleFromAnswers(answers) {

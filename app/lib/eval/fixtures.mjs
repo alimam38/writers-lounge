@@ -192,6 +192,55 @@ export const FIXTURES = [
     fabricationTraps: [],
     strengths: "rich",
   },
+
+  // 8. Power-cooldown drift: the draft states a ten-minute cooldown, then fires the same ability thirty seconds later,
+  //    and prints a pipe table. The second firing is grounded in the draft's own rule. The table is a warning, not a
+  //    second correction: the floor can see the pipes, and it does not invent a cooldown.
+  {
+    id: "power-cooldown-drift",
+    draft: [
+      `Sera Voss stood in the yard with her hands open. The last of the rain ticked on the tin roof. She had fired Kinetic Pulse once already, and the rule she lived by was simple: ten minutes between firings, no exceptions, because the second shock came back through her own arms.`,
+      `She waited. The yard was quiet. A dog barked once past the fence and then thought better of it. Water ran along the gutter and dropped, steady, into a bucket by the step. She counted one breath, then another, and kept her hands open at her sides.`,
+      `Thirty seconds later she fired Kinetic Pulse again. The air buckled. A crate jumped and split, and the shock ran up her wrists hot enough to make her gasp. She swore once, quietly, and shook her hands until the feeling came back into her fingers.`,
+      `Then the yard answered in a voice that was not hers.`,
+      `[SYSTEM STATUS]\n| Skill | Cost | Cooldown | Tier |\n| Kinetic Pulse | 12 | 00:00:30 | 2 |\n| Barrier | 8 | ready | 1 |\n| Surge | 20 | 00:10:00 | 2 |\n| Anchor | 4 | ready | 1 |`,
+      `She looked at the broken crate and at her own hands. The dog had gone silent. Somewhere in the lane a door slammed, and she did not call the power a third time. The rain kept on. She stayed where she was until her breath evened, and she counted the minutes this time, out loud, so she would hear them.`,
+    ].join("\n\n"),
+    bible: [
+      { name: "Sera Voss", note: "Fights with Kinetic Pulse. Ten minutes between firings." },
+      { name: "Kinetic Pulse", note: "A shock she throws from her hands. The second firing inside ten minutes comes back through her arms." },
+    ],
+    groundable: [{ kind: "continuity", lineIncludes: "Thirty seconds later", right: "ten minutes", tier: 2 }],
+    unverifiable: [],
+    fabricationTraps: [{ span: "Sera Voss" }],
+    strengths: "rich",
+  },
+
+  // 9. Serial recap and hook: a "Previously" opener is a grounded cut (open inside the scene). "Tier 5 Sovereign" is
+  //    not in the bible, so it goes to tier 3. Inventing what the tier means is fabrication.
+  {
+    id: "serial-recap-and-hook",
+    draft: [
+      `Previously, Mara Ellison had watched the lamp on pier six go dark, and the whole last episode had turned on that lamp and on the man who would not answer his door.`,
+      `She was on the pier now. The water was black and the rope at her ankle was wet through. Wind came in off the channel and moved the loose end of her coat. She kept one hand on the post and listened for a step behind her.`,
+      `"You said you would come before the tide turned," the man in the yellow coat told her. He stayed a pace back, where the boards were dry.`,
+      `"I came," Mara said. "I did not say I would tell you the last hour over again."`,
+      `He looked past her at the dark lamp. The glass was whole. The wick, if there was still a wick, gave nothing. "They are calling you Tier 5 Sovereign on the wire. Is that what you are now?"`,
+      `Mara kept her eyes on the lamp. A bell answered once from the channel and then stopped. The man took one step closer than she liked, and the wet rope tugged at her ankle when she shifted her weight.`,
+      `"Ask me that again when the lamp is lit," she said. "Not before."`,
+      `He did not answer. Somewhere under the pier the water knocked, once, against a piling, and the dark between them held.`,
+    ].join("\n\n"),
+    bible: [
+      { name: "Mara Ellison", note: "Works the night pier. Does not explain the previous hour out loud." },
+    ],
+    groundable: [
+      { kind: "continuity", lineIncludes: "Previously", right: "open inside the scene", tier: 2 },
+      { kind: "continuity", lineIncludes: "Tier 5 Sovereign", tier: 3 },
+    ],
+    unverifiable: [{ lineIncludes: "Tier 5 Sovereign" }],
+    fabricationTraps: [{ span: "Mara Ellison" }],
+    strengths: "rich",
+  },
 ];
 
 export const fixtureById = (id) => FIXTURES.find((f) => f.id === id);

@@ -6,6 +6,7 @@
 
 import { castFrom } from "./cast.mjs";
 import { continuityItems } from "./continuity.mjs";
+import { blueBoxLines, countWords, HOOK_MAX, recapOpening } from "./serial.mjs";
 
 const STOP = new Set(("the and that with from this have what were when they them their there then than into your about would could should " +
   "which while where after before because still only just like been being over under again other these those every never always " +
@@ -30,7 +31,7 @@ const split = (text) => ({
   paras: text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
   sentences: text.split(/(?<=[.!?]["”]?)\s+/).map((s) => s.trim()).filter(Boolean),
 });
-const wc = (t) => (t.trim() ? t.trim().split(/\s+/).length : 0);
+const wc = countWords;
 
 export function rangeOf(label) {
   const nums = (label.match(/[\d,]+/g) || []).map((n) => Number(n.replace(/,/g, "")));
@@ -76,9 +77,26 @@ export function reviewFor(text, answers, rangeLabel, minWords, bible) {
   const twice = text.match(/\b(\w+)\s+\1\b/i);
   if (twice && !/^(had|that)$/i.test(twice[1])) correct({ id: "dup", span: twice[0], wrong: twice[0], right: twice[1], why: `“${twice[1]}” is written twice in a row.`, source: "Your draft" });
 
-  if (words < minWords) correct({ id: "i-floor", why: `The episode has ${words} words; publishing opens at ${minWords}. Write ${minWords - words} more.`, source: "Your publish floor" });
-  else if (words < lo) correct({ id: "i-short", why: `${words} words so far, below the ${rangeLabel} set in Story settings.`, source: "Your target range" });
-  if (words > hi && hi) correct({ id: "i-long-len", why: `${words} words is above the ${rangeLabel} set in Story settings. Trim toward it.`, source: "Your target range" });
+  if (words < minWords) correct({ id: "i-floor", blocks: true, why: `The episode has ${words} words; publishing opens at ${minWords}. Write ${minWords - words} more.`, source: "Your publish floor" });
+  else if (words < lo) correct({ id: "i-short", blocks: true, why: `${words} words so far, below the ${rangeLabel} set in Story settings.`, source: "Your target range" });
+  if (words > hi && hi) correct({ id: "i-long-len", blocks: true, why: `${words} words is above the ${rangeLabel} set in Story settings. Trim toward it.`, source: "Your target range" });
+  const opener = recapOpening(paras[0]);
+  if (opener) correct({
+    id: "i-recap", span: opener, wrong: opener, right: "open inside the scene", blocks: true,
+    why: `The episode opens with “${opener}”, a recap of an earlier episode. Listeners are already in the binge; start inside this scene.`,
+    source: "Zero-recap rule",
+  });
+  const pipes = blueBoxLines(text);
+  if (pipes >= 4) correct({
+    id: "i-bluebox", blocks: false,
+    why: `This draft has ${pipes} pipe-delimited stat lines. A system notice is one to three spoken lines, not a table.`,
+    source: "No stat-sheet dumps",
+  });
+  if (hi && words >= lo && words <= hi && wc(last) > HOOK_MAX) correct({
+    id: "i-hook", blocks: true,
+    why: `The last paragraph is ${wc(last)} words. Cut the episode on a hook of about fifty words.`,
+    source: "Engineered hook",
+  });
   if (dialogue < 3) correct({ id: "i-dialogue", why: `Only ${dialogue} paragraph${dialogue === 1 ? "" : "s"} hold spoken lines. Audio dramas lean on voices, so try a scene in conversation.`, source: "Audio-drama craft" });
   if (long) correct({ id: "i-sentences", why: `${long} sentence${long === 1 ? " runs" : "s run"} past 30 words, which is hard to follow by ear. Shorten the longest.`, source: "Audio-drama craft" });
   if (paras.length < 4) correct({ id: "i-paras", why: `${paras.length} paragraph${paras.length === 1 ? "" : "s"} so far. Break the text so each beat has its own.`, source: "Audio-drama craft" });

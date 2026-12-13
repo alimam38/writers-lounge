@@ -121,7 +121,7 @@ try {
   const briefUnmet = Object.entries({
     "draftRequest is the ask": /draftRequest[^.]*the writer's ask/,
     "fulfil with write_episode, then stop": /fulfil it with write_episode, then stop/,
-    "length 1,800 to 2,000": /1,800 to 2,000 words/,
+    "length 1,500 to 1,800": /1,500 to 1,800 words/,
     "never under 1,000": /never under 1,000/,
     "follow the plan in order": /Follow the plan: its scenes in order/,
     "dramatise beats in action and dialogue": /action and dialogue/,
@@ -143,6 +143,8 @@ try {
 
   let r = await call("get_series");
   check(r.structuredContent.version === 0 && r.structuredContent.episode.words === 0, "get_series on a new series: version 0, no words");
+  check(r.structuredContent.packet?.n === 1 && r.structuredContent.packet.previous === null && r.structuredContent.packet.state.length === 0 && r.structuredContent.packet.threads.length === 0,
+    "get_series includes a packet for episode 1: no previous ending, and no state or threads until a ledger is stored", JSON.stringify(r.structuredContent.packet));
 
   r = await call("update_storyboard", { name: "The Lighthouse Letters", characters: "Mara Quinn, an archivist who wants answers", cast: "Theo, her brother; Ines, the clerk", world: "A grey coastal town", tone: "Quiet and tense" });
   check(r.structuredContent?.version === 1 && r.structuredContent.changed.includes("cast"), "update_storyboard saves fields (version 1)", JSON.stringify(r));
@@ -274,7 +276,7 @@ try {
   // review_episode now reads the stored bible. `rv` above was taken before one existed.
   r = await call("review_episode");
   const rb = r.structuredContent;
-  check(rb.version === 8 && rv.tier2.every((x) => x.blocks !== true) && rb.tier2.some((x) => x.wrong === "Mara" && x.right === "Marina" && x.blocks === true && /^Story bible/.test(x.source)),
+  check(rb.version === 8 && rv.tier2.every((x) => !(x.wrong === "Mara" && x.right === "Marina")) && rb.tier2.some((x) => x.wrong === "Mara" && x.right === "Marina" && x.blocks === true && /^Story bible/.test(x.source)),
     "review_episode reads the stored bible: Mara against Marina is flagged (it was not before a bible was stored)", JSON.stringify(rb.tier2).slice(0, 300));
 
   // post_review: the co-writer's review, stored for the studio to show.

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, ChevronLeft, ChevronRight, ChevronDown, ArrowUp, Stop, Close, Copy, ThumbUp } from "../../icons";
 import { Pencil, Doc, Undo, Redo, Sliders, Clock, PanelRight, PanelLeft, ChatPlus, Kebab, Board, NoteIcon, Feedback, ChevronsLeft, Sparkle, Pin, LinkIcon, ArrowDown, Target } from "../../icons2";
-import { loadBoard, saveBoard, archiveBoard, episodeIdeas, outlineFor, draftScenes, loadBible, saveBible, bibleFromAnswers } from "../../story";
+import { loadBoard, saveBoard, archiveBoard, episodeIdeas, outlineFor, draftScenes, loadBible, saveBible, bibleFromAnswers, loadLedger, saveLedger, emptyLedger } from "../../story";
 import { useAssistantLink, getLinkBeat, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
 import { KEYS, write, subscribe, ensureSeriesDoc, updateSeriesDoc, readSeriesDoc } from "../../store";
 import { openFromAddress, patchEpisode, updateEpisode, addEpisode, removeEpisode, setCurrent, beforeLeave, crossTabChange, upsertEpisode, reorder } from "../../lib/series-doc.mjs";
@@ -16,6 +16,7 @@ import { reviewFor, FeedbackRail } from "../../feedback";
 import { continuityItems } from "../../lib/continuity.mjs";
 import { fingerprint, withFloor, sanctionOf, staleFor, wordRe, openBlockersOf } from "../../lib/gate.mjs";
 import { StoryBible } from "../../bible";
+import { EpisodeLedger } from "../../ledger";
 import { AddVoiceIntro, SelectVoice, VOICE_KEY } from "../../voice";
 import { VerticalCut } from "../../verticut";
 
@@ -30,7 +31,7 @@ const NOTES_KEY = KEYS.notes;
 const SETTINGS_KEY = KEYS.settings;
 const LASER_KEY = KEYS.laserSeen;
 const WORD_RANGES = ["800–1,000 words", "1,000–1,200 words", "1,200–1,500 words", "1,500–1,800 words", "1,800–2,000 words", "2,000–3,000 words"];
-const DEFAULT_SETTINGS = { range: "1,800–2,000 words", scenes: 3, autoFeedback: true, hardGate: false };
+const DEFAULT_SETTINGS = { range: "1,500–1,800 words", scenes: 3, autoFeedback: true, hardGate: false };
 const REQUEST_KEY = KEYS.draftRequest; // the writer's open ask for a co-writer draft
 const OWNERSHIP_KEY = KEYS.ownership;
 const DEFAULT_OWNERSHIP = { license: "reserved", note: "" };
@@ -450,6 +451,7 @@ export default function EpisodePage() {
   const [aiReview, setAiReview] = useState(null); // the co-writer's review from the connector, with the writer's decisions put back on its items
   const [sanction, setSanction] = useState(null); // the stored "sanctioned draft" for the co-writer's review (see sanctionOf); read only through sanctionOf
   const [bible, setBible] = useState([]); // the story bible: canon the continuity check reads
+  const [ledger, setLedger] = useState(emptyLedger); // character state and open threads, as of an episode
   const [voiceStep, setVoiceStep] = useState(null); // null | intro | select
   const [vcut, setVcut] = useState(false); // the vertical video plan
   const [linkOn, setLinkOn] = useState(false); // linked to the AI assistant connector
@@ -541,6 +543,7 @@ export default function EpisodePage() {
     setReady(true);
     setSanction(sanctionIn(ep)); // before any review can arrive: the link only starts once loading is over
     setBible(loadBible() || bibleFromAnswers(b0?.answers || {}));
+    setLedger(loadLedger() || emptyLedger());
     setEpStatus(editorStatusOf(ep.status));
     // The outline survives a reload: the saved plan names the idea it came from, so it is chosen again and
     // rebuilt from the storyboard as it is now. The ideas are shown as already written.
@@ -605,6 +608,13 @@ export default function EpisodePage() {
     }
     // The draft request, when the link says to take it (it is left out while the writer has a newer one of their
     // own). The connector clears it when the co-writer's write_episode fulfils it.
+    if (s.ledger !== undefined) {
+      const remote = s.ledger && typeof s.ledger === "object" ? s.ledger : emptyLedger();
+      const draftStates = (ledger.states || []).filter((r) => !(r.name || "").trim() || !(r.text || "").trim() || !r.asOf);
+      const draftThreads = (ledger.threads || []).filter((r) => !(r.what || "").trim() || !r.opened);
+      const next = { states: [...(remote.states || []), ...draftStates], threads: [...(remote.threads || []), ...draftThreads] };
+      if (JSON.stringify(next) !== JSON.stringify(ledger)) { setLedger(next); track(KEYS.ledger, saveLedger(next)); }
+    }
     if (s.draftRequest !== undefined) {
       const next = s.draftRequest && typeof s.draftRequest === "object" ? s.draftRequest : null;
       const was = requestRef.current;
@@ -683,7 +693,7 @@ export default function EpisodePage() {
   // The AI assistant link: the assistant's edits appear here, the writer's reach the assistant.
   const linkStatus = useAssistantLink({
     enabled: linkLive && !loading, paused: !!stream, openId: epIdRef.current, readEpisodes: storedEpisodes, applyEpisodes, takeConnector, openEpisode,
-    text, title, board, bible, aiReview, plan, draftRequest,
+    text, title, board, bible, ledger, aiReview, plan, draftRequest,
     apply: (s) => {
       const before = textRef.current; // read before the new text replaces it
       setText(s.text || "");
@@ -824,6 +834,7 @@ export default function EpisodePage() {
   });
   // The story bible: edits persist at once, so "editing the bible is durable".
   const changeBible = (next) => { setBible(next); track(KEYS.bible, saveBible(next)); };
+  const changeLedger = (next) => { setLedger(next); track(KEYS.ledger, saveLedger(next)); };
   // The automatic review before publishing: a short pass, then the notes appear in Feedback.
   useEffect(() => {
     // Held while the laser intro is open, so the writer sees the review happen once it closes.
@@ -1395,7 +1406,7 @@ export default function EpisodePage() {
       {showSide && (
         <aside className="ed-side" aria-label="Side panel">
           <div className="side-tabs" role="tablist">
-            {[["board", "STORYBOARD", Board], ["notes", "NOTES", NoteIcon], ["bible", "BIBLE", BookIcon], ["feedback", "FEEDBACK", Feedback]].map(([id, label, Icon]) => (
+            {[["board", "STORYBOARD", Board], ["notes", "NOTES", NoteIcon], ["bible", "BIBLE", BookIcon], ["state", "STATE", Pin], ["feedback", "FEEDBACK", Feedback]].map(([id, label, Icon]) => (
               <button key={id} type="button" role="tab" aria-selected={side === id} className={side === id ? "on" : ""} onClick={() => setSide(id)}><Icon /> {label}</button>
             ))}
           </div>
@@ -1409,6 +1420,9 @@ export default function EpisodePage() {
             )}
             {side === "bible" && (
               <StoryBible entries={bible} onChange={changeBible} onReseed={() => changeBible(bibleFromAnswers(answers))} />
+            )}
+            {side === "state" && (
+              <EpisodeLedger ledger={ledger} episodes={nav} currentId={nav.find((e) => e.n === epN)?.id || ""} onChange={changeLedger} />
             )}
             {side === "feedback" && (
               <div className={"feedback" + (review === "running" ? " reviewing" : "")}>

@@ -14,6 +14,7 @@
     "test:scaffold": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/scaffold.test.mjs",
     "test:eval": "node app/lib/eval/eval.test.mjs",
     "test:pack": "node app/lib/sherpa-pack.test.mjs",
+    "test:packet": "node app/lib/packet.test.mjs",
     "test:store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/store.test.mjs",
     "test:backup": "node app/lib/backup.test.mjs",
     "test:series": "node app/lib/series-doc.test.mjs"

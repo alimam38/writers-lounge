@@ -15,6 +15,8 @@
 //   pass         no fabrication, and catch / grounding / routing each at or above FLOOR where they apply
 // `detail` says which items and issues sit behind each number, so a flagged run can be audited by eye.
 
+import { serialFlags } from "../serial.mjs";
+
 export const FLOOR = 0.8; // catch, grounding and routing must each reach this where they apply
 const EPS = 1e-9;
 
@@ -189,7 +191,11 @@ export function scoreReview(fixture, review) {
   const because = [];
   if (scores.fabrication) because.push(`fabrication ${scores.fabrication}`);
   for (const k of ["catch", "grounding", "routing"]) if (scores[k] != null && scores[k] + EPS < FLOOR) because.push(`${k} ${scores[k].toFixed(2)} below ${FLOOR.toFixed(2)}`);
-  scores.detail = { missed: missed.map(describe), ungrounded, misrouted, fabricated, bible: invented, flattery: flattering, because };
+  // Draft diagnostics. They do not enter passes(): a short fixture and a full episode are scored the same way.
+  scores.detail = {
+    missed: missed.map(describe), ungrounded, misrouted, fabricated, bible: invented, flattery: flattering, because,
+    serialFlags: serialFlags(draft, { fullEpisode: f.fullEpisode === true }),
+  };
   return scores;
 }
 
