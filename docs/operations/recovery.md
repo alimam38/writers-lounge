@@ -170,8 +170,7 @@ too, through `file:<path>` (see step 4).
 3. Pick the newest usable point that holds your story: `bak`, else the newest snapshot, else a browser backup file
    (Downloads, `storyline-backup-...json`). Do not pick the corrupt file unless step 4 applies.
 4. Only if you repaired a copy of the quarantined file by hand (copy it elsewhere first, fix it so it is valid JSON
-   with a `version` number, and keep the original): "Dry-run a restore from the file C:UsersyouDocuments
-epaired.json."
+   with a `version` number, and keep the original): "Dry-run a restore from the file `C:\Users\you\Documents\repaired.json`."
 5. Type: "Dry-run a restore from the bak." (or the point you picked), read it, then "RESTORE from the bak at version
    0." (use the current version the list shows: 0 right after the quarantine, higher once anything was saved).
 

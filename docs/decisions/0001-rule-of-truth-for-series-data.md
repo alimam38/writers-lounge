@@ -66,11 +66,10 @@ Bad, accepted:
   kept is not kept anywhere.
 - **The connector's history is 20 entries.** Older versions live only in the 14 daily snapshots, `series.bak`, the
   pre-restore copies and the writer's own backup files.
-- What the link never syncs (notes, settings, ownership, each episode's published status, beat and arc, the narrator
-  voice, review decisions) has the browser and its backups as its only record, link on or off.
-- A connector restore changes by default only the five parts text, title, board, bible and plan (`episodes`, the
-  whole list, or `episode:<id>`, one episode, only when asked) and clears an open draft request; the co-writer review
-  stays and reads stale if the text changed.
+- What the link never syncs (notes, settings, ownership, published status, the series map's episodes 2 and up, the
+  narrator voice, review decisions) has the browser and its backups as its only record, link on or off.
+- A connector restore changes only the five parts it knows (text, title, board, bible, plan) and clears an open draft
+  request; the co-writer review stays and reads stale if the text changed.
 - Pre-restore copies are never pruned; the folder grows by one file per restore until the writer deletes them.
 
 ## Alternatives considered
@@ -92,3 +91,13 @@ Bad, accepted:
 - `docs/plans/2026-11-30-data-layer/plan.md` (the audit's fixes) and `docs/plans/2026-11-30-connector-restore/plan.md`
   (restore through the connector).
 - Pull request #6, "Fix the data layer" (https://github.com/alimam38/writers-lounge/pull/6).
+
+## Amendment 2026-12-13
+
+The record above is kept as accepted. Two of its consequence bullets no longer match the code at 47a988b:
+
+- The link now syncs every episode by id (pull request #12), so the "never syncs" list is now notes, settings,
+  ownership, each episode's published status, beat and arc, the narrator voice and review decisions. Episodes 2 and up
+  are no longer outside it.
+- `mcp/restore.mjs` `PARTS` has six parts (text, title, board, bible, plan, episodes) plus `episode:<id>` for one
+  episode, and the default set is the first five. `episodes` and `episode:<id>` are restored only when asked.

@@ -171,19 +171,10 @@ Run at 50dfd6c on 7 December 2026 (Windows, Node v24.22.1); each script printed 
 
 `npm run build`: exit 0, "Generating static pages (9/9)", "Exporting (2/2)".
 
-**docs-lint** (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`): 12 problems on tracked pages, all
-older than this update. Six pages, each "orphan page" and "missing frontmatter":
-
-1. `docs/decisions/README.md` (mentioned from the index as a plain path, not a `[[link]]`)
-2. `docs/a6-route-a-design.md`
-3. `docs/co-writer-eval.md`
-4. `docs/co-writer-governance.md`
-5. `docs/site-comparison.md`
-6. `docs/writing-studio-parity-spec.md`
-
-The owner's two untracked pages in `docs/handoffs/` add 4 more locally (16 in all). The same run reports 4 stale
-pages (commit counts are docs-lint's own output, not recounted here: `running` 9 commits, `recovery` 3, `0001-rule-of-truth-for-series-data` 3, `audio-style-rules` 2), 3
-unverified pages with no code sources, and 34 notes.
+**docs-lint** (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`): clean on this branch, 0 problems and 0
+stale pages. The "unverified" lines it still prints are weak-verification notes (no `code:` sources, or the sha moved
+past code commits with no body change), not failures, and the 34 notes are cited files it cannot find. Before this
+branch the same run reported 12 problems: six pages, each an orphan page and missing frontmatter.
 
 **`npm run lint:prose`:** Vale over `episodes/` and `drafts/` only (`.vale.ini`). Editorial, not part of the publish gate.
 
