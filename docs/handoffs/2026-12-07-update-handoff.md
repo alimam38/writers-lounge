@@ -19,7 +19,7 @@ sources:
   - code: package.json
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: 2fb40e1
+verified_at: 7a242ae
 ---
 
 # Handoff: 7 December 2026 update (PRs 11 and 12)
@@ -151,8 +151,8 @@ npm run lint:prose     # Vale over episodes/ and drafts/; needs Vale installed
 npx next dev -p 3000   # live development; there is no dev script
 ```
 
-The full gate, from the plan's completion command (since then `test:packet`, `test:style`, `test:contest` and
-`test:schedule` were added; the gate is now every `test:*` script, `CONTRIBUTING.md` rule 5):
+The full gate, from the plan's completion command (since then `test:packet`, `test:style`, `test:contest`,
+`test:schedule` and `test:briefcard` were added; the gate is now every `test:*` script, `CONTRIBUTING.md` rule 5):
 
 ```bash
 npm run test:series && npm run test:store && npm run test:backup && npm run test:mcp && npm run test:gate && npm run test:map && npm run test:pack && npm run test:scaffold && npm run test:eval && npm run build

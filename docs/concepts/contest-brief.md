@@ -17,7 +17,7 @@ sources:
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: 47a988b
+verified_at: baa5d0b
 ---
 
 # Contest Brief and the 100K scheduler
@@ -80,14 +80,16 @@ list, an element both required and forbidden, and a page address without http. `
 The writer fills the brief in on the page `/create/contest/` (`app/create/contest/page.jsx`). **Save brief** runs
 `createBrief`, then `validateBrief`; a brief with problems is listed on the page and not saved. A good one is stored
 in its own browser key, `storyline-contest` (`app/lib/store-core.mjs`, durable, label "Contest brief"), through
-`app/store.js` `write`, so dashboard backups carry it and a restore puts it back. **Clear brief** removes the key on a
-second click. Plan and the reason for its own key: `docs/plans/2026-12-13-contest-brief-card/plan.md`.
+`app/store.js` `write`, so dashboard backups carry it and a restore puts it back. **Clear brief** asks first: the
+first click disables the button and shows "Yes, clear it" and "Keep it", and only "Yes, clear it" removes the key (a
+double-click on Clear brief clears nothing). Plan and the reason for its own key: `docs/plans/2026-12-13-contest-brief-card/plan.md`.
 
 The dashboard's **Contest brief** card (`app/create/dashboard/page.jsx`) renders strings from `briefCard`
 (`app/lib/brief-card.mjs`, `npm run test:briefcard`): with no brief, "No contest brief yet." and a link to set one up;
 with a brief that fails `validateBrief` (or JSON that will not parse), "The saved brief has problems. Open it to fix
 them."; otherwise the `briefSummary` sentences, the words and episodes to go, the rate for joining today and for
-joining on the join-by day, and `paceStatus` from the series' published words (the same count the dashboard uses,
+joining on the join-by day (before the contest opens the first line is "Joining on opening day", worked from the
+opening date; words a day round up and episodes a day never read below 0.1), and `paceStatus` from the series' published words (the same count the dashboard uses,
 `summarize` in `app/lib/series-doc.mjs`), with the earliest `publishedAt` as `startedOn`, never earlier than the brief's opening date (an episode published
 before the contest opened starts the line on the opening date; with no opening date the earliest date stands).
 
@@ -98,9 +100,12 @@ before the contest opened starts the line on the opening date; with no opening d
 > (`KEEP_IF_ABSENT`, `app/lib/backup.mjs`), so the restore writes nothing for it and the preview lists "Contest brief"
 > under kept, not removed. A backup that holds a brief still replaces the saved one.
 
-> ⚠️ **No pace verdict before the first published episode.** With nothing published the card shows the join-today and
-> join-on-the-last-day lines and one line, "Nothing published yet. Pace shows after the first published episode.";
-> `pace` is null. Otherwise a writer who has not started would read "Behind by ..." against a line from the opening date.
+> ⚠️ **No pace verdict before the first published words.** With no published episode the card shows the join lines and
+> one line, "Nothing published yet. Pace shows after the first published episode."; with published episodes that hold no
+> words the line is "Your published episodes hold no words yet. Pace shows after the first published words."; `pace` is
+> null in both. Otherwise a writer who has not started would read "Behind by ..." against a line from the opening date.
+> With published words but no opening date and no `publishedAt` on any published episode the line says pace shows once
+> the brief has an opening date or a published episode carries its publish date.
 
 ## How the scheduler reads it
 

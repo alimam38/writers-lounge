@@ -13,7 +13,7 @@ sources:
   - code: app/create/contest/page.jsx
   - code: app/create/dashboard/page.jsx
   - code: app/contest.css
-verified_at: 47a988b
+verified_at: baa5d0b
 ---
 
 # Contest Brief card and pace display (contest pipeline, step 1, browser side)
@@ -80,16 +80,16 @@ it in by hand, and a dashboard card that shows the brief and the pace. Concept p
 
 ## Verification
 
-Run on this branch from `main` at 47a988b, 2026-12-13, Node v24.22.1. Gate output is quoted in the PR's Checks section.
+Run on this branch, rebased on `docs/lint-cleanup` (7df22d4, which sits on `main` at 47a988b) and then fixed after the independent review (baa5d0b), 2026-12-13, Node v24.22.1. Gate output is quoted in the PR's Checks section.
 
 | Check | Result |
 |---|---|
-| `npm run test:briefcard` | 51 passed, 0 failed |
+| `npm run test:briefcard` | 60 passed, 0 failed (51 before the review fixes) |
 | `npm run test:store` | 68 passed, 0 failed (63 before) |
 | `npm run test:backup` | 60 passed, 0 failed (56 before) |
 | Every other `test:*` script | unchanged counts, 0 failed |
 | `npm run build` | exit 0; `/create/contest` exported as a static page |
-| docs-lint | 12 problems, the same 12 as on `main`; 10 stale against `main`'s 11 before the commit (`contest-brief` re-read and moved to 47a988b). The commit itself touches code that page cites, so expect it back as stale by one commit until it is verified at the merged sha |
+| docs-lint | After the rebase the code commits made nine pages stale (0001, 0002, the 7 December handoff, co-writer-eval, contest-brief, the engineering brief, recovery, running, the parity spec). Each was re-read against `git diff 7df22d4..HEAD` for its sources, the sentences the change made wrong were fixed (suite counts, the restore and never-synced notes, the Clear brief flow, the pace lines, `package.json` line cites), and `verified_at` moved to the last commit touching its sources (baa5d0b for contest-brief, 7a242ae for the rest). Final run: `ok - no broken links, orphans, broken sources, frontmatter or citation problems`, no stale section, 7 unverified (weak-verification notes, not failures), 34 notes |
 | Mutation spot checks | Dropping the last-day line, putting prizes into the lines, building `localDate` from `toISOString`, skipping `validateBrief`, and taking the start from any non-draft status each turned a test red. After the three owner decisions: removing the `startedOn` clamp and calling `paceStatus` with nothing published each turned two checks red |
 | Browser rehearsal, independent and after the review fixes | Record: `docs/plans/2026-12-13-contest-brief-card/rehearsal.md` (the reviewer's run at f7f831f, then the author's re-run at baa5d0b: Clear brief double-click, opening-day line, restore of an older backup, 85-character word at 375px). |
-| Browser rehearsal | Built `out/` served on 127.0.0.1:3131, installed Chrome driven by playwright-core (installed in a temp folder, not in the repo): both routes 200 with the card and form copy; an incomplete save lists problems and stores nothing; a complete save stores the `createBrief` record; every input has a label; reload loads the brief; the card shows the summary, 70,000 words to go from 30,000 published, both join lines and the pace, and no prize; a damaged or unparseable brief shows the fix-it line; Clear needs two clicks; with no series the card sits above Backup; no page errors |
+| Browser rehearsal, author's first run at 47a988b | Built `out/` served on 127.0.0.1:3131, installed Chrome driven by playwright-core (installed in a temp folder, not in the repo): both routes 200 with the card and form copy; an incomplete save lists problems and stores nothing; a complete save stores the `createBrief` record; every input has a label; reload loads the brief; the card shows the summary, 70,000 words to go from 30,000 published, both join lines and the pace, and no prize; a damaged or unparseable brief shows the fix-it line; Clear needed two clicks (replaced by the two-button flow, decision 11); with no series the card sits above Backup; no page errors |

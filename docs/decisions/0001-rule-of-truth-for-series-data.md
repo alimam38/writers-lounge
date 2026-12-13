@@ -10,7 +10,7 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/lib/backup.mjs
   - code: app/assistant-link.js
-verified_at: 47a988b
+verified_at: 7a242ae
 ---
 
 # 0001: The rule of truth for series data
@@ -94,10 +94,15 @@ Bad, accepted:
 
 ## Amendment 2026-12-13
 
-The record above is kept as accepted. Two of its consequence bullets no longer match the code at 47a988b:
+The record above is kept as accepted. Two of its consequence bullets no longer match the code at 47a988b, and the browser
+has since gained one more thing the link never syncs:
 
 - The link now syncs every episode by id (pull request #12), so the "never syncs" list is now notes, settings,
   ownership, each episode's published status, beat and arc, the narrator voice and review decisions. Episodes 2 and up
   are no longer outside it.
 - `mcp/restore.mjs` `PARTS` has six parts (text, title, board, bible, plan, episodes) plus `episode:<id>` for one
   episode, and the default set is the first five. `episodes` and `episode:<id>` are restored only when asked.
+- The browser also keeps one Contest Brief (`storyline-contest`, `app/lib/store-core.mjs`; plan
+  `docs/plans/2026-12-13-contest-brief-card/plan.md`, decision 1). It is durable, so a backup carries it, and the link
+  never syncs it. A browser restore of a backup made before the brief existed leaves a saved brief as it is
+  (`KEEP_IF_ABSENT`, `app/lib/backup.mjs`); a backup that holds one replaces it.

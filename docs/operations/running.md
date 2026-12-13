@@ -22,7 +22,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 47a988b
+verified_at: 7a242ae
 ---
 
 # Running Storyline
@@ -42,7 +42,7 @@ Plus the **test gates** that prove a change is sound.
 - **Node.js 20 or newer** (`node --version`). `package.json` `engines`; `mcp/README.md:7`.
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, from `package.json:6-23`. There is no `dev` script and no code lint script
+- The npm scripts, from `package.json:6-24`. There is no `dev` script and no code lint script
   (`lint:prose` is an editorial prose check, see section 6); `start` exists for hosting (see
   "Putting the studio online" below):
 
@@ -392,7 +392,7 @@ npm run test:pack     # 63 checks on the Export for Sherpa pack builder
 npm run test:packet   # 25 checks on the episode packet and ledger shape
 npm run test:contest  # 64 checks on the Contest Brief record and validator
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
-npm run test:briefcard # 51 checks on the dashboard Contest brief card and the contest page's form text
+npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text
 npm run build         # must exit 0
 ```
 

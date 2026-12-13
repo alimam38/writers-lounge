@@ -114,7 +114,7 @@ Append-only. Newest entries at the bottom.
 - Stale pages moved to 47a988b after reading each against the code diffs since its old `verified_at` (the two that cite `mcp/series-file.mjs` moved to 2fb40e1 for the 7 December handoff and to 8553ec1 for the engineering brief, after a comment-only change). Sentences fixed: 0001 (what the link never syncs, the restore parts), the 7 December handoff (line cites, the style-gate bullet, gate command), `running.md` (line cites, nine eval fixtures, ledger in the series-level fields, the hash and the link PUT). The two owner handoffs got an appended status note; their text is unchanged except one word range. `contest-brief` moved by sha only.
 - `.claude/scripts/docs-lint.py` decodes git output as UTF-8 (`errors="replace"`), so it runs on Windows without `PYTHONUTF8=1`. `mcp/series-file.mjs` header comment and the repo `CLAUDE.md` key list gain `ledger` / `storyline-ledger`.
 
-## [2026-12-13] grow | contest pipeline step 1: Brief card, contest page, `storyline-contest` (branch `feat/contest-brief-card`, verified at 47a988b)
+## [2026-12-13] grow | contest pipeline step 1: Brief card, contest page, `storyline-contest` (branch `feat/contest-brief-card`, verified at baa5d0b)
 
 - New page `/create/contest/` (`app/create/contest/page.jsx`) fills the brief by hand and saves it only when
   `validateBrief` finds no problems, in its own durable key `storyline-contest` (`app/lib/store-core.mjs`), so backups
@@ -126,3 +126,8 @@ Append-only. Newest entries at the bottom.
 - Owner decisions applied: the contest key is in `KEEP_IF_ABSENT` (an older backup no longer removes the saved brief);
   no pace verdict while nothing is published ("Nothing published yet. Pace shows after the first published episode.");
   `startedOn` is never earlier than the brief's opening date.
+- Independent review fixes (verdict CONDITIONAL): Clear brief is now two buttons (the first click disables it, only
+  "Yes, clear it" removes the key); before the contest opens the first join line is "Joining on opening day"; the
+  empty-pace lines key on published episodes; words a day round up and episodes a day floor at 0.1; `overflow-wrap` on
+  the card lines. Browser rehearsal record: `docs/plans/2026-12-13-contest-brief-card/rehearsal.md`. Nine pages that cite
+  the changed code were re-read and re-verified (suite counts in the engineering brief now fourteen suites, 951 checks).
