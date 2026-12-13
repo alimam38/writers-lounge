@@ -37,10 +37,11 @@ latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`; running state: `HA
 
 ## What every pull request carries
 
-5. **A Checks section with fresh gate output, quoted, not summarised:** the ten suites (the original nine plus `test:packet`), the build and docs-lint.
+5. **A Checks section with fresh gate output, quoted, not summarised:** every `test:*` script in package.json (today thirteen), the build and docs-lint.
 
    ```bash
-   npm run test:series && npm run test:store && npm run test:backup && npm run test:mcp && npm run test:gate && npm run test:map && npm run test:pack && npm run test:packet && npm run test:scaffold && npm run test:eval && npm run build
+   for s in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(k=>k.startsWith('test:')).join(' '))"); do npm run "$s" || break; done
+   npm run build
    PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .
    ```
 

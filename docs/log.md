@@ -94,3 +94,10 @@ Append-only. Newest entries at the bottom.
 
 - Added `app/lib/eval/style-gate.test.mjs` (23 checks, `npm run test:style`); `style-gate.mjs` takes an injectable runner, exports `parseValeJson` and contains a malformed Vale stdout; nothing else in the owner's files changed.
 - `operations/running.md` section 6 gained the stylometric-distance usage note and section 4 the `test:style` line; the two owner handoff pages got frontmatter (body unchanged) and are linked from the index. The gate is not wired into publish or the eval.
+
+## [2026-12-13] grow | contest pipeline step 1: Contest Brief and 100K scheduler (pure modules, no UI)
+
+- Branch `feat/contest-brief-and-schedule`. `app/lib/contest.mjs` (brief record, `createBrief`, `validateBrief`,
+  `briefSummary`) and `app/lib/schedule.mjs` (`planSchedule`, `paceStatus`), tested by `npm run test:contest` and
+  `npm run test:schedule`; new page `concepts/contest-brief.md`; `operations/running.md` script table and section 4;
+  plan: `docs/plans/2026-12-13-contest-brief-and-schedule/plan.md`. The Brief card, `get_contest_brief` and prompts are next.
