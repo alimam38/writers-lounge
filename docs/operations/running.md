@@ -2,7 +2,7 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-12-07
+updated: 2026-12-13
 sources:
   - code: package.json
   - code: scripts/serve.mjs
@@ -12,12 +12,13 @@ sources:
   - code: .claude/launch.json
   - code: next.config.mjs
   - code: app/lib/eval/capture.mjs
+  - code: app/lib/packet.mjs
   - code: app/lib/sherpa-pack.mjs
   - code: app/lib/sherpa-pack.test.mjs
   - code: app/sherpa-export.jsx
   - code: scripts/lint-prose.mjs
   - code: .vale.ini
-verified_at: d9a737e
+verified_at: 63f33bb
 ---
 
 # Running Storyline
@@ -54,6 +55,7 @@ Plus the **test gates** that prove a change is sound.
   | `test:scaffold` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/scaffold.test.mjs` | Offline scaffold in `app/story.js` (Node 22.7 or newer). |
   | `test:eval` | `node app/lib/eval/eval.test.mjs` | Eval-scorer self-test. |
   | `test:pack` | `node app/lib/sherpa-pack.test.mjs` | Export for Sherpa pack builder checks. |
+  | `test:packet` | `node app/lib/packet.test.mjs` | Episode packet and ledger shape checks. |
   | `test:store` | `node app/lib/store.test.mjs` | Browser storage registry and write checks. |
   | `test:backup` | `node app/lib/backup.test.mjs` | Backup file builder, reader and restore diff checks. |
   | `test:series` | `node app/lib/series-doc.test.mjs` | Episodes document and its migration. |
@@ -120,8 +122,15 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   text go with it). The first episode can't move up, and the last one left can't be removed.
 - **The dashboard** counts every episode: words, episodes, how many are published, and on the journey line how many are
   finished (complete or published) and how many words are published.
+- **STATE tab:** the episode editor's STATE tab (`app/ledger.jsx`) records character and power state
+  and open threads as of an episode. They are stored in `storyline-ledger` (durable, `app/lib/store-core.mjs`).
+  Complete rows sync on the connector as `ledger`. Half-typed cards stay in this browser.
+  `get_series` also returns `packet` for the episode being read (`app/lib/packet.mjs`, `npm run test:packet`):
+  that episode's plan, the previous episode's last 150 words, state as of this episode or earlier, and threads
+  still open. `restore_series` has no `ledger` part; a restore leaves the connector ledger as it is.
 - **What the co-writer link syncs:** every episode, matched by its id (`app/lib/link-merge.mjs`,
-  `npm run test:series`). The open episode syncs as it is typed (text, title, plan). The other episodes sync whenever
+  `npm run test:series`). The open episode syncs as it is typed (text, title, plan). The ledger syncs with the
+  series, like the bible. The other episodes sync whenever
   the link checks: one the assistant changed is shown here, one changed in another tab is sent, one the assistant added
   appears in the list (with its plan), and one removed on the series map is removed from the connector too (unless the
   assistant changed it meanwhile: then it comes back here). When both sides changed the same episode, the assistant's
@@ -363,15 +372,16 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 145 checks (144 with no network), restore and episodes included: mcp/README.md
+npm run test:mcp      # 146 checks (quoted from the 2026-12-13 run on this branch; one SKIP with no network is possible)
 npm run test:series   # 87 checks on the episodes document, its migration and the link merge
-npm run test:store    # 62 checks on the browser storage registry
+npm run test:store    # 63 checks on the browser storage registry
 npm run test:backup   # 56 checks on backup files and restore
 npm run test:gate     # 64 checks on the publish-gate rules
 npm run test:map      # 56 checks on the series map rules
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
-npm run test:eval     # 132 checks, eval-scorer self-test
+npm run test:eval     # 155 checks, eval-scorer self-test
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
+npm run test:packet   # 13 checks on the episode packet and ledger shape
 npm run build         # must exit 0
 ```
 

@@ -23,11 +23,12 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 ## decisions
 
 - [[0001-rule-of-truth-for-series-data]] -- which copy of the series is the record (browser or connector), backups as the recovery path, and RESTORE for connector restores. Index: docs/decisions/README.md.
+- [[0002-publish-gate-ledger]] -- the episode ledger (STATE tab) as an additive series field that rides the version and hash, outside restore, and what a rebuilt connector file loses.
 
 ## reference
 
 - [[cliffhanger-ledger]] -- mandatory hook rotation matrix (Revelation, Reversal, Deadline, Intrusion) and paywall gate thresholds.
-- [[audio-style-rules]] -- voice-first prose constraints, action sentence caps, and 1–3 line system notification formatting.
+- [[audio-style-rules]] -- voice-first prose constraints, which of them the browser review counts, and Vale on exported manuscripts.
 
 ## operations
 

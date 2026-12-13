@@ -77,3 +77,15 @@ Append-only. Newest entries at the bottom.
   table, older-connector paragraph) updated; plan: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`.
 
 ## [2026-12-07] grow | update handoff, engineering brief and CONTRIBUTING.md (branch `docs/update-handoff-and-engineering-brief`, verified at 50dfd6c)
+
+## [2026-12-13] grow | countable publish-gate floor, episode packet, STATE ledger (PR #14)
+
+- Branch `cursor/gate-packet-ledger-6bcc`. Live counted review (`app/lib/review.mjs`, `app/lib/serial.mjs`) blocks recap openers, word bounds against the series range (house default 1,500 to 1,800), and a last paragraph past 80 words when already in range; four or more pipe-table lines warn. Name-drift already hard-blocks. Sentence length, stock emotion, and cliffhanger *type* rotation stay out of the browser.
+- STATE tab records character and power state and open threads (`app/ledger.jsx`, `storyline-ledger`). Complete rows sync on the connector; `get_series` returns `packet` (`app/lib/packet.mjs`). `npm run test:packet` added.
+- Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`. Live rehearsal 2026-12-13: linked editor wrote a marked STATE row and thread; connector `GET /series` ledger matched; reload still showed it (`docs/plans/2026-12-13-gate-packet-ledger/rehearsal.md`). Vale/stylometric files remain uncommitted (HANDOFF open item 8). Restore still has no `ledger` part.
+
+## [2026-12-13] review | PR #14 independent review: ledger link fixes, recap Fix, style rules, decision 0002
+
+- Connector side verified sound: `ledger` rides the version and content hash, a stale PUT is refused and leaves it, `write_episode`, `set_plan` and `restore_series` (dry run and real, `episodes`) leave it (`npm run test:mcp`, five "ledger:" checks).
+- Browser link fixed (`app/assistant-link.js`, `app/create/episode/page.jsx`, helpers in `app/lib/packet.mjs`): an older connector no longer empties the STATE tab; rows typed before linking or before a reload are kept and sent; a row naming an episode the connector lacks no longer makes every PUT fail; rows the link does not send stay in the browser. The recap item no longer offers a Fix that wrote "open inside the scene" into the draft. `.ledger-h` uses tokens.
+- `reference/audio-style-rules` gets back what 63f33bb dropped (Exposition Ceiling, reasons, System Notification Format, two guardrails) without em dashes. New [[0002-publish-gate-ledger]]. Choices table in the plan. Rehearsal on a temp data folder, connector port 4753.

@@ -11,10 +11,10 @@ Rewritten 7 December 2026, from `main` at 2681cad plus the branch `chore/repo-as
 | Home | Story-idea box, 57-day writing-contest cards, audio-drama rows, an invite panel |
 | Create and Chat | Takes your idea, asks five questions (main character, cast, world, tone, themes), builds a storyboard |
 | Dashboard | Storyboard and series cards: **Series map** (every episode, words, status), **Backup** (download and restore), **Export for Sherpa** (a Markdown story pack) |
-| Episode editor | `/create/episode/?n=2` opens Episode 2. Write or draft, storyboard tab, feedback review and the publish gate, voice picker, vertical-cut (9:16) plan, notes, settings |
+| Episode editor | `/create/episode/?n=2` opens Episode 2. Write or draft, storyboard tab, **STATE** tab (character and power state, open threads), feedback review and the publish gate, voice picker, vertical-cut (9:16) plan, notes, settings |
 
 - **Many episodes per series** live in one browser document (`storyline-series`). The map adds, orders and removes them; any episode can be moved, Episode 1 included.
-- **The connector** (`mcp/storyline-mcp.mjs`, guide `mcp/README.md`) lets Claude read and edit your story with the editor in step. It has 14 actions: read the series, list the episodes, choose the current one, update the storyboard, rename an episode, write or append, replace one passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the plan, list restore points, and restore (only when you ask, after a dry run and your typed RESTORE). It holds every episode (`series.json` migrated once, keeping `series.pre-migration-<time>.json`; words an older connector left outside the episodes are recovered into an episode of their own, keeping `series.pre-recovery-<time>.json`), and with more than one episode its write actions need the episode named. It runs on this computer only (127.0.0.1, port 4723).
+- **The connector** (`mcp/storyline-mcp.mjs`, guide `mcp/README.md`) lets Claude read and edit your story with the editor in step. It has 14 actions: read the series, list the episodes, choose the current one, update the storyboard, rename an episode, write or append, replace one passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the plan, list restore points, and restore (only when you ask, after a dry run and your typed RESTORE). `get_series` also returns `packet` for the episode being read and the series `ledger`. Restore does not have a `ledger` part. It holds every episode (`series.json` migrated once, keeping `series.pre-migration-<time>.json`; words an older connector left outside the episodes are recovered into an episode of their own, keeping `series.pre-recovery-<time>.json`), and with more than one episode its write actions need the episode named. It runs on this computer only (127.0.0.1, port 4723).
 - **The rule of truth** (`docs/decisions/0001-rule-of-truth-for-series-data.md`): with the assistant link off, the browser is the record; with it on, the connector's file is the record for what it syncs and version numbers decide. A differing episode text or title is copied into Notes, never lost.
 - **Backups and recovery:** the dashboard Backup, and the connector's `series.bak`, daily snapshots and 20-version history in `%USERPROFILE%\.storyline\`. Every loss case, with the exact sentences to type to Claude, is in `docs/operations/recovery.md`.
 - The co-writer link syncs **every episode by id**: the open episode as you type, a closed one changed in another tab at the next check (Phase 2, `docs/plans/2026-12-07-multi-episode-phase2/plan.md`).
@@ -31,17 +31,18 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `docs/` and any `.md` you name; needs Vale installed, else says so and exits 0 |
-| `test:mcp` | Connector, episodes and restore: 145 checks (144 with no network) |
+| `test:mcp` | Connector, episodes, restore and the ledger: 151 checks (one SKIP with no network is possible) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
-| `test:eval` | Eval scorer: 132 |
+| `test:eval` | Eval scorer: 155 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
-| `test:store` | Browser storage registry: 62 |
+| `test:packet` | Episode packet and ledger, including the link's ledger rules: 25 |
+| `test:store` | Browser storage registry: 63 |
 | `test:backup` | Backup files and restore diff: 56 |
 | `test:series` | Episodes document, its migration and the link merge: 87 |
 
-Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full process sheet: `docs/operations/running.md`.
+Run the tests as `npm run test:<name>`. The ten suites (the original nine plus `test:packet`) and their quoted counts live in PR #14 Checks. Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 ## Where things live
 
@@ -55,7 +56,7 @@ Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full
 
 ## GitHub flow
 
-`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. All twelve PRs are merged:
+`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. PRs 1 to 13 are merged. PR #14 is open (`cursor/gate-packet-ledger-6bcc`):
 
 1. #1 (12 Nov): the studio, the co-writer layer, governance rules and the eval harness
 2. #2 (14 Nov): eval model-capture tool and the docs wiki
@@ -69,6 +70,8 @@ Run the tests as `npm run test:<name>`. All nine passed on 7 December 2026. Full
 10. #10 (7 Dec): two home-page tweaks from the Dropbox copy
 11. #11 (7 Dec): docs and housekeeping
 12. #12 (7 Dec): multi-episode Phase 2 (the connector holds many episodes, the link syncs every episode by id, restore parts per episode, schema 2 backups as restore sources)
+13. #13 (7 Dec): handoff, engineering brief, CONTRIBUTING.md
+14. #14 (open, 13 Dec): countable publish-gate floor, episode packet, STATE ledger
 
 ## Deliberately out
 

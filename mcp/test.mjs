@@ -85,6 +85,7 @@ const H = { "x-storyline": "1", origin: "http://127.0.0.1:5555" };
 let restoreChild = null; // the second connector the restore checks start, stopped and removed at the end
 let episodesChild = null; // the third connector (phase 2: many episodes), likewise
 let strayChild = null; // the fourth (words an older connector left beside the episodes), likewise
+let ledgerChild = null; // the fifth (the episode ledger: version, hash, stale PUT, tools and restore), likewise
 
 try {
   // Wait for the link to open.
@@ -121,7 +122,7 @@ try {
   const briefUnmet = Object.entries({
     "draftRequest is the ask": /draftRequest[^.]*the writer's ask/,
     "fulfil with write_episode, then stop": /fulfil it with write_episode, then stop/,
-    "length 1,800 to 2,000": /1,800 to 2,000 words/,
+    "length 1,500 to 1,800": /1,500 to 1,800 words/,
     "never under 1,000": /never under 1,000/,
     "follow the plan in order": /Follow the plan: its scenes in order/,
     "dramatise beats in action and dialogue": /action and dialogue/,
@@ -143,6 +144,8 @@ try {
 
   let r = await call("get_series");
   check(r.structuredContent.version === 0 && r.structuredContent.episode.words === 0, "get_series on a new series: version 0, no words");
+  check(r.structuredContent.packet?.n === 1 && r.structuredContent.packet.previous === null && r.structuredContent.packet.state.length === 0 && r.structuredContent.packet.threads.length === 0,
+    "get_series includes a packet for episode 1: no previous ending, and no state or threads until a ledger is stored", JSON.stringify(r.structuredContent.packet));
 
   r = await call("update_storyboard", { name: "The Lighthouse Letters", characters: "Mara Quinn, an archivist who wants answers", cast: "Theo, her brother; Ines, the clerk", world: "A grey coastal town", tone: "Quiet and tense" });
   check(r.structuredContent?.version === 1 && r.structuredContent.changed.includes("cast"), "update_storyboard saves fields (version 1)", JSON.stringify(r));
@@ -274,7 +277,7 @@ try {
   // review_episode now reads the stored bible. `rv` above was taken before one existed.
   r = await call("review_episode");
   const rb = r.structuredContent;
-  check(rb.version === 8 && rv.tier2.every((x) => x.blocks !== true) && rb.tier2.some((x) => x.wrong === "Mara" && x.right === "Marina" && x.blocks === true && /^Story bible/.test(x.source)),
+  check(rb.version === 8 && rv.tier2.every((x) => !(x.wrong === "Mara" && x.right === "Marina")) && rb.tier2.some((x) => x.wrong === "Mara" && x.right === "Marina" && x.blocks === true && /^Story bible/.test(x.source)),
     "review_episode reads the stored bible: Mara against Marina is flagged (it was not before a bible was stored)", JSON.stringify(rb.tier2).slice(0, 300));
 
   // post_review: the co-writer's review, stored for the studio to show.
@@ -1512,6 +1515,83 @@ try {
         "when the pre-recovery copy can't be written (file creation denied), the file stays byte for byte and no file is added, the words show in memory with a stable id, write_episode and a link PUT are refused saying nothing was saved and why; once the folder is writable the next read recovers them", JSON.stringify(blocked));
     } else console.log("SKIP  the pre-recovery copy failure (this account can create files in a read-only folder, so the failure can't be staged)");
   }
+
+  // ---- The episode ledger (PR 14 review). A fifth connector, in its own folder. The ledger rides the version and the
+  // content hash, a stale PUT cannot touch it, the co-writer's tools and a restore leave it as it is ----
+  {
+    const data5 = mkdtempSync(join(tmpdir(), "storyline-ledger-"));
+    const port5 = await freePort();
+    const file5 = join(data5, "series.json");
+    const read5 = () => JSON.parse(readFileSync(file5, "utf8"));
+    const c5 = spawn(process.execPath, [join(here, "storyline-mcp.mjs")], { env: { ...process.env, STORYLINE_DATA: data5, STORYLINE_PORT: String(port5) }, stdio: ["pipe", "pipe", "pipe"] });
+    ledgerChild = { child: c5, data: data5 };
+    c5.stdin.on("error", () => {});
+    const wait5 = new Map();
+    let buf5 = "";
+    c5.stdout.on("data", (d) => {
+      buf5 += d;
+      let i;
+      while ((i = buf5.indexOf("\n")) >= 0) { const line = buf5.slice(0, i); buf5 = buf5.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); const a = wait5.get(m.id); if (a) { wait5.delete(m.id); a(m); } }
+    });
+    c5.on("exit", () => { for (const [id, a] of wait5) { wait5.delete(id); a(null); } });
+    let id5 = 1;
+    const call5 = (name, args = {}) => new Promise((res, rej) => {
+      const id = id5++;
+      const t = setTimeout(() => rej(new Error(`timeout on ${name}`)), 5000);
+      wait5.set(id, (m) => { clearTimeout(t); res(m && m.result); });
+      c5.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
+    });
+    const link5 = (method, body) => new Promise((res, rej) => {
+      const req = request({ host: "127.0.0.1", port: port5, method, path: "/series", headers: { host: `127.0.0.1:${port5}`, ...H, "content-type": "application/json" } }, (r) => {
+        let t = ""; r.on("data", (c) => { t += c; }); r.on("end", () => { let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } res({ status: r.statusCode, body: b }); });
+      });
+      req.on("error", rej);
+      if (body !== undefined) req.write(JSON.stringify(body));
+      req.end();
+    });
+    for (let i = 0; i < 50 && (await link5("GET").catch(() => ({ status: 0 }))).status !== 200; i++) await new Promise((r) => setTimeout(r, 100));
+
+    const L = {
+      states: [{ name: "Sera Voss", asOf: "ep-1", text: "Kinetic Pulse fired. Ten minutes to recharge." }, { name: "Sera Voss", asOf: "ep-2", text: "Ready again." }],
+      threads: [{ id: "lamp", what: "The lamp on pier six is dark.", opened: "ep-1", due: "ep-2", closed: null }],
+    };
+    const seeded = await link5("PUT", { base_version: 0, episodes: [{ id: "ep-1", title: "One", text: "Mara walks the pier." }, { id: "ep-2", title: "Two", text: "Mara finds the lamp." }], currentEpisodeId: "ep-1" });
+    const before = await link5("GET");
+    const putL = await link5("PUT", { base_version: before.body.version, ledger: L });
+    const after = await link5("GET");
+    check(seeded.status === 200 && putL.status === 200 && after.body.version === before.body.version + 1 && after.body.hash !== before.body.hash && isDeepStrictEqual(after.body.ledger, L),
+      "ledger: a PUT with a ledger raises the version and changes the content hash, and GET serves it back", JSON.stringify({ seeded: seeded.status, put: putL, v: [before.body.version, after.body.version], hash: [before.body.hash, after.body.hash] }));
+
+    const staleEmpty = await link5("PUT", { base_version: before.body.version, ledger: { states: [], threads: [] } });
+    const staleText = await link5("PUT", { base_version: before.body.version, episodes: [{ id: "ep-1", text: "Old words." }] });
+    const afterStale = await link5("GET");
+    check(staleEmpty.status === 409 && staleText.status === 409 && isDeepStrictEqual(staleEmpty.body.ledger, L) && afterStale.body.version === after.body.version && isDeepStrictEqual(afterStale.body.ledger, L) && afterStale.body.hash === after.body.hash,
+      "ledger: a stale PUT (old base_version), with an empty ledger or without one, is refused (409, carrying the stored ledger) and the ledger is unchanged", JSON.stringify({ a: staleEmpty.status, b: staleText.status, v: afterStale.body.version }));
+
+    const ghost = await link5("PUT", { base_version: after.body.version, ledger: { states: [{ name: "X", asOf: "ghost", text: "y" }], threads: [] } });
+    check(ghost.status === 400 && /ledger was not saved/.test(ghost.body?.error || "") && isDeepStrictEqual((await link5("GET")).body.ledger, L),
+      "ledger: a ledger naming an episode the series does not have is refused whole (400) and the stored one is unchanged", JSON.stringify(ghost));
+
+    const w = await call5("write_episode", { text: "More pier.", mode: "append", episode: "ep-1" });
+    const v1 = read5().version;
+    const sp = await call5("set_plan", { plan: { idea: { title: "The lamp" }, scenes: [{ place: "Pier six", beats: ["She lights it."] }] }, episode: "ep-2", expected_version: v1 });
+    const afterTools = read5();
+    const pk = (await call5("get_series", { episode: "ep-2" }))?.structuredContent?.packet;
+    check(!w?.isError && !sp?.isError && isDeepStrictEqual(afterTools.ledger, L) && isDeepStrictEqual(afterTools.history[0].ledger, L)
+      && pk && pk.state.length === 1 && pk.state[0].text === "Ready again." && pk.threads[0].id === "lamp" && pk.threads[0].dueNow === true,
+      "ledger: write_episode and set_plan keep it, history entries carry it, and get_series' packet for episode 2 reads it as of episode 2", JSON.stringify({ w: w?.isError, sp: sp?.isError, ledger: afterTools.ledger, pk }));
+
+    // Restore the episodes from the first save (one episode): a dry run writes nothing, a real one keeps the ledger as it
+    // is (it is not a restore part), even though it now names an episode the series no longer has.
+    const vNow = read5().version;
+    const dry = await call5("restore_series", { source: "history:1", parts: ["episodes"], expected_version: vNow, dry_run: true });
+    const afterDry = read5();
+    const real = await call5("restore_series", { source: "history:1", parts: ["episodes"], expected_version: vNow, confirm: "RESTORE" });
+    const afterReal = read5();
+    check(!dry?.isError && afterDry.version === vNow && isDeepStrictEqual(afterDry.ledger, L)
+      && !real?.isError && real.structuredContent.restored === true && afterReal.version === vNow + 1 && isDeepStrictEqual(afterReal.ledger, L),
+      "ledger: restore_series of episodes leaves it alone, on a dry run and on a real restore", JSON.stringify({ dry: dry?.content?.[0]?.text?.slice(0, 300), real: real?.content?.[0]?.text?.slice(0, 300), eps: afterReal.episodes.map((e) => e.id) }));
+  }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {
@@ -1521,6 +1601,7 @@ try {
   if (restoreChild) { restoreChild.child.stdin.end(); restoreChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(restoreChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   if (episodesChild) { episodesChild.child.stdin.end(); episodesChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(episodesChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   if (strayChild) { strayChild.child.stdin.end(); strayChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(strayChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+  if (ledgerChild) { ledgerChild.child.stdin.end(); ledgerChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(ledgerChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

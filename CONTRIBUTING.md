@@ -2,7 +2,7 @@
 title: "How the development and engineering teams work together"
 type: operation
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-13
 sources:
   - code: package.json
   - code: .gitignore
@@ -11,14 +11,15 @@ sources:
   - code: app/assistant-link.js
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: 50dfd6c
+  - ext: https://github.com/alimam38/writers-lounge/pull/14
+verified_at: 63f33bb
 ---
 
 # How the development and engineering teams work together
 
 Rules for everyone who changes this repository: people and AI assistants (Claude, Grok, Gemini or another). Each
 rule has a one-line reason. The owner is Aliman Neal. State of the repo: `docs/engineering-brief-2026-12-07.md`;
-latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`.
+latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`; running state: `HANDOFF.md`.
 
 ## Where work lives
 
@@ -36,10 +37,10 @@ latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`.
 
 ## What every pull request carries
 
-5. **A Checks section with fresh gate output, quoted, not summarised:** all nine suites, the build and docs-lint.
+5. **A Checks section with fresh gate output, quoted, not summarised:** the ten suites (the original nine plus `test:packet`), the build and docs-lint.
 
    ```bash
-   npm run test:series && npm run test:store && npm run test:backup && npm run test:mcp && npm run test:gate && npm run test:map && npm run test:pack && npm run test:scaffold && npm run test:eval && npm run build
+   npm run test:series && npm run test:store && npm run test:backup && npm run test:mcp && npm run test:gate && npm run test:map && npm run test:pack && npm run test:packet && npm run test:scaffold && npm run test:eval && npm run build
    PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .
    ```
 

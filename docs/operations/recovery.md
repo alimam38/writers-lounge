@@ -2,14 +2,14 @@
 title: Recovering your writing
 type: operation
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-13
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: 06ea77c
+verified_at: 63f33bb
 ---
 
 # Recovering your writing
@@ -17,6 +17,9 @@ verified_at: 06ea77c
 This page is for you, the writer, when something you wrote has gone missing or looks wrong. Each scenario says when
 it applies, what to check first, the steps, and how to tell it worked. The sentences in quotes are what you type to
 Claude (the assistant attached to Storyline); type them as shown, with your own dates and numbers.
+
+> ⚠️ **Restore does not bring back the ledger.** `restore_series` parts are still text, title, board, bible, plan and
+> episodes. Character and power state and open threads (`ledger`) stay as they are on the connector after a restore.
 
 Why the studio works this way (which copy wins, and when) is in
 `docs/decisions/0001-rule-of-truth-for-series-data.md`; the rule itself is in [[running]], "Where your writing lives".
@@ -37,7 +40,7 @@ your series (`mcp/storyline-mcp.mjs`).
 
 | File | What it is | What writes it, and when | How long it is kept |
 |---|---|---|---|
-| `series.json` | Your series as the connector holds it now: every episode (its text, title, plan and co-writer review) and which one is current, the storyboard, the story bible, the open draft request, and inside it `history`, the last 20 earlier versions (each a copy of the whole series) | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
+| `series.json` | Your series as the connector holds it now: every episode (its text, title, plan and co-writer review) and which one is current, the storyboard, the story bible, the ledger (character and power state and open threads), the open draft request, and inside it `history`, the last 20 earlier versions (each a copy of the whole series) | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
 | `series.bak` | `series.json` as it was just before the latest save | Copied before every save | Until the next save replaces it (one copy only) |
 | `snapshots/series-YYYY-MM-DD.json` | `series.json` as it was before the first save of that day (this computer's date) | Copied at the first save of each day | The newest 14 are kept; older ones are deleted at the next day's first save |
 | `series.corrupt-<time>.json` | A `series.json` that was damaged (failed to parse as a series), moved aside untouched; never directly restorable (see scenario 3) | The connector, the moment it finds the damage; it then starts a blank series | Never deleted by the connector; delete it yourself once you are sure |
@@ -67,7 +70,7 @@ they belong and remove the extra episode on the series map.
 | See every earlier state | "List the restore points." | `list_restore_points`: the series now first, then every point newest first, with its id, version, title, how many episodes and their words, story bible entries and plan scenes |
 | See what a restore would change | "Dry-run a restore from snapshot 2026-11-29." | `restore_series` with `dry_run`: shows the words, title, bible entries and scenes before and after; writes nothing |
 | Restore it | "RESTORE from snapshot 2026-11-29 at version 57." | `restore_series` with `confirm: "RESTORE"` at version 57; answers with the new version and the undo |
-| Restore one part only | "Dry-run a restore of only the title from history version 55." | the same, with `parts: ["title"]` (parts are text, title, plan of the current episode; board, bible; episodes; episode:<id>) |
+| Restore one part only | "Dry-run a restore of only the title from history version 55." | the same, with `parts: ["title"]` (parts are text, title, plan of the current episode; board, bible; episodes; episode:<id>). There is no `ledger` part |
 | Restore one episode | "Dry-run a restore of only episode 2 from history version 55." | the same, with `parts: ["episode:<its id>"]` (Claude reads the id from `list_episodes`): that episode is put back in its place, or added at the end if it was removed; the others stay |
 | Restore every episode | "Dry-run a restore of all the episodes from snapshot 2026-11-29." | `parts: ["episodes"]`: the whole list of episodes as the source had it, in its order |
 | Restore from a history entry | "Dry-run a restore from history version 55." | source `history:55` |

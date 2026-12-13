@@ -127,7 +127,8 @@ change this definition, fix the pathspec in
 |---|---|
 | The MCP connector (`mcp/`) — tools, ports, launch | [[running]] |
 | The eval harness (`app/lib/eval/`): scripts, flags, or its six scored dimensions (catch, grounding, routing, bible, fabrication, flattery) | [[running]], [[audio-style-rules]] |
-| The publish gate or the counted review (`app/lib/gate.mjs`, `app/lib/review.mjs`): what runs today: length (1,000 words to publish), dialogue share, misspellings, repeats, money and percentage figures, name slips. The drafting brief (`mcp/storyline-mcp.mjs`) is advisory text to the co-writer, not a check. Pacing, hook rotation and audio style are intended checks, not yet implemented ([[episode-architecture]], [[cliffhanger-ledger]]) | [[audio-style-rules]], [[episode-architecture]], [[cliffhanger-ledger]] |
+| The publish gate or the counted review (`app/lib/gate.mjs`, `app/lib/review.mjs`): what runs today: length (1,000 words to publish; series range, house default 1,500 to 1,800), recap opener, last-paragraph hook over 80 words when in range, dialogue share, misspellings, repeats, money and percentage figures, name slips, pipe-table dumps (warn). The drafting brief (`mcp/storyline-mcp.mjs`) is advisory text to the co-writer, not a check. Cliffhanger *type* rotation, sentence length, and stock emotion stay in Vale / house rules, not the browser ([[episode-architecture]], [[cliffhanger-ledger]]) | [[audio-style-rules]], [[episode-architecture]], [[cliffhanger-ledger]] |
+| The episode packet or STATE ledger (`app/lib/packet.mjs`, `app/ledger.jsx`, connector `ledger`) | [[running]], [[audio-style-rules]] |
 | Run/build scripts (`package.json`) or `next.config.mjs` | [[running]] |
 
 (Grow mode: the studio UI, the publish gate internals, and the connector internals are not yet
