@@ -5,3 +5,4 @@ Each file here is an architecture decision record (ADR): one decision that is ha
 | Record | Status |
 |---|---|
 | [0001: The rule of truth for series data](0001-rule-of-truth-for-series-data.md) | accepted, 2026-11-30 |
+| [0002: The episode ledger is an additive series field outside restore](0002-publish-gate-ledger.md) | accepted, 2026-12-13 |

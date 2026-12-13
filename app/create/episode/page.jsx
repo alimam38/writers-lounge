@@ -17,6 +17,7 @@ import { continuityItems } from "../../lib/continuity.mjs";
 import { fingerprint, withFloor, sanctionOf, staleFor, wordRe, openBlockersOf } from "../../lib/gate.mjs";
 import { StoryBible } from "../../bible";
 import { EpisodeLedger } from "../../ledger";
+import { mergeLedgerIn } from "../../lib/packet.mjs";
 import { AddVoiceIntro, SelectVoice, VOICE_KEY } from "../../voice";
 import { VerticalCut } from "../../verticut";
 
@@ -606,15 +607,16 @@ export default function EpisodePage() {
       const r = s.aiReview && typeof s.aiReview === "object" ? s.aiReview : null;
       setAiReview(r && applyAiStatus(shapeReview(r), loadAiStatus(epIdRef.current)));
     }
-    // The draft request, when the link says to take it (it is left out while the writer has a newer one of their
-    // own). The connector clears it when the co-writer's write_episode fulfils it.
+    // The episode ledger, when the link says to take it (left out while the writer has rows it has not sent, and with a
+    // connector too old to have one). Every row of the writer's the link does not send stays (lib/packet.mjs
+    // mergeLedgerIn): a half-typed card, a repeat, or one naming an episode the connector does not have.
     if (s.ledger !== undefined) {
       const remote = s.ledger && typeof s.ledger === "object" ? s.ledger : emptyLedger();
-      const draftStates = (ledger.states || []).filter((r) => !(r.name || "").trim() || !(r.text || "").trim() || !r.asOf);
-      const draftThreads = (ledger.threads || []).filter((r) => !(r.what || "").trim() || !r.opened);
-      const next = { states: [...(remote.states || []), ...draftStates], threads: [...(remote.threads || []), ...draftThreads] };
+      const next = mergeLedgerIn(ledger, remote, Array.isArray(s.ledgerIds) ? s.ledgerIds : nav.map((e) => e.id));
       if (JSON.stringify(next) !== JSON.stringify(ledger)) { setLedger(next); track(KEYS.ledger, saveLedger(next)); }
     }
+    // The draft request, when the link says to take it (it is left out while the writer has a newer one of their
+    // own). The connector clears it when the co-writer's write_episode fulfils it.
     if (s.draftRequest !== undefined) {
       const next = s.draftRequest && typeof s.draftRequest === "object" ? s.draftRequest : null;
       const was = requestRef.current;

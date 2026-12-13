@@ -71,27 +71,27 @@ export function ledgerProblems(ledger, episodeIds) {
   return problems;
 }
 
-// Rows complete enough to store. A half-typed card stays in the browser and is left out.
-export function sendableLedger(ledger, episodeIds) {
+// The ledger split in two: send, the rows complete enough to store; held, the writer's rows the link leaves out (a
+// half-typed card, one over the length limit, a repeat, or one naming an episode not in episodeIds). Held rows stay
+// in the browser as typed.
+function partitionLedger(ledger, episodeIds) {
   const ids = new Set(episodeIds || []);
   const src = isObject(ledger) ? ledger : { states: [], threads: [] };
   const states = [];
+  const heldStates = [];
   const seenS = new Set();
   for (const row of Array.isArray(src.states) ? src.states : []) {
-    if (!isObject(row) || !isText(row.name) || !isText(row.text) || !isText(row.asOf) || !ids.has(row.asOf)) continue;
-    if (row.text.trim().length > STATE_MAX) continue;
-    const key = `${row.name.trim()}\n${row.asOf}`;
-    if (seenS.has(key)) continue;
+    const key = isObject(row) && isText(row.name) ? `${row.name.trim()}\n${row.asOf}` : null;
+    if (!key || !isText(row.text) || !isText(row.asOf) || !ids.has(row.asOf) || row.text.trim().length > STATE_MAX || seenS.has(key)) { heldStates.push(row); continue; }
     seenS.add(key);
     states.push({ name: row.name.trim(), asOf: row.asOf, text: row.text.trim() });
   }
   const threads = [];
+  const heldThreads = [];
   const seenT = new Set();
   for (const row of Array.isArray(src.threads) ? src.threads : []) {
-    if (!isObject(row) || !isText(row.id) || !isText(row.what) || !isText(row.opened) || !ids.has(row.opened)) continue;
-    if (row.what.trim().length > THREAD_MAX) continue;
-    const id = row.id.trim();
-    if (seenT.has(id)) continue;
+    const id = isObject(row) && isText(row.id) ? row.id.trim() : null;
+    if (!id || !isText(row.what) || !isText(row.opened) || !ids.has(row.opened) || row.what.trim().length > THREAD_MAX || seenT.has(id)) { heldThreads.push(row); continue; }
     seenT.add(id);
     threads.push({
       id,
@@ -101,8 +101,63 @@ export function sendableLedger(ledger, episodeIds) {
       closed: isText(row.closed) && ids.has(row.closed) ? row.closed : null,
     });
   }
-  const shaped = { states, threads };
+  return { send: { states, threads }, held: { states: heldStates, threads: heldThreads }, ids };
+}
+
+// Rows complete enough to store. A half-typed card stays in the browser and is left out.
+export function sendableLedger(ledger, episodeIds) {
+  const { send: shaped, ids } = partitionLedger(ledger, episodeIds);
   return ledgerProblems(shaped, [...ids]).length ? { states: [], threads: [] } : cleanLedger(shaped);
+}
+
+export const EMPTY_LEDGER_JSON = JSON.stringify({ states: [], threads: [] });
+
+// The ledger a connector's GET or refused PUT carries. undefined when the body has no ledger field at all (a connector
+// started before the ledger existed): the browser's ledger is then left as it is, never read as empty. Otherwise the
+// stored ledger, or an empty one when none is stored (null).
+export function connectorLedger(body) {
+  if (!isObject(body) || body.ledger === undefined) return undefined;
+  return isObject(body.ledger) ? body.ledger : { states: [], threads: [] };
+}
+
+// Whether the writer's ledger holds changes the connector has not had, so the connector's must not replace it. mine
+// and theirs are sendable ledgers as JSON text (theirs undefined when not known); had is what this browser recorded
+// the connector last had (JSON text or the link's unsent marker), undefined with no record (a first link, or a record
+// from before the ledger). With no record, a writer's non-empty ledger that differs from theirs is unsent: the writer
+// wins on a first link, as the bible does.
+export function ledgerUnsent({ mine, had, theirs }) {
+  if (theirs !== undefined && mine === theirs) return false;
+  if (typeof had !== "string") return mine !== EMPTY_LEDGER_JSON;
+  return mine !== had;
+}
+
+// The episodes a ledger row may name in a PUT: the browser's episodes the connector has (remoteIds, null when not
+// read yet), plus add (episodes this PUT sends), minus drop (episodes this PUT removes). A row naming any other episode
+// is held back, so a PUT is never refused whole (400) for a ledger row, which would also hold back the writer's words.
+export function ledgerIds(docIds, remoteIds, { add = [], drop = [] } = {}) {
+  const doc = Array.isArray(docIds) ? docIds : [];
+  const gone = new Set(drop);
+  if (!Array.isArray(remoteIds)) return doc.filter((id) => !gone.has(id));
+  const there = new Set([...remoteIds, ...add]);
+  return doc.filter((id) => there.has(id) && !gone.has(id));
+}
+
+// The connector's ledger as the browser keeps it: the connector's rows, then the writer's rows the link would not send
+// under episodeIds (held: half-typed, too long, a repeat, or naming an episode the connector does not have). Taking the
+// connector's ledger therefore never deletes a row the connector never had. A held row the connector already has (the
+// same state, or a thread with the same id) is not doubled.
+export function mergeLedgerIn(local, remote, episodeIds) {
+  const R = isObject(remote) ? remote : {};
+  const rs = Array.isArray(R.states) ? R.states : [];
+  const rt = Array.isArray(R.threads) ? R.threads : [];
+  const { held } = partitionLedger(local, episodeIds);
+  const t = (v) => String(v ?? "").trim();
+  const sameState = (a, b) => isObject(a) && isObject(b) && t(a.name) === t(b.name) && a.asOf === b.asOf && t(a.text) === t(b.text);
+  const theirIds = new Set(rt.filter(isObject).map((r) => t(r.id)));
+  return {
+    states: [...rs, ...held.states.filter((h) => !rs.some((r) => sameState(r, h)))],
+    threads: [...rt, ...held.threads.filter((h) => !(isObject(h) && t(h.id) && theirIds.has(t(h.id))))],
+  };
 }
 
 export function cleanLedger(ledger) {

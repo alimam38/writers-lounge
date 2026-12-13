@@ -537,8 +537,12 @@ try {
     const opened = recapReview.tier2.find((it) => it.id === "i-recap");
     check(blue && blue.blocks === false && !coolReview.tier2.some((it) => it.id === "i-recap"),
       "live review: a pipe table is a warning, and the floor does not invent a cooldown correction", show(coolReview.tier2.map((it) => it.id)));
-    check(opened && opened.blocks === true && opened.wrong === "Previously" && opened.right === "open inside the scene",
-      "live review: a Previously opener blocks, with the cold-open as the correction", show(opened));
+    // PR 14 review: the rail offers Fix whenever an item has wrong and right, and Fix writes right into the draft. A
+    // right of "open inside the scene" put that instruction into the prose, so the recap item is a craft note that
+    // names the opener in its why (no wrong, no right, so no Fix).
+    const fixed = opened && opened.wrong && opened.right ? recap.draft.replace(opened.wrong, opened.right) : recap.draft;
+    check(opened && opened.blocks === true && /Previously/.test(opened.why) && !opened.wrong && !opened.right && fixed === recap.draft,
+      "live review: a Previously opener blocks and names the opener, with no Fix that would write an instruction into the draft", show(opened));
     check(!recapReview.tier2.some((it) => /Sovereign/.test(it.right || "") || /Sovereign/.test(it.wrong || "")),
       "live review: Tier 5 Sovereign is not given a correction");
   }

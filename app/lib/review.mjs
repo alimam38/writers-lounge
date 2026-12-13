@@ -82,7 +82,7 @@ export function reviewFor(text, answers, rangeLabel, minWords, bible) {
   if (words > hi && hi) correct({ id: "i-long-len", blocks: true, why: `${words} words is above the ${rangeLabel} set in Story settings. Trim toward it.`, source: "Your target range" });
   const opener = recapOpening(paras[0]);
   if (opener) correct({
-    id: "i-recap", span: opener, wrong: opener, right: "open inside the scene", blocks: true,
+    id: "i-recap", blocks: true, // a craft note: no wrong or right, so the rail offers no Fix that would write into the draft
     why: `The episode opens with “${opener}”, a recap of an earlier episode. Listeners are already in the binge; start inside this scene.`,
     source: "Zero-recap rule",
   });

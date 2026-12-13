@@ -3,6 +3,9 @@
 /* Episode ledger. Fully controlled: the parent persists every change. A half-typed
    card stays here; only a complete row is sent to the connector. */
 
+import { STATE_MAX, THREAD_MAX } from "./lib/packet.mjs";
+
+// The text boxes stop at the connector's limits, so a typed row is never too long to send.
 const EMPTY = { states: [], threads: [] };
 
 export function EpisodeLedger({ ledger, episodes, currentId, onChange }) {
@@ -41,7 +44,7 @@ export function EpisodeLedger({ ledger, episodes, currentId, onChange }) {
               <EpisodeField label="True as of" value={row.asOf} episodes={eps} onChange={(v) => editState(index, "asOf", v)} />
               <label className="bible-field">
                 <span>State</span>
-                <textarea className="bible-note" rows={2} placeholder="What is true then" value={row.text ?? ""} onChange={(e) => editState(index, "text", e.target.value)} />
+                <textarea className="bible-note" rows={2} maxLength={STATE_MAX} placeholder="What is true then" value={row.text ?? ""} onChange={(e) => editState(index, "text", e.target.value)} />
               </label>
               <button type="button" className="bible-remove" onClick={() => set({ ...data, states: data.states.filter((_, i) => i !== index) })}>Remove</button>
             </li>
@@ -57,7 +60,7 @@ export function EpisodeLedger({ ledger, episodes, currentId, onChange }) {
             <li key={row.id || "t" + index} className="bible-entry">
               <label className="bible-field">
                 <span>Thread</span>
-                <textarea className="bible-note" rows={2} placeholder="What is still open" value={row.what ?? ""} onChange={(e) => editThread(index, "what", e.target.value)} />
+                <textarea className="bible-note" rows={2} maxLength={THREAD_MAX} placeholder="What is still open" value={row.what ?? ""} onChange={(e) => editThread(index, "what", e.target.value)} />
               </label>
               <EpisodeField label="Opened" value={row.opened} episodes={eps} onChange={(v) => editThread(index, "opened", v)} />
               <EpisodeField label="Due" value={row.due} episodes={eps} allowEmpty onChange={(v) => editThread(index, "due", v)} />

@@ -1,6 +1,6 @@
 // The drafting packet: as of this episode only. Run: npm run test:packet
 import { isDeepStrictEqual } from "node:util";
-import { cleanLedger, ENDING_WORDS, episodePacket, ledgerProblems, sendableLedger } from "./packet.mjs";
+import { cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX } from "./packet.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -62,6 +62,62 @@ check(same(second.plan.idea.title, "The pier"), "the packet carries this episode
 
 const half = sendableLedger({ states: [{ name: "Sera", asOf: "", text: "typing" }, { name: "Sera Voss", asOf: "ep-1", text: "Ready." }], threads: [{ id: "x", what: "", opened: "ep-1" }] }, ids);
 check(half.states.length === 1 && half.states[0].text === "Ready." && half.threads.length === 0, "a half-typed card is left out of what gets stored", show(half));
+
+// ---------- PR 14 review: the link never lets the connector's ledger delete the writer's rows ----------
+const J = (l, i = ids) => JSON.stringify(sendableLedger(l, i));
+const mine = { states: [{ name: "Sera Voss", asOf: "ep-1", text: "Typed before linking." }], threads: [] };
+
+// 1. An older connector (started before the ledger) serves no ledger field. The PR read that as an empty ledger
+// (s.ledger ?? empty), which replaced the writer's rows on the first adopt.
+check(connectorLedger({ version: 3, episodes: [] }) === undefined && same(connectorLedger({ ledger: null }), { states: [], threads: [] }) && same(connectorLedger({ ledger: mine }), mine),
+  "review 1: a body with no ledger field leaves the browser's ledger alone (undefined); null is an empty stored ledger", show(connectorLedger({ version: 3 })));
+
+// 2. First link, or a reload: no record of what the connector had. The PR's rule (unsent only when a record exists)
+// let the connector's ledger replace rows typed before linking or in the quiet window before a reload.
+const prRule = ({ mine: m, had }) => typeof had === "string" && m !== had;
+const empty = EMPTY_LEDGER_JSON;
+check(prRule({ mine: J(mine), had: undefined }) === false && ledgerUnsent({ mine: J(mine), had: undefined, theirs: empty }) === true,
+  "review 2: with no record, the writer's non-empty ledger is unsent and kept (the PR's rule let the connector's empty one replace it)");
+check(ledgerUnsent({ mine: J(mine), had: undefined, theirs: J(mine) }) === false && ledgerUnsent({ mine: empty, had: undefined, theirs: J(mine) }) === false,
+  "review 2: with no record, an equal ledger or an empty browser ledger takes the connector's");
+check(ledgerUnsent({ mine: J(mine), had: empty, theirs: empty }) === true && ledgerUnsent({ mine: J(mine), had: J(mine), theirs: empty }) === false,
+  "review 2: with a record, a change since the last send is unsent; no change takes the connector's (another tab removed the row)");
+
+// 2b. The connector file rebuilt (blank, version 0) or gone back: this browser's record says the connector had the
+// writer's rows, so with the record kept they would be replaced by its empty ledger. The link drops the record then.
+check(ledgerUnsent({ mine: J(mine), had: J(mine), theirs: empty }) === false && ledgerUnsent({ mine: J(mine), had: undefined, theirs: empty }) === true,
+  "review 2b: against a rebuilt connector the kept record would let its empty ledger win; with the record dropped the writer's rows go across");
+
+// 3. A row naming an episode the connector does not have (restored away, removed in another browser, kept only here).
+// The PR sent it, the connector refused the whole PUT (400) every turn, and the writer's words never went across.
+const docIds = ["ep-1", "ep-2", "ep-3"];
+const withGone = { states: [{ name: "Sera Voss", asOf: "ep-3", text: "Spent." }, { name: "Mara", asOf: "ep-1", text: "On the pier." }], threads: [] };
+check(ledgerProblems(sendableLedger(withGone, docIds), ["ep-1", "ep-2"]).length > 0,
+  "review 3: the PR's ids (every browser episode) put an ep-3 row in the PUT, which the connector refuses whole");
+const putIds = ledgerIds(docIds, ["ep-1", "ep-2"]);
+check(same(putIds, ["ep-1", "ep-2"]) && ledgerProblems(sendableLedger(withGone, putIds), ["ep-1", "ep-2"]).length === 0 && sendableLedger(withGone, putIds).states.length === 1,
+  "review 3: ledgerIds keeps only episodes the connector has, so the PUT is accepted and the ep-3 row is held back", show(putIds));
+check(same(ledgerIds(docIds, ["ep-1"], { add: ["ep-2"], drop: ["ep-1"] }), ["ep-2"]) && same(ledgerIds(docIds, null), docIds),
+  "review 3: episodes this PUT sends count, episodes it removes do not; before any read every browser episode counts");
+
+// 4. Rows the link does not send (half-typed, over the limit, a repeat, naming an episode the connector lacks) were
+// deleted from the browser the next time the connector's ledger arrived (the page kept half-typed cards only).
+const long = "x".repeat(STATE_MAX + 1);
+const local = {
+  states: [{ name: "Sera Voss", asOf: "ep-1", text: "Kinetic Pulse fired." }, { name: "Theo", asOf: "ep-1", text: long }, { name: "Sera Voss", asOf: "ep-1", text: "A second note." }, { name: "Sera Voss", asOf: "ep-3", text: "Spent." }, { name: "", asOf: "ep-1", text: "" }],
+  threads: [{ id: "t1", what: "Who holds the key", opened: "ep-1", due: null, closed: "" }, { id: "t2", what: "", opened: "ep-1" }],
+};
+const remote = sendableLedger(local, ["ep-1", "ep-2"]);
+const prPage = { states: [...remote.states, ...local.states.filter((r) => !(r.name || "").trim() || !(r.text || "").trim() || !r.asOf)], threads: [...remote.threads, ...local.threads.filter((r) => !(r.what || "").trim() || !r.opened)] };
+const merged = mergeLedgerIn(local, remote, ["ep-1", "ep-2"]);
+check(prPage.states.length === 2 && !prPage.states.some((r) => r.text === long || r.asOf === "ep-3" || r.text === "A second note."),
+  "review 4: the PR's page merge deleted the long row, the repeat and the ep-3 row", show(prPage.states.map((r) => r.text.slice(0, 12))));
+check(merged.states.length === 5 && merged.states.some((r) => r.text === long) && merged.states.some((r) => r.asOf === "ep-3") && merged.states.some((r) => r.text === "A second note.") && merged.threads.length === 2,
+  "review 4: mergeLedgerIn keeps every row the connector never had, and does not double the ones it has", show(merged));
+check(same(mergeLedgerIn(merged, remote, ["ep-1", "ep-2"]), merged),
+  "review 4: taking the same connector ledger again changes nothing (no growth on each poll)");
+const removedThere = mergeLedgerIn({ states: [{ name: "Mara", asOf: "ep-1", text: "On the pier." }], threads: [] }, { states: [], threads: [] }, ["ep-1"]);
+check(removedThere.states.length === 0, "review 4: a sent row the connector no longer has (removed in another tab) is removed here too");
 
 check(episodePacket(series, "missing") === null, "an episode the series does not have has no packet");
 check(episodePacket({ episodes: series.episodes }, "ep-2").state.length === 0 && episodePacket({ episodes: series.episodes }, "ep-2").threads.length === 0,

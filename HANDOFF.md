@@ -31,13 +31,13 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `docs/` and any `.md` you name; needs Vale installed, else says so and exits 0 |
-| `test:mcp` | Connector, episodes and restore: 146 checks (one SKIP with no network is possible) |
+| `test:mcp` | Connector, episodes, restore and the ledger: 151 checks (one SKIP with no network is possible) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
 | `test:eval` | Eval scorer: 155 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
-| `test:packet` | Episode packet and ledger: 13 |
+| `test:packet` | Episode packet and ledger, including the link's ledger rules: 25 |
 | `test:store` | Browser storage registry: 63 |
 | `test:backup` | Backup files and restore diff: 56 |
 | `test:series` | Episodes document, its migration and the link merge: 87 |

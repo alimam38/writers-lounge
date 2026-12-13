@@ -23,6 +23,7 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 ## decisions
 
 - [[0001-rule-of-truth-for-series-data]] -- which copy of the series is the record (browser or connector), backups as the recovery path, and RESTORE for connector restores. Index: docs/decisions/README.md.
+- [[0002-publish-gate-ledger]] -- the episode ledger (STATE tab) as an additive series field that rides the version and hash, outside restore, and what a rebuilt connector file loses.
 
 ## reference
 

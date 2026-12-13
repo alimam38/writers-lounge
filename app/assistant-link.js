@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { KEYS, write } from "./store.js";
 import { boardKey } from "./lib/store-core.mjs";
 import { projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, episodeFp, linkUrlFrom, LINK_URL as CONNECTOR_URL } from "./lib/link-merge.mjs";
-import { sendableLedger } from "./lib/packet.mjs";
+import { sendableLedger, connectorLedger, ledgerUnsent, ledgerIds } from "./lib/packet.mjs";
 
 // The editor's side of the Storyline connector. When the writer switches it on, the editor and the connector (started
 // by their AI assistant) keep one copy of the series in step. One loop does both directions, so they never cross.
@@ -111,8 +111,9 @@ const UNSENT = "\u0000unsent"; // never equals JSON text, so the next turn sends
 // knows: drJ, the draft request; boardJ, the storyboard (boardKey); plans, each episode's plan by id; eps, each
 // episode's fingerprint by id (lib/link-merge.mjs episodeFp; null before the first link); kept, the episodes the
 // connector dropped that are kept here; seen, { id, fp }: the open episode as the episodes document stored it when the
-// record was written (lib/link-merge.mjs openOnConnect heldSeen). A record from the phase-1 link (planJ for episode 1,
-// no eps) still reads.
+// record was written (lib/link-merge.mjs openOnConnect heldSeen); ledgerJ, the episode ledger as last sent or taken
+// (sendable rows as JSON text, or UNSENT), so a reload can tell the writer's unsent ledger rows from the connector's.
+// A record from the phase-1 link (planJ for episode 1, no eps) still reads.
 const SYNC_KEY = KEYS.linkSync;
 function loadSync() {
   try {
@@ -123,11 +124,12 @@ function loadSync() {
       plans: v.plans && typeof v.plans === "object" ? v.plans : {}, planJ1: typeof v.planJ === "string" ? v.planJ : undefined,
       eps: v.eps && typeof v.eps === "object" ? v.eps : null, kept: Array.isArray(v.kept) ? v.kept : [],
       seen: v.seen && typeof v.seen === "object" && typeof v.seen.id === "string" && typeof v.seen.fp === "number" ? v.seen : null,
+      ledgerJ: typeof v.ledgerJ === "string" ? v.ledgerJ : undefined,
     };
   } catch { return null; }
 }
 function saveSync(v) {
-  write(SYNC_KEY, { drJ: v.drJ, ...(typeof v.boardJ === "string" ? { boardJ: v.boardJ } : {}), plans: v.plans || {}, eps: v.eps || null, kept: v.kept || [], ...(v.seen ? { seen: v.seen } : {}) });
+  write(SYNC_KEY, { drJ: v.drJ, ...(typeof v.boardJ === "string" ? { boardJ: v.boardJ } : {}), plans: v.plans || {}, eps: v.eps || null, kept: v.kept || [], ...(v.seen ? { seen: v.seen } : {}), ...(typeof v.ledgerJ === "string" ? { ledgerJ: v.ledgerJ } : {}) });
 }
 // A bookkeeping record with some episodes forgotten (a remove that landed).
 const forget = (base, ids) => { const B = { ...(base || {}) }; for (const id of ids || []) delete B[id]; return B; };
@@ -177,7 +179,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       const e = (docEps() || []).find((x) => x.id === openId);
       return e ? { id: openId, fp: episodeFp({ title: T(e.title), text: e.text }) } : null;
     };
-    const record = () => ({ drJ: synced.current.drJ, boardJ: synced.current.boardJ, plans: { ...(synced.current.plans || {}), [openId]: synced.current.planJ }, eps: synced.current.eps, kept: synced.current.kept, seen: seenNow() });
+    const record = () => ({ drJ: synced.current.drJ, boardJ: synced.current.boardJ, plans: { ...(synced.current.plans || {}), [openId]: synced.current.planJ }, eps: synced.current.eps, kept: synced.current.kept, seen: seenNow(), ledgerJ: synced.current.ledgerJ });
     const persist = () => saveSync(record());
     const openItem = (local, withPlan) => ({ id: openId, title: T(local.title), text: local.text, ...(withPlan ? { plan: local.plan ?? null } : {}) });
     const itemsFor = (ids, list) => ids.map((id) => list.find((e) => e.id === id)).filter(Boolean).map((e) => ({ id: e.id, title: e.title, text: e.text }));
@@ -187,13 +189,21 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
     const unsentBible = () => !!synced.current && !sameBible(latest.current.bible, synced.current.bible);
     // Likewise the writer's draft request (or their cancel) that hasn't gone across wins over the connector's.
     const unsentRequest = () => !!synced.current && asJson(latest.current.draftRequest) !== synced.current.drJ;
-    const episodeIds = () => {
+    // The episodes a ledger row may name when sent: the browser's that the connector has (as last read) or is being
+    // sent, minus any this PUT removes (lib/packet.mjs ledgerIds). A row naming another episode stays in the browser,
+    // so the connector never refuses a whole PUT, the writer's words with it, for one ledger row.
+    const episodeIds = (add = [], drop = []) => {
       const list = docEps();
-      if (list && list.length) return list.map((e) => e.id);
-      return openId ? [openId] : [];
+      const doc = list && list.length ? list.map((e) => e.id) : openId ? [openId] : [];
+      return ledgerIds(doc, remoteEps.current ? remoteEps.current.map((e) => e.id) : null, { add: [openId, ...add], drop });
     };
     const ledgerJson = (value, ids) => JSON.stringify(sendableLedger(value, ids || episodeIds()));
-    const unsentLedger = () => !!synced.current && typeof synced.current.ledgerJ === "string" && ledgerJson(latest.current.ledger) !== synced.current.ledgerJ;
+    // The connector's ledger as JSON text, or undefined when its body has no ledger (a connector older than the ledger).
+    // Read under the same episodes as the writer's, so a row the browser cannot send is never counted as a difference.
+    const theirsJson = (s) => { const L = connectorLedger(s); return L === undefined ? undefined : ledgerJson(L); };
+    // The writer's ledger holds rows the connector has not had (lib/packet.mjs ledgerUnsent): then the connector's
+    // does not replace it, and the next turn sends it.
+    const unsentLedger = (theirs) => !!synced.current && ledgerUnsent({ mine: ledgerJson(latest.current.ledger), had: synced.current.ledgerJ, theirs });
     // The writer's board is unsent when it has answers, differs from the incoming one, and is not the board the
     // connector last had. With no record of that (a first link), any differing board of the writer's counts.
     const unsentBoard = (incoming) => {
@@ -202,10 +212,12 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       const had = synced.current || loadSync();
       return !(had && typeof had.boardJ === "string") || had.boardJ !== mine;
     };
+    // ledger: the connector's (left out while the writer has unsent rows, or when the connector has no ledger field);
+    // ledgerIds: the episodes the link sends rows for, so the page keeps every other row (lib/packet.mjs mergeLedgerIn).
     const taken = (s, keepBible, keepRequest, boardUnsent = false, keepLedger = false) => ({
       ...s, plan: undefined, bible: keepBible ? undefined : s.bible,
       draftRequest: keepRequest ? undefined : s.draftRequest ?? null,
-      ledger: keepLedger ? undefined : (s.ledger ?? { states: [], threads: [] }),
+      ledger: keepLedger ? undefined : connectorLedger(s), ledgerIds: episodeIds(),
       boardUnsent,
     });
 
@@ -247,10 +259,11 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
 
     const adopt = (s, keepRequest = unsentRequest()) => {
       const keepBible = unsentBible();
-      const keepLedger = unsentLedger();
+      const theirs = theirsJson(s);
+      const keepLedger = unsentLedger(theirs);
       const boardUnsent = unsentBoard(s.board);
       const prev = synced.current || {};
-      synced.current = { ...prev, text: s.text, title: s.title, bible: cleanBible(s.bible), planJ: prev.planJ, drJ: keepRequest ? prev.drJ : asJson(s.draftRequest), boardJ: boardKey(s.board), ledgerJ: keepLedger ? prev.ledgerJ : ledgerJson(s.ledger, (s.episodes || []).map((e) => e.id)) };
+      synced.current = { ...prev, text: s.text, title: s.title, bible: cleanBible(s.bible), planJ: prev.planJ, drJ: keepRequest ? prev.drJ : asJson(s.draftRequest), boardJ: boardKey(s.board), ledgerJ: keepLedger || theirs === undefined ? prev.ledgerJ : theirs };
       synced.current.eps = { ...(synced.current.eps || {}), [openId]: episodeFp(s) };
       persist();
       version.current = s.version;
@@ -275,18 +288,22 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       const had = inMemory || loadSync(); // after a reload, what this browser recorded the connector had
       const planHad = inMemory && inMemory.planJ !== undefined ? inMemory.planJ
         : had ? (had.plans && had.plans[openId] !== undefined ? had.plans[openId] : list[0] && list[0].id === openId ? had.planJ1 : undefined) : undefined;
-      if (!inMemory) synced.current = { text: undefined, title: undefined, bible: [], planJ: undefined, drJ: had ? had.drJ : asJson(null), boardJ: had ? had.boardJ : undefined, plans: had ? had.plans : {}, eps: had ? had.eps : null, kept: had ? had.kept : [] };
+      if (!inMemory) synced.current = { text: undefined, title: undefined, bible: [], planJ: undefined, drJ: had ? had.drJ : asJson(null), boardJ: had ? had.boardJ : undefined, plans: had ? had.plans : {}, eps: had ? had.eps : null, kept: had ? had.kept : [], ledgerJ: had ? had.ledgerJ : undefined };
       // The plan and the draft request. The writer's goes across (on the next turn, by step) if it moved since the
       // editor last had the connector's, or, with no record, if they have one at all; otherwise the connector's
       // stands: a plan the co-writer revised, or a request it fulfilled (null) while the link was off.
       const sendPlan = asJson(local.plan) !== asJson(P.plan) && (planHad !== undefined ? planHad !== asJson(local.plan) : local.plan != null);
       const sendRequest = asJson(local.draftRequest) !== asJson(s.draftRequest) && (had ? had.drJ !== asJson(local.draftRequest) : local.draftRequest != null)
         && !(s.draftRequest == null && staleRequest(local.draftRequest)); // stale and the connector has none: dropped, not sent
-      const emptyLedger = JSON.stringify({ states: [], threads: [] });
+      // The ledger: the writer's goes across when it has rows the connector has not had (with no record, when it has
+      // any and they differ from the connector's); otherwise the connector's stands. A connector that starts blank or
+      // went back (its file rebuilt, restored or edited by hand) is not the file this browser's record describes, so
+      // the record is dropped and the writer's rows go across, as their words do.
+      if (s.version === 0 || pre) synced.current.ledgerJ = undefined;
       const mineLedger = ledgerJson(local.ledger);
-      const theirLedger = ledgerJson(s.ledger, (s.episodes || []).map((e) => e.id));
-      const hadLedger = synced.current.ledgerJ;
-      const sendLedger = hadLedger === undefined ? mineLedger !== theirLedger && mineLedger !== emptyLedger : mineLedger !== hadLedger;
+      const theirLedger = theirsJson(s);
+      // Only with the episodes document readable: otherwise every row of another episode would look removed.
+      const sendLedger = !!(docEps() || []).length && ledgerUnsent({ mine: mineLedger, had: synced.current.ledgerJ, theirs: theirLedger });
       // A browser that starts empty, linking for the first time to a connector with episodes: take the connector's
       // episodes and drop the blank one (lib/link-merge.mjs blankStart), then open the connector's current episode.
       // Nothing is sent. If the document refuses, the usual first link below goes ahead (the blank one is sent).
@@ -308,7 +325,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       const settle = (sentLedger) => {
         synced.current.planJ = sendPlan ? UNSENT : asJson(local.plan);
         synced.current.drJ = sendRequest ? UNSENT : asJson(s.draftRequest);
-        synced.current.ledgerJ = sentLedger ? mineLedger : (sendLedger ? UNSENT : theirLedger);
+        synced.current.ledgerJ = sentLedger ? sentLedger : sendLedger ? UNSENT : theirLedger ?? synced.current.ledgerJ;
         persist();
       };
       if (decision.mode === "send") {
@@ -320,21 +337,22 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
         const theirs = cleanBible(s.bible);
         const sendBible = mine.length > 0 || theirs.length === 0;
         const sentItems = [openItem(local, false), ...others];
+        const ledgerOut = sendLedger ? sendableLedger(local.ledger, episodeIds(sentItems.map((e) => e.id), m.remove)) : null;
         const { status: code, data } = await putSeries({
           base_version: s.version, ...(rekey ? { rekey } : {}), episodes: sentItems, ...(m.order ? { order: m.order } : {}), ...(m.remove.length ? { remove: m.remove } : {}),
           currentEpisodeId: openId, board: s.version === 0 ? local.board || undefined : undefined, bible: sendBible ? mine : undefined,
-          ...(sendLedger ? { ledger: sendableLedger(local.ledger, episodeIds()) } : {}),
+          ...(ledgerOut ? { ledger: ledgerOut } : {}),
         });
         if (code !== 200) throw new Error(`link ${code}`);
         version.current = data.version;
         hash.current = data.hash || null;
         needFull.current = true;
         synced.current = { ...synced.current, ...sent, bible: sendBible ? mine : theirs, boardJ: boardKey(s.version === 0 && local.board ? local.board : s.board), eps: forget(baseAfterSend(m.base, sentItems), m.remove), kept: (synced.current.kept || []).filter((id) => id !== openId) };
-        settle(sendLedger);
+        settle(ledgerOut && JSON.stringify(ledgerOut));
         // The writer's words win here, but whatever else the connector holds is pulled in: the co-writer's review of
         // this episode, the canon when the writer has none, and the draft request when the writer has nothing newer.
         const request = sendRequest ? {} : { draftRequest: s.draftRequest ?? null };
-        const ledgerIn = sendLedger ? {} : { ledger: s.ledger ?? { states: [], threads: [] } };
+        const ledgerIn = sendLedger || theirLedger === undefined ? {} : { ledger: connectorLedger(s), ledgerIds: episodeIds() };
         cb.current.ingest(sendBible ? { aiReview: P.aiReview, ...request, ...ledgerIn } : { bible: s.bible, aiReview: P.aiReview, ...request, ...ledgerIn });
         const count = (docEps() || []).length;
         cb.current.notice(P.openMissing && !m.first ? "This episode was not in your assistant's series, so it was sent to it."
@@ -363,12 +381,12 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       const bibleChanged = !sameBible(mine, synced.current.bible);
       const planChanged = asJson(local.plan) !== synced.current.planJ;
       const requestChanged = asJson(local.draftRequest) !== synced.current.drJ;
-      const mineLedger = ledgerJson(local.ledger);
-      const ledgerChanged = typeof synced.current.ledgerJ === "string" && mineLedger !== synced.current.ledgerJ;
       const openDirty = local.text !== synced.current.text || T(local.title) !== synced.current.title;
       // Other episodes to send (changed in another tab, removed or reordered on the series map), against the
       // connector's list as last read.
       const list = docEps();
+      // The ledger goes only with the episodes document readable: otherwise every row of another episode would look removed.
+      const ledgerChanged = !!(list && list.length) && ledgerUnsent({ mine: ledgerJson(local.ledger), had: synced.current.ledgerJ });
       const m = list && remoteEps.current ? mergeEpisodesFromConnector({ local: list, remote: remoteEps.current, openId, base: synced.current.eps, kept: synced.current.kept || [] }) : null;
       const othersDirty = !!m && (m.push.length > 0 || m.remove.length > 0 || !!m.order);
       const dirty = !local.paused && (openDirty || bibleChanged || planChanged || requestChanged || ledgerChanged || othersDirty);
@@ -377,10 +395,11 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
         const sent = { text: local.text, title: T(local.title) };
         const others = m ? itemsFor(m.push, list) : [];
         const sentItems = [openItem(local, planChanged), ...others];
+        const ledgerOut = ledgerChanged ? sendableLedger(local.ledger, episodeIds(sentItems.map((e) => e.id), m ? m.remove : [])) : null;
         const { status: code, data } = await putSeries({
           base_version: version.current, episodes: sentItems, ...(m && m.order ? { order: m.order } : {}), ...(m && m.remove.length ? { remove: m.remove } : {}),
           currentEpisodeId: openId, bible: bibleChanged ? mine : undefined,
-          ...(ledgerChanged ? { ledger: sendableLedger(local.ledger, episodeIds()) } : {}),
+          ...(ledgerOut ? { ledger: ledgerOut } : {}),
           draftRequest: requestChanged ? local.draftRequest ?? null : undefined, // null cancels the request
         });
         if (code === 200) {
@@ -388,7 +407,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
           // Only what was sent (and removed) moves in the bookkeeping: the merge here is for sending, and anything it
           // would adopt is mergeOthers' to apply on a read.
           const eps = forget(baseAfterSend(synced.current.eps, sentItems), m ? m.remove : []);
-          synced.current = { ...synced.current, ...sent, bible: mine, planJ: asJson(local.plan), drJ: asJson(local.draftRequest), ledgerJ: mineLedger, eps, kept: (synced.current.kept || []).filter((id) => id !== openId) };
+          synced.current = { ...synced.current, ...sent, bible: mine, planJ: asJson(local.plan), drJ: asJson(local.draftRequest), ledgerJ: ledgerOut ? JSON.stringify(ledgerOut) : synced.current.ledgerJ, eps, kept: (synced.current.kept || []).filter((id) => id !== openId) };
           persist();
           return;
         }
@@ -406,10 +425,11 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
           // again on this version next turn. Nothing into Notes.
           const keepBible = unsentBible();
           const keepRequest = unsentRequest();
-          const keepLedger = unsentLedger();
+          const theirs = theirsJson(D);
+          const keepLedger = unsentLedger(theirs);
           const boardUnsent = unsentBoard(D.board);
           const prev = synced.current;
-          synced.current = { ...prev, text: D.text, title: D.title, bible: cleanBible(D.bible), drJ: keepRequest ? prev.drJ : asJson(D.draftRequest), boardJ: boardKey(D.board) };
+          synced.current = { ...prev, text: D.text, title: D.title, bible: cleanBible(D.bible), drJ: keepRequest ? prev.drJ : asJson(D.draftRequest), boardJ: boardKey(D.board), ledgerJ: keepLedger || theirs === undefined ? prev.ledgerJ : theirs };
           persist();
           version.current = D.version;
           hash.current = D.hash || null;
