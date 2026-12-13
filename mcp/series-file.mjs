@@ -1,10 +1,10 @@
 // The connector's series file with many episodes: the rules, with no file access. Pure, so mcp/test.mjs tests every
 // function directly; mcp/storyline-mcp.mjs reads and writes the file.
 //
-// The file: { version, updated, by, board, bible, episodes: [episode...], currentEpisodeId, draftRequest, history,
-// migratedAt? }. An episode is { id, title, text, plan, aiReview, createdAt, updatedAt, provisional? }. board, bible,
-// version, history and draftRequest are the series'; the draft request names its episode (episodeId). Status stays in
-// the browser: the co-writer never publishes.
+// The file: { version, updated, by, board, bible, episodes: [episode...], currentEpisodeId, draftRequest, ledger?,
+// history, migratedAt? }. An episode is { id, title, text, plan, aiReview, createdAt, updatedAt, provisional? }. board,
+// bible, version, history, draftRequest and ledger are the series'; the draft request names its episode (episodeId).
+// Status stays in the browser: the co-writer never publishes.
 //
 // A file saved before episodes (title, text, plan and aiReview at the top) is "flat". migrateFlat turns it into one
 // episode with a generated id. That episode, and the one a blank series starts with, is provisional: the connector made
