@@ -18,7 +18,9 @@
     "test:packet": "node app/lib/packet.test.mjs",
     "test:store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/store.test.mjs",
     "test:backup": "node app/lib/backup.test.mjs",
-    "test:series": "node app/lib/series-doc.test.mjs"
+    "test:series": "node app/lib/series-doc.test.mjs",
+    "test:contest": "node app/lib/contest.test.mjs",
+    "test:schedule": "node app/lib/schedule.test.mjs"
   },
   "engines": {
     "node": ">=20"

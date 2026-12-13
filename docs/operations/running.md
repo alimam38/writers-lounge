@@ -63,6 +63,8 @@ Plus the **test gates** that prove a change is sound.
   | `test:store` | `node app/lib/store.test.mjs` | Browser storage registry and write checks. |
   | `test:backup` | `node app/lib/backup.test.mjs` | Backup file builder, reader and restore diff checks. |
   | `test:series` | `node app/lib/series-doc.test.mjs` | Episodes document and its migration. |
+  | `test:contest` | `node app/lib/contest.test.mjs` | Contest Brief defaults, validation and summary ([[contest-brief]]). |
+  | `test:schedule` | `node app/lib/schedule.test.mjs` | 100K scheduler: episodes, pace, milestones, pace status ([[contest-brief]]). |
 
 ## 1. The studio (browser app)
 
@@ -387,6 +389,8 @@ npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
 npm run test:packet   # 13 checks on the episode packet and ledger shape
+npm run test:contest  # 64 checks on the Contest Brief record and validator
+npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run build         # must exit 0
 ```
 

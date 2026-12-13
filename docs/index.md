@@ -13,6 +13,7 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 
 - [[episode-architecture]] -- serialized episode skeleton, micro-beat cadence, and anti-recap guardrails.
 - [[dopamine-and-stakes]] -- high-contrast power hierarchies, earned payoffs, and system consequence rules.
+- [[contest-brief]] -- a writing contest as a checked record, and the 100K scheduler that plans episodes, pace and milestones from it.
 
 ## architecture
 
