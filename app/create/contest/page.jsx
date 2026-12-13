@@ -58,8 +58,10 @@ export default function ContestPage() {
     setNote("Saved. The dashboard card now shows this brief.");
   };
 
-  const onClear = () => {
-    if (!confirmClear) { setConfirmClear(true); setNote(""); return; }
+  // Clear is two steps on two different buttons: the first click disables Clear (so a double-click lands on a dead
+  // button) and shows "Yes, clear it" and "Keep it"; only "Yes, clear it" removes the key.
+  const onClear = () => { setConfirmClear(true); setNote(""); };
+  const onYesClear = () => {
     setConfirmClear(false);
     if (!write(KEYS.contest, null)) { setNote("Not cleared: this browser refused to remove the brief."); return; }
     setSaved(null);
@@ -160,7 +162,8 @@ export default function ContestPage() {
 
             <div className="cb-actions">
               <button type="submit" className="dash-go">Save brief</button>
-              <button type="button" className={"cb-clear" + (confirmClear ? " armed" : "")} onClick={onClear}>{confirmClear ? "Click again to clear" : "Clear brief"}</button>
+              <button type="button" className="cb-clear" onClick={onClear} disabled={confirmClear}>Clear brief</button>
+              {confirmClear && <button type="button" className="cb-clear armed" onClick={onYesClear}>Yes, clear it</button>}
               {confirmClear && <button type="button" className="cb-clear" onClick={() => setConfirmClear(false)}>Keep it</button>}
             </div>
             <p className="cb-note" role="status">{note}</p>

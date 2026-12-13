@@ -6,7 +6,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { createBrief, validateBrief } from "./contest.mjs";
 import { validateDoc } from "./series-doc.mjs";
-import { briefCard, publishedFrom, localDate, formFromBrief, briefInputFromForm, rubricItem, TITLE, NO_BRIEF, BAD_BRIEF, NOTHING_PUBLISHED } from "./brief-card.mjs";
+import { briefCard, publishedFrom, localDate, formFromBrief, briefInputFromForm, rubricItem, TITLE, NO_BRIEF, BAD_BRIEF, NOTHING_PUBLISHED, NO_WORDS_YET, NO_START } from "./brief-card.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -28,6 +28,7 @@ const words = (n) => Array.from({ length: n }, () => "word").join(" ");
 const ep = (id, n, status = "draft", publishedAt = null) => ({ id, title: "", text: words(n), status: { status, publishedAt }, plan: null, beat: "", arc: 0, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" });
 const doc = (...episodes) => ({ schema: 2, episodes, currentEpisodeId: episodes[0].id, migratedAt: null });
 const card = (series, today = "2026-12-04", b = B) => briefCard({ brief: b, series, today });
+const noOpensBrief = () => brief({ dates: { joinBy: DATES.joinBy, wordsBy: DATES.wordsBy } });
 const text = (c) => c.lines.join(" ") + " " + (c.pace ? c.pace.message : "") + " " + c.problems.join(" ");
 
 try {
@@ -100,6 +101,28 @@ try {
   const one = card(doc(ep("e1", 98350, "published", noon("2026-11-01"))), "2027-01-28");
   check(one.lines.some((l) => l.includes("1 day left, about 1 episode and 1,650 words a day.")), "one day and one episode read in the singular", show(one.lines));
 
+  // ---------- before the contest opens ----------
+  // 1 Oct 2026, opening 29 Oct: the first line is the rate from the opening day (92 days to 29 Jan), not from today.
+  const preOpen = card(doc(ep("e1", 0)), "2026-10-01");
+  check(preOpen.lines.includes("Joining on opening day (29 Oct 2026): 92 days left, about 0.7 episodes and 1,087 words a day.") && !preOpen.lines.some((l) => l.startsWith("Joining today")),
+    "before the contest opens the first join line is the opening day's rate, labelled as such, not 'Joining today'", show(preOpen.lines));
+  check(preOpen.lines.some((l) => l.startsWith("Joining on the last day (29 Dec 2026): 31 days left")), "before the opening the last-day line is still shown", show(preOpen.lines));
+  const onOpen = card(doc(ep("e1", 0)), "2026-10-29");
+  check(onOpen.lines.some((l) => l.startsWith("Joining today (29 Oct 2026): 92 days left")) && !onOpen.lines.some((l) => l.startsWith("Joining on opening day")),
+    "on the opening day itself the line is 'Joining today'", show(onOpen.lines));
+  check(card(doc(ep("e1", 0)), "2026-10-01", noOpensBrief()).lines.some((l) => l.startsWith("Joining today (1 Oct 2026)")), "a brief with no opening date keeps 'Joining today'");
+
+  // ---------- rounding: words a day round up, episodes a day never read 0 ----------
+  const nearly = card(doc(ep("e1", 99900, "published", noon("2026-11-01"))));
+  check(nearly.lines.includes("100 words to go: about 1 episode of 1,650 words.")
+    && nearly.lines.includes("Joining today (4 Dec 2026): 56 days left, about 0.1 episodes and 2 words a day.")
+    && nearly.lines.includes("Joining on the last day (29 Dec 2026): 31 days left, about 0.1 episodes and 4 words a day."),
+    "with 100 words left the rates are 'about 0.1 episodes' and the words a day round up (2 and 4), never 0", show(nearly.lines));
+  check(!/about 0 episodes|\b0 words a day/.test(nearly.lines.join(" ")), "no join line says 'about 0 episodes' or '0 words a day' while words remain");
+  const fewer = card(doc(ep("e1", 99999, "published", noon("2026-11-01"))));
+  check(fewer.lines.includes("1 word to go: about 1 episode of 1,650 words.") && fewer.lines.some((l) => /^Joining today .*about 0\.1 episodes and 1 word a day\.$/.test(l)),
+    "one word left still shows a rate of at least 0.1 episodes and 1 word a day, in the singular", show(fewer.lines));
+
   // ---------- closed, and met ----------
   const closed = card(started(30000), "2027-02-01");
   check(closed.state === "ok" && closed.pace === null && closed.lines[closed.lines.length - 1] === "The words were due on 29 Jan 2027; this contest has closed."
@@ -114,8 +137,13 @@ try {
   check(noStart.state === "ok" && noStart.pace === null && noStart.lines.includes(NOTHING_PUBLISHED),
     "with no opening date and nothing published, the card says pace shows after the first published episode", show(noStart.lines));
   const legacyPublished = card(doc(ep("e1", 2000, "published", null)), "2026-12-04", noOpens);
-  check(legacyPublished.pace === null && legacyPublished.lines.includes("Pace shows once the brief has an opening date or your first episode is published."),
-    "a published episode with no time (migrated) gives no start either", show(legacyPublished.lines));
+  check(legacyPublished.pace === null && legacyPublished.lines.includes("Pace shows once the brief has an opening date or a published episode carries its publish date.") && NO_START === "Pace shows once the brief has an opening date or a published episode carries its publish date.",
+    "a published episode with no publish date (migrated) and no opening date gives no start either, and says what is missing", show(legacyPublished.lines));
+  check(!legacyPublished.lines.includes(NOTHING_PUBLISHED), "an episode that is published is never called nothing published", show(legacyPublished.lines));
+  // Published episodes that hold no words: not "nothing published", and no pace.
+  const hollow = card(doc(ep("e1", 0, "published", noon("2026-11-01"))));
+  check(hollow.pace === null && hollow.lines.includes("Your published episodes hold no words yet. Pace shows after the first published words.") && NO_WORDS_YET === "Your published episodes hold no words yet. Pace shows after the first published words." && !hollow.lines.includes(NOTHING_PUBLISHED),
+    "a published episode with no words says the published episodes hold no words, not that nothing is published, and gives no pace", show(hollow.lines));
   const fromFirst = card(started(30000), "2026-12-04", noOpens);
   check(fromFirst.pace && fromFirst.pace.status === "behind", "with no opening date, the first published episode starts the line", show(fromFirst.pace));
   const badToday = card(started(30000), "4 Dec");

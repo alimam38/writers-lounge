@@ -5,7 +5,7 @@
 // Concept page: docs/concepts/contest-brief.md. Plan: docs/plans/2026-12-13-contest-brief-card/plan.md.
 
 import { validateBrief, briefSummary, readableDate, groupDigits, RUBRIC_LAYOUTS, DEFAULT_EPISODE_WORDS } from "./contest.mjs";
-import { planSchedule, paceStatus } from "./schedule.mjs";
+import { planSchedule, paceStatus, daysBetween } from "./schedule.mjs";
 import { summarize } from "./series-doc.mjs";
 
 const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -17,6 +17,8 @@ export const TITLE = "Contest brief";
 export const NO_BRIEF = "No contest brief yet.";
 export const BAD_BRIEF = "The saved brief has problems. Open it to fix them.";
 export const NOTHING_PUBLISHED = "Nothing published yet. Pace shows after the first published episode.";
+export const NO_WORDS_YET = "Your published episodes hold no words yet. Pace shows after the first published words.";
+export const NO_START = "Pace shows once the brief has an opening date or a published episode carries its publish date.";
 
 // The local calendar date of a Date as YYYY-MM-DD (not toISOString, which is UTC: a writer at 11 pm would see
 // tomorrow). The page builds today with it; publishedAt times are read with it too.
@@ -43,26 +45,40 @@ export function publishedFrom(series, brief) {
 }
 
 // The pace lines: what is left, the rate for joining today and for joining on the last join day (the roadmap's card
-// shows both), or that the contest has closed.
-function planLines(plan, brief) {
-  const { joinBy, wordsBy } = brief.dates;
+// shows both), or that the contest has closed. Before the contest opens, the first line is the rate from the opening
+// day, not from today: nobody can start writing for the contest earlier.
+function planLines(plan, brief, today) {
+  const { opens, joinBy, wordsBy } = brief.dates;
   if (plan.closed) return [`The words were due on ${readableDate(wordsBy)}; this contest has closed.`];
   if (plan.remainingWords === 0) return [`The ${groupDigits(plan.wordTarget)}-word target is met.`];
-  const rate = (p) => `about ${p.episodesPerDay} ${p.episodesPerDay === 1 ? "episode" : "episodes"} and ${groupDigits(p.wordsPerDay)} words a day`;
+  // Words a day round up and episodes a day show one decimal with a floor of 0.1, so words left never read as
+  // "0 words a day" or "about 0 episodes".
+  const from = (date) => {
+    const n = daysBetween(date, wordsBy);
+    const span = Math.max(n, 1);
+    return { date, days: n, episodesPerDay: Math.max(0.1, Math.round((plan.episodesNeeded / span) * 10) / 10), wordsPerDay: Math.ceil(plan.remainingWords / span) };
+  };
+  const rate = (p) => `about ${p.episodesPerDay} ${p.episodesPerDay === 1 ? "episode" : "episodes"} and ${groupDigits(p.wordsPerDay)} ${p.wordsPerDay === 1 ? "word" : "words"} a day`;
   const left = (p) => (p.days === 0 ? "the words are due today" : `${days(p.days)} left`);
-  const out = [`${groupDigits(plan.remainingWords)} words to go: about ${episodes(plan.episodesNeeded)} of ${groupDigits(plan.wordsPerEpisode)} words.`];
-  const t = plan.joinToday;
-  if (t.open) out.push(`Joining today (${readableDate(t.date)}): ${left(t)}, ${rate(t)}.`);
+  const out = [`${groupDigits(plan.remainingWords)} ${plan.remainingWords === 1 ? "word" : "words"} to go: about ${episodes(plan.episodesNeeded)} of ${groupDigits(plan.wordsPerEpisode)} words.`];
+  const t = from(today);
+  const early = typeof opens === "string" && opens !== "" && today < opens && opens <= wordsBy;
+  if (plan.joinToday.open && early) {
+    const o = from(opens);
+    out.push(`Joining on opening day (${readableDate(o.date)}): ${left(o)}, ${rate(o)}.`);
+  } else if (plan.joinToday.open) out.push(`Joining today (${readableDate(t.date)}): ${left(t)}, ${rate(t)}.`);
   else out.push(`Joining closed on ${readableDate(joinBy)}. To finish by ${readableDate(wordsBy)}: ${left(t)}, ${rate(t)}.`);
-  const j = plan.joinOnJoinBy;
-  if (j) out.push(`Joining on the last day (${readableDate(j.date)}): ${left(j)}, ${rate(j)}.`);
+  if (plan.joinOnJoinBy) {
+    const j = from(plan.joinOnJoinBy.date);
+    out.push(`Joining on the last day (${readableDate(j.date)}): ${left(j)}, ${rate(j)}.`);
+  }
   return out;
 }
 
 // The card. { brief, series, today } -> { state: "none" | "invalid" | "ok", title, lines, pace, problems }.
 // lines are plain sentences (the brief's summary, then the plan); pace is { status, message } (status "ahead",
 // "on_pace" or "behind", the message saying which) or null when the contest has closed, the target is met or nothing is
-// published yet (no verdict before the first published episode; a line says so). Never
+// published yet (no verdict before the first published episode or the first published words; a line says so). Never
 // throws: a missing brief is "none", anything that fails validateBrief (or breaks while being read) is "invalid".
 // Prizes never appear: briefSummary leaves them out and nothing here reads them.
 export function briefCard({ brief, series, today } = {}) {
@@ -75,13 +91,14 @@ export function briefCard({ brief, series, today } = {}) {
     const lines = [...briefSummary(brief)];
     const plan = planSchedule({ brief, today, publishedWords, publishedEpisodes });
     if (!plan.ok) return { ...base, state: "ok", lines: [...lines, `The pace could not be worked out: ${plan.problems[0]}`] };
-    lines.push(...planLines(plan, brief));
+    lines.push(...planLines(plan, brief, today));
     let pace = null;
-    if (!plan.closed && plan.remainingWords > 0 && publishedWords === 0) lines.push(NOTHING_PUBLISHED);
+    if (!plan.closed && plan.remainingWords > 0 && publishedEpisodes === 0) lines.push(NOTHING_PUBLISHED);
+    else if (!plan.closed && plan.remainingWords > 0 && publishedWords === 0) lines.push(NO_WORDS_YET);
     else if (!plan.closed && plan.remainingWords > 0) {
       const p = paceStatus({ brief, today, publishedWords, startedOn });
       if (p.ok) pace = { status: p.status, message: p.message };
-      else if (!startedOn && !brief.dates.opens) lines.push("Pace shows once the brief has an opening date or your first episode is published.");
+      else if (!startedOn && !brief.dates.opens) lines.push(NO_START);
       else lines.push(`Pace could not be worked out: ${p.problems[0]}`);
     }
     return { ...base, state: "ok", lines, pace };
