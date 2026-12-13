@@ -64,6 +64,7 @@ Bad, accepted:
   writer loses is only what was never in this browser: rows typed in another browser or profile that this one never
   received, and every ledger change if this browser's storage was also cleared without a backup. Half-typed cards
   were never on the connector.
+- The hard gate's recap-opener list no longer holds "Earlier", "It had been" or "It was only" (they also start ordinary cold opens); "Previously" and the other recap phrases still block.
 - Two linked tabs still share one `storyline-link-sync` record (the Phase 2 known limit), now including the ledger's.
 
 ## Alternatives considered

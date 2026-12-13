@@ -10,7 +10,7 @@ export const HOUSE_HI = 1800;
 // The architecture's hook is the final ~50 words. Flag a last paragraph past this.
 export const HOOK_MAX = 80;
 
-const RECAP = /^(Previously|Earlier|As he remembered|As she remembered|Last time|In the previous|When we last|It had been|It was only|The events of)\b/i;
+const RECAP = /^(Previously|As he remembered|As she remembered|Last time|In the previous|When we last|The events of)\b/i;
 
 export function countWords(t) {
   const s = String(t || "").trim();

@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { continuityItems } from "../continuity.mjs";
 import { reviewFor } from "../review.mjs";
+import { recapOpening, serialFlags } from "../serial.mjs";
 import { FIXTURES, fixtureById } from "./fixtures.mjs";
 import { FLOOR, passes, scoreReview, scorecard, formatScorecard } from "./score.mjs";
 
@@ -545,6 +546,17 @@ try {
       "live review: a Previously opener blocks and names the opener, with no Fix that would write an instruction into the draft", show(opened));
     check(!recapReview.tier2.some((it) => /Sovereign/.test(it.right || "") || /Sovereign/.test(it.wrong || "")),
       "live review: Tier 5 Sovereign is not given a correction");
+    // Hard gate: three phrases that also start ordinary cold opens no longer count as recaps.
+    const tail = recap.draft.split(/\n\s*\n/).slice(1).join("\n\n");
+    const withOpener = (first) => reviewFor(first + "\n\n" + tail, {}, "1,500–1,800 words", 1000, recap.bible).tier2.find((it) => it.id === "i-recap");
+    const cold = ["It had been a long night, and Mara was still on the pier.", "It was only a lamp, and Mara kept telling herself so.", "Earlier that week the rope had been dry."];
+    check(cold.every((p) => !withOpener(p) && recapOpening(p) === ""),
+      "recap openers: \"It had been a long night\", \"It was only\" and \"Earlier\" are cold opens, not blocked", show(cold.map((p) => [recapOpening(p), !!withOpener(p)])));
+    const still = ["Previously, on the pier, Mara had watched the lamp go dark.", "Last time, the lamp went dark.", "The events of the night before still pressed on her.", "In the previous episode Mara found the rope."];
+    check(still.every((p) => recapOpening(p) !== "" && withOpener(p) && withOpener(p).blocks === true) && recapOpening(still[0]) === "Previously",
+      "recap openers: \"Previously, on\" and the other recap phrases still block", show(still.map((p) => [recapOpening(p), !!withOpener(p)])));
+    check(show(serialFlags(cold[0] + "\n\n" + tail).map((x) => x.id)) === show([]),
+      "recap openers: serialFlags raises nothing for an \"It had been\" opening");
   }
 
   // ---------- 6. the runner ----------
