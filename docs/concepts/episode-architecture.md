@@ -2,12 +2,14 @@
 title: Serialized Episode Architecture
 type: concept
 created: 2026-12-06
-updated: 2026-12-07
+updated: 2026-12-13
 sources:
   - raw: serialized-audio-framework.md
+  - code: app/lib/review.mjs
+  - code: app/lib/serial.mjs
   - ext: https://sherpa.pocketfm.com/academy/getting-started/content-guidelines-and-episode-norms
   - ext: https://sherpa.pocketfm.com/academy/earn/how-to-apply-for-a-gold-contract
-verified_at: bf06362
+verified_at: 63f33bb
 ---
 
 Every episode is engineered for **about 11 to 15 minutes of audio narration (1,500 to 1,800 words)**, the platform's advice at 120 to 140 words a minute; the hard limits are 1,000 to 5,000 words. "8 to 12 minutes" is the figure on the platform's Gold application page and corresponds to about 1,000 to 1,600 words. Source: the Pocket FM / Sherpa Writer Academy norms and Gold pages (read 2026-11-26, recorded in the task notes `academy-teaching-points.md`, outside this repo). The academy gives 1,500 to 1,800 words in its norms article and 1,500 to 2,000 in its craft article. The house draft target is 1,500 to 1,800 words (locked 2026-12-13). That lock is a house rule, not a listener-science cliff. Episodes are never standalone short stories; they are continuous pressure chambers designed to compel immediate next-episode playback.
@@ -21,7 +23,9 @@ Every episode is engineered for **about 11 to 15 minutes of audio narration (1,5
 
 ## Audio & System Guardrails
 
-> ⚠️ **Zero-Recap Rule:** Never summarize previous episodes in the opening lines. Listeners are bingeing back-to-back; recaps kill momentum immediately.
+> ⚠️ **Zero-Recap Rule:** Never summarize previous episodes in the opening lines. Listeners are bingeing back-to-back; recaps kill momentum immediately. The counted review (`app/lib/review.mjs`) blocks an opener that matches the recap phrases in `app/lib/serial.mjs`. Vale still errors on exported manuscripts and does not hold a publish.
+
+> ⚠️ **Hook length vs hook type:** The counted review blocks a last paragraph past 80 words when the draft is already inside the series range. It does not check cliffhanger *type*. Rotation of Revelation, Reversal, Deadline, Intrusion is still the house rule on [[cliffhanger-ledger]], not implemented.
 
 > ⚠️ **Audio-First Cadence:** Write for the ear, not the eye. Keep sentences under 20 words during action or confrontation. Use visceral sensory verbs and spoken dialogue instead of internal monologue walls.
 

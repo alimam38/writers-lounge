@@ -8,7 +8,7 @@ sources:
   - code: .vale.ini
   - code: app/lib/review.mjs
   - code: app/lib/serial.mjs
-verified_at: 2681cad
+verified_at: 63f33bb
 ---
 
 Voice-narration constraints for Storyline drafts. The browser publish review counts a few of them; Vale still lints exported manuscripts.

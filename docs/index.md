@@ -27,7 +27,7 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 ## reference
 
 - [[cliffhanger-ledger]] -- mandatory hook rotation matrix (Revelation, Reversal, Deadline, Intrusion) and paywall gate thresholds.
-- [[audio-style-rules]] -- voice-first prose constraints, action sentence caps, and 1–3 line system notification formatting.
+- [[audio-style-rules]] -- voice-first prose constraints, which of them the browser review counts, and Vale on exported manuscripts.
 
 ## operations
 

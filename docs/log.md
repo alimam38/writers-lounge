@@ -77,3 +77,9 @@ Append-only. Newest entries at the bottom.
   table, older-connector paragraph) updated; plan: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`.
 
 ## [2026-12-07] grow | update handoff, engineering brief and CONTRIBUTING.md (branch `docs/update-handoff-and-engineering-brief`, verified at 50dfd6c)
+
+## [2026-12-13] grow | countable publish-gate floor, episode packet, STATE ledger (PR #14)
+
+- Branch `cursor/gate-packet-ledger-6bcc`. Live counted review (`app/lib/review.mjs`, `app/lib/serial.mjs`) blocks recap openers, word bounds against the series range (house default 1,500 to 1,800), and a last paragraph past 80 words when already in range; four or more pipe-table lines warn. Name-drift already hard-blocks. Sentence length, stock emotion, and cliffhanger *type* rotation stay out of the browser.
+- STATE tab records character and power state and open threads (`app/ledger.jsx`, `storyline-ledger`). Complete rows sync on the connector; `get_series` returns `packet` (`app/lib/packet.mjs`). `npm run test:packet` added.
+- Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`. Vale/stylometric files remain uncommitted (HANDOFF open item 8). Restore still has no `ledger` part.

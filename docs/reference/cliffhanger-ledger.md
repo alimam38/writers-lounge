@@ -2,19 +2,20 @@
 title: Cliffhanger Rotation and Paywall Gates
 type: reference
 created: 2026-12-06
-updated: 2026-12-07
+updated: 2026-12-13
 sources:
   - raw: serialized-audio-framework.md
+  - code: app/lib/review.mjs
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/cliffhangers
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
-verified_at: bf06362
+verified_at: 63f33bb
 ---
 
 Lookup rules for ending episodes and pacing season paywall spikes. Used alongside [[episode-architecture]].
 
 ## Cliffhanger Types (Mandatory Rotation)
 
-House rule (unverified): the four types and the mandatory rotation are the studio's own, not the platform's. The platform's Writer Academy teaches ten ending types and only warns against repeating one every time ("Cliffhangers: 10 types", read 2026-11-26, recorded in the task notes `academy-teaching-points.md`, outside this repo). Nothing in the studio checks the rotation yet; it is an intended check, not yet implemented.
+House rule (unverified): the four types and the mandatory rotation are the studio's own, not the platform's. The platform's Writer Academy teaches ten ending types and only warns against repeating one every time ("Cliffhangers: 10 types", read 2026-11-26, recorded in the task notes `academy-teaching-points.md`, outside this repo). The counted review checks hook *length* (last paragraph past 80 words, when the draft is in range) in `app/lib/review.mjs`. It does not check type or rotation; those stay intended, not implemented.
 
 | Type           | Definition                                                         | Audio Cut Trigger                                        |
 |:-------------- |:------------------------------------------------------------------ |:-------------------------------------------------------- |
