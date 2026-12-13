@@ -13,6 +13,7 @@ import "./voice.css";
 import "./verticut.css";
 import "./assistant.css";
 import "./seriesmap.css";
+import "./contest.css";
 
 export const metadata = {
   title: "Start Writing Your Story | Storyline Studio",

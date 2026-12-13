@@ -35,7 +35,7 @@ try {
   const values = Object.values(KEYS);
   check(values.length === new Set(values).size && values.every((k) => k.startsWith("storyline-")), "every key is unique and starts with storyline-", show(values));
   check(values.every((k) => SPEC[k] && (SPEC[k].kind === "text" || SPEC[k].kind === "json")) && ALL_KEYS.length === values.length, "every key has a spec with a kind", show(ALL_KEYS.length));
-  const audited = ["storyline-series", "storyline-episode-1", "storyline-episode-1-title", "storyline-episode-1-status", "storyline-notes", "storyline-settings", "storyline-ownership", "storyline-storyboard", "storyline-bible", "storyline-ledger", "storyline-plan", "storyline-draft-request", "storyline-assistant-link", "storyline-link-sync", "storyline-ai-review-status", "storyline-ai-sanctioned-hash", "storyline-episodes", "storyline-voice", "storyline-laser-seen", "storyline-tip-seen", "storyline-recent-chats", "storyline-demo-user"];
+  const audited = ["storyline-series", "storyline-episode-1", "storyline-episode-1-title", "storyline-episode-1-status", "storyline-notes", "storyline-settings", "storyline-ownership", "storyline-storyboard", "storyline-bible", "storyline-ledger", "storyline-plan", "storyline-draft-request", "storyline-assistant-link", "storyline-link-sync", "storyline-ai-review-status", "storyline-ai-sanctioned-hash", "storyline-episodes", "storyline-voice", "storyline-laser-seen", "storyline-tip-seen", "storyline-recent-chats", "storyline-demo-user", "storyline-contest"];
   check(audited.every(isKnown) && isKnown("storyline-storyboard-prev"), "the registry holds every key the studio writes, plus the kept previous storyboard", show(audited.filter((k) => !isKnown(k))));
   check(DURABLE.includes(KEYS.episode) && DURABLE.includes(KEYS.notes) && DURABLE.includes(KEYS.storyboardPrev) && !DURABLE.includes(KEYS.assistantLink) && !DURABLE.includes(KEYS.linkSync) && !DURABLE.includes(KEYS.draftRequest),
     "durable keys are the writer's work; the link switch, link bookkeeping and the open draft request are not", show(DURABLE));
@@ -81,6 +81,13 @@ try {
   check(validate(KEYS.bible, [{ name: "", aka: "" }]).length === 0 && validate(KEYS.bible, [{ name: 1 }]).length === 1, "a half-typed bible card is fine, a bible name that is not text is not");
   check(validate(KEYS.ledger, { states: [{ name: "", asOf: "", text: "" }], threads: [] }).length === 0 && validate(KEYS.ledger, { states: [{ name: 1 }], threads: [] }).length > 0,
     "a half-typed ledger card is fine, a state whose name is not text is not");
+  // The contest brief: its own durable key, so backups carry it and a restore puts it back; the shape check is light.
+  check(KEYS.contest === "storyline-contest" && SPEC[KEYS.contest].kind === "json" && SPEC[KEYS.contest].durable === true && SPEC[KEYS.contest].label === "Contest brief"
+    && DURABLE.includes(KEYS.contest) && RESTORABLE.includes(KEYS.contest) && !LEGACY.includes(KEYS.contest), "the contest brief is a durable, restorable JSON key labelled Contest brief", show(SPEC[KEYS.contest]));
+  const savedBrief = { name: "The Billionaire Next Door", genre: "Drama", dates: { opens: null, joinBy: "2026-12-29", wordsBy: "2027-01-29", results: null }, prizes: ["1st $2,000"] };
+  check(validate(KEYS.contest, savedBrief).length === 0 && validate(KEYS.contest, {}).length === 0, "a saved brief, or an empty object, passes the light check (validateBrief is the real one)");
+  check(["a brief", [], 7, null].every((v) => validate(KEYS.contest, v).length === 1) && validate(KEYS.contest, { name: 3 }).length === 1 && validate(KEYS.contest, { dates: "soon" }).length === 1,
+    "a brief that is not an object, or whose name or dates are the wrong kind, is refused", show(validate(KEYS.contest, "a brief")));
 
   // ---------- boards ----------
   check(boardKey({ answers: { tone: "t", idea: "i", extra: "x" }, name: "N" }) === boardKey({ name: "N", answers: { idea: "i", tone: "t" } }), "boardKey compares content, not key order or extra fields");
@@ -227,6 +234,13 @@ try {
   quiet.map.set(KEYS.series, "{broken");
   const view2 = store.viewSeriesDoc();
   check(!view2.ok && view2.damaged && view2.doc.episodes[0].text === "Legacy words." && quiet.map.get(KEYS.series) === "{broken", "a damaged document is reported by viewSeriesDoc and left as it is");
+  window.localStorage = ls;
+
+  // The contest brief through the wrapper: written, read back, and removed by writing null.
+  const roomy = fakeStorage();
+  window.localStorage = roomy;
+  check(store.write(KEYS.contest, savedBrief) && store.read(KEYS.contest).dates.wordsBy === "2027-01-29" && KEYS.contest in store.snapshot(), "the contest brief is written, read back and carried in a snapshot");
+  check(store.write(KEYS.contest, null) && !roomy.map.has(KEYS.contest) && store.read(KEYS.contest, "none") === "none", "writing null removes the contest brief (the page's Clear brief)");
   window.localStorage = ls;
 
   let asked = 0;

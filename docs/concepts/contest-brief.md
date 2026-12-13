@@ -8,6 +8,11 @@ sources:
   - code: app/lib/contest.test.mjs
   - code: app/lib/schedule.mjs
   - code: app/lib/schedule.test.mjs
+  - code: app/lib/brief-card.mjs
+  - code: app/lib/brief-card.test.mjs
+  - code: app/lib/store-core.mjs
+  - code: app/create/contest/page.jsx
+  - code: app/create/dashboard/page.jsx
   - ext: https://sherpa.pocketfm.com/contest-details/1841e073e599bb61ce263777cbe41a07
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
@@ -22,9 +27,9 @@ story must and must not contain, the rules that disqualify an entry, the word ta
 four dates, the judging notes, the rubric checklist, the supplied premises and the prizes. The writer fills it in by
 hand from the contest page; nothing is scraped. The **scheduler** reads the brief and today's date and works out the
 100,000-word plan. Both are pure modules with no storage, network or model calls: `app/lib/contest.mjs` (checked by
-`npm run test:contest`) and `app/lib/schedule.mjs` (`npm run test:schedule`). They are step 1 of the contest pipeline;
-the Brief card, the connector tool `get_contest_brief` and the prompt files come later
-(`docs/plans/2026-12-13-contest-brief-and-schedule/plan.md`).
+`npm run test:contest`) and `app/lib/schedule.mjs` (`npm run test:schedule`). They are step 1 of the contest pipeline
+(`docs/plans/2026-12-13-contest-brief-and-schedule/plan.md`), with the Brief card described below; the read-only
+connector tool `get_contest_brief` and the prompt files are still to come (step 2).
 
 Source of every figure on this page: the contest-to-100K roadmap and its contest notes (task notes
 `contest-to-100k-plan.md`, sections 2, 3 and 7, outside this repo), which cite the contest pages and the Writer Academy
@@ -62,12 +67,40 @@ list, an element both required and forbidden, and a page address without http. `
 
 > ⚠️ **Prizes never go into a prompt.** They are on the brief so the writer can decide whether a contest is worth the
 > pace; `briefSummary` leaves them out because its text may one day reach the co-writer, and the connector tool in
-> step 2 must leave them out too.
+> step 2 must leave them out too. The Brief card shows only `briefSummary` and the plan; `npm run test:briefcard`
+> checks that no line names a prize.
 
 > ⚠️ **Disqualifiers are not required elements.** One contest (An Academy Of Rivals) makes its checklist an
 > eligibility test: English names, every episode titled, 1,500 to 1,800 words each, no explicit sexual content or
 > graphic gore, structure adherence. There the advised band becomes a disqualifier; `episodeWords` stays the
 > platform's advice and the disqualifier text carries the contest's rule.
+
+## Where the brief lives and the Brief card
+
+The writer fills the brief in on the page `/create/contest/` (`app/create/contest/page.jsx`). **Save brief** runs
+`createBrief`, then `validateBrief`; a brief with problems is listed on the page and not saved. A good one is stored
+in its own browser key, `storyline-contest` (`app/lib/store-core.mjs`, durable, label "Contest brief"), through
+`app/store.js` `write`, so dashboard backups carry it and a restore puts it back. **Clear brief** removes the key on a
+second click. Plan and the reason for its own key: `docs/plans/2026-12-13-contest-brief-card/plan.md`.
+
+The dashboard's **Contest brief** card (`app/create/dashboard/page.jsx`) renders strings from `briefCard`
+(`app/lib/brief-card.mjs`, `npm run test:briefcard`): with no brief, "No contest brief yet." and a link to set one up;
+with a brief that fails `validateBrief` (or JSON that will not parse), "The saved brief has problems. Open it to fix
+them."; otherwise the `briefSummary` sentences, the words and episodes to go, the rate for joining today and for
+joining on the join-by day, and `paceStatus` from the series' published words (the same count the dashboard uses,
+`summarize` in `app/lib/series-doc.mjs`), with the earliest `publishedAt` as `startedOn`, never earlier than the brief's opening date (an episode published
+before the contest opened starts the line on the opening date; with no opening date the earliest date stands).
+
+> ⚠️ **today is the local calendar day.** The dashboard builds it with `localDate` (`app/lib/brief-card.mjs`), from
+> `getFullYear`, `getMonth` and `getDate`; `toISOString` would give a writer late in the evening tomorrow's pace.
+
+> ⚠️ **Restoring a backup made before the brief existed keeps the saved brief.** The key is in the keep-if-absent set
+> (`KEEP_IF_ABSENT`, `app/lib/backup.mjs`), so the restore writes nothing for it and the preview lists "Contest brief"
+> under kept, not removed. A backup that holds a brief still replaces the saved one.
+
+> ⚠️ **No pace verdict before the first published episode.** With nothing published the card shows the join-today and
+> join-on-the-last-day lines and one line, "Nothing published yet. Pace shows after the first published episode.";
+> `pace` is null. Otherwise a writer who has not started would read "Behind by ..." against a line from the opening date.
 
 ## How the scheduler reads it
 

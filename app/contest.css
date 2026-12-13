@@ -1,0 +1,43 @@
+/* Contest brief: the dashboard card (.dash-contest, a .dash-card with a hairline above, as .dash-map) and the
+   /create/contest/ page (.cb-*), which follows the series map page's layout. Values come from the :root tokens. */
+.dash-contest { align-items: flex-start; border-top: 1px solid var(--c-white-10); }
+.dash-contest .dash-title { margin-bottom: var(--sp-md); }
+.dash-backup-only .dash-contest { border-top: 0; }
+.dash-backup-only .dash-contest + .dash-backup { border-top: 1px solid var(--c-white-10); }
+.contest-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-md); font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); }
+.contest-pace { margin: var(--sp-lg) 0 0; font-size: var(--text-md); line-height: var(--lead-lg); font-weight: 600; color: var(--c-primary); }
+.contest-pace.ahead, .contest-pace.on_pace { color: var(--c-neongreen-600); }
+.contest-pace.behind { color: var(--c-red-500); }
+@media (max-width: 767px) {
+  .dash-contest .dash-go { margin-left: 0; }
+}
+
+.cb-page { background: var(--c-neutral-50); }
+.cb-page .scroller { padding-top: 112px; }
+.cb-col { width: min(760px, calc(100% - 48px)); margin: 0 auto 80px; }
+.cb-head { display: flex; align-items: center; gap: var(--sp-2xl); margin: 0 0 var(--sp-xl); }
+.cb-head h1 { margin: 0; font: 500 var(--text-2xl)/var(--lead-xl) var(--font-flare); color: var(--c-primary); letter-spacing: -0.2px; }
+.cb-back { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--sp-2xl); border-radius: var(--r-full); border: 1px solid var(--c-white-20); color: var(--c-primary); font-size: var(--text-md); font-weight: 600; text-decoration: none; }
+.cb-back:hover { background: var(--c-white-10); }
+.cb-intro, .cb-hint { margin: 0 0 var(--sp-2xl); font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); }
+.cb-form { display: flex; flex-direction: column; gap: var(--sp-2xl); }
+.cb-set { margin: 0; padding: var(--sp-2xl) var(--sp-4xl); border: 1px solid var(--c-white-10); border-radius: var(--r-xl); background: var(--c-neutral-100); display: flex; flex-direction: column; gap: var(--sp-xl); }
+.cb-set legend { padding: 0 var(--sp-lg); font: 500 var(--text-lg)/var(--lead-md) var(--font-flare); color: var(--c-primary); }
+.cb-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--sp-xl); }
+.cb-field { display: flex; flex-direction: column; gap: var(--sp-md); }
+.cb-field label { font-size: var(--text-sm); line-height: var(--lead-sm); color: var(--c-secondary); }
+.cb-input { height: 36px; padding: 0 var(--sp-xl); border: 1px solid var(--c-white-20); border-radius: var(--r-l); background: var(--c-neutral-50); color: var(--c-primary); font: var(--text-md)/var(--lead-lg) var(--font-text); color-scheme: dark; }
+.cb-area { height: auto; padding: var(--sp-lg) var(--sp-xl); resize: vertical; }
+.cb-input:focus-visible, .cb-clear:focus-visible, .cb-back:focus-visible, .cb-actions .dash-go:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 1px; }
+.cb-problems { padding: var(--sp-xl) var(--sp-2xl); border: 1px solid var(--c-red-500); border-radius: var(--r-l); color: var(--c-primary); font-size: var(--text-md); line-height: var(--lead-lg); }
+.cb-problems p { margin: 0 0 var(--sp-lg); font-weight: 600; }
+.cb-problems ul { margin: 0; padding: 0 0 0 var(--sp-3xl); display: flex; flex-direction: column; gap: var(--sp-md); }
+.cb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-lg); }
+.cb-clear { height: 34px; padding: 0 var(--sp-2xl); border: 1px solid var(--c-white-20); border-radius: var(--r-full); background: transparent; color: var(--c-primary); font: 600 var(--text-md)/1 var(--font-text); cursor: pointer; }
+.cb-clear:hover { background: var(--c-white-10); }
+.cb-clear.armed { border-color: var(--c-red-500); color: var(--c-red-500); }
+.cb-note { min-height: var(--lead-lg); margin: 0; font-size: var(--text-md); line-height: var(--lead-lg); color: var(--c-secondary); }
+@media (max-width: 767px) {
+  .cb-page .scroller { padding-top: 84px; }
+  .cb-set { padding: var(--sp-xl) var(--sp-2xl); }
+}

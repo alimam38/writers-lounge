@@ -113,3 +113,16 @@ Append-only. Newest entries at the bottom.
 - Frontmatter and index links for `docs/decisions/README.md`, `a6-route-a-design`, `co-writer-governance`, `co-writer-eval`, `writing-studio-parity-spec` and `site-comparison`; the five design notes say on their first line that they are historical and not updated. `docs/index.md` links all six.
 - Stale pages moved to 47a988b after reading each against the code diffs since its old `verified_at` (the two that cite `mcp/series-file.mjs` moved to 2fb40e1 for the 7 December handoff and to 8553ec1 for the engineering brief, after a comment-only change). Sentences fixed: 0001 (what the link never syncs, the restore parts), the 7 December handoff (line cites, the style-gate bullet, gate command), `running.md` (line cites, nine eval fixtures, ledger in the series-level fields, the hash and the link PUT). The two owner handoffs got an appended status note; their text is unchanged except one word range. `contest-brief` moved by sha only.
 - `.claude/scripts/docs-lint.py` decodes git output as UTF-8 (`errors="replace"`), so it runs on Windows without `PYTHONUTF8=1`. `mcp/series-file.mjs` header comment and the repo `CLAUDE.md` key list gain `ledger` / `storyline-ledger`.
+
+## [2026-12-13] grow | contest pipeline step 1: Brief card, contest page, `storyline-contest` (branch `feat/contest-brief-card`, verified at 47a988b)
+
+- New page `/create/contest/` (`app/create/contest/page.jsx`) fills the brief by hand and saves it only when
+  `validateBrief` finds no problems, in its own durable key `storyline-contest` (`app/lib/store-core.mjs`), so backups
+  carry it. The dashboard's Contest brief card renders `briefCard` (`app/lib/brief-card.mjs`, `npm run test:briefcard`):
+  the summary, words to go, the rate for joining today and on the join-by day, and pace from published words.
+- `concepts/contest-brief.md` says where the brief lives and what the card shows; `HANDOFF.md`, `AGENTS.md`,
+  `CLAUDE.md` and the `operations/running.md` script table gain the new key and script. Plan:
+  `docs/plans/2026-12-13-contest-brief-card/plan.md`. The connector tool `get_contest_brief` and prompts are next.
+- Owner decisions applied: the contest key is in `KEEP_IF_ABSENT` (an older backup no longer removes the saved brief);
+  no pace verdict while nothing is published ("Nothing published yet. Pace shows after the first published episode.");
+  `startedOn` is never earlier than the brief's opening date.
