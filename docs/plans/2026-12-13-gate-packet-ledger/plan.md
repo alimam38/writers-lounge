@@ -33,7 +33,7 @@ Ship the listener-science floor in the live counted review, the episode packet t
 
 ## Known risks
 
-- Connector plus browser ledger round-trip (link on, STATE edit, connector `get_series.packet`, reload) is **not verified** live. Unit tests cover packet, store, MCP GET packet, and PUT ledger validation. Browser STATE persist after reload was verified on this machine (local Chrome, CDP 9222).
+- Connector plus browser ledger round-trip **passed** 2026-12-13. Record: `docs/plans/2026-12-13-gate-packet-ledger/rehearsal.md`. HTTP GET has `ledger` but not `packet`; packet was computed with `episodePacket` on that GET body. `restore_series` still has no `ledger` part.
 - `restore_series` does not restore `ledger`. A restore of episodes without a later ledger part can leave state/threads that name old ids; PUT then refuses a bad ledger. Not verified against a live restore.
 - Two linked tabs still share one `storyline-link-sync` record (Phase 2 known limit). Ledger sync uses that same record (`ledgerJ`).
 - This PR is over the "about 500 changed lines" guideline in CONTRIBUTING.md (code commit already 626 insertions). Docs for the build path add more. Split was not done after the code landed.
