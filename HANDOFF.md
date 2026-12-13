@@ -1,6 +1,6 @@
 # Writer's Lounge: handoff
 
-Rewritten 7 December 2026, from `main` at 2681cad plus the branch `chore/repo-assessment-fixes`. It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
+Updated 13 December 2026, from `main` at e0d698e. It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
 
 ## What the product is today
 
@@ -30,8 +30,8 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm run serve` | Shows `out/` at http://127.0.0.1:3000/ (build first). `Open Studio.cmd` does build, serve and open |
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
-| `npm run lint:prose` | Vale prose rules over `docs/` and any `.md` you name; needs Vale installed, else says so and exits 0 |
-| `test:mcp` | Connector, episodes, restore and the ledger: 151 checks (one SKIP with no network is possible) |
+| `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
+| `test:mcp` | Connector, episodes, restore and the ledger: 151 checks (150 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
@@ -45,7 +45,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:contest` | Contest Brief record, validator and summary: 64 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today thirteen); the counts above are from the 2026-12-13 run on `main` plus PR #16. Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today thirteen); the counts above are from the 2026-12-13 run on `main` at e0d698e. Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 ## Where things live
 
@@ -59,7 +59,7 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 
 ## GitHub flow
 
-`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. PRs 1 to 13 are merged. PR #14 is open (`cursor/gate-packet-ledger-6bcc`):
+`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. PRs 1 to 16 are merged:
 
 1. #1 (12 Nov): the studio, the co-writer layer, governance rules and the eval harness
 2. #2 (14 Nov): eval model-capture tool and the docs wiki
@@ -74,7 +74,9 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 11. #11 (7 Dec): docs and housekeeping
 12. #12 (7 Dec): multi-episode Phase 2 (the connector holds many episodes, the link syncs every episode by id, restore parts per episode, schema 2 backups as restore sources)
 13. #13 (7 Dec): handoff, engineering brief, CONTRIBUTING.md
-14. #14 (open, 13 Dec): countable publish-gate floor, episode packet, STATE ledger
+14. #14 (13 Dec): countable publish-gate floor, episode packet, STATE ledger (the `ledger` field, decision record 0002)
+15. #15 (13 Dec): the owner's audio style-gate work committed with tests (`test:style`); not wired into the publish gate
+16. #16 (13 Dec): Contest Brief record and 100K scheduler as pure modules (`test:contest`, `test:schedule`); no UI yet
 
 ## Deliberately out
 
@@ -86,12 +88,16 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 ## Open items and risks
 
 1. **Owner decisions still open from Phase 2** (merged in #12; plan and known limits: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`): two linked tabs share one sync record, so Notes can be overwritten by the last tab (predates this work); the migrated episode's id is not stable when the pre-migration copy can't be written.
-2. **The PR #9 assessment items** (episode length, what the gate and eval really check, cliffhanger and paywall rules as house rules): fixed on `chore/repo-assessment-fixes`, awaiting review and merge.
-3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`): added on the same branch. An editorial lint for exported episodes and docs, not part of the browser publish gate. Install Vale to use it.
+2. **The PR #9 assessment items** (episode length, what the gate and eval really check, cliffhanger and paywall rules as house rules): fixed and merged in PR #11. Nothing open.
+3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`, merged in PR #11): an editorial lint for `episodes/` and `drafts/`, not part of the browser publish gate. Vale 3.30.0 is installed. `RecapOpening.yml` mirrors the `RECAP` list in `app/lib/serial.mjs`; change both together.
 4. **Contest pipeline** (brief schema, scheduler, pace card; roadmap `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo): step 1 modules merged in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`, `npm run test:contest`, `npm run test:schedule`; page `docs/concepts/contest-brief.md`); card, connector tool and prompts next.
 5. **GoDaddy deploy is pending** on the owner's side (Connect GitHub, Import and Deploy; steps in `docs/operations/running.md`). Updates are manual (Pull from GitHub, then Publish Now).
 6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp is fixed by `npm audit fix`. Both affect the build, not the pages in `out/`. Not applied.
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
-8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; wiring into the gate still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
+8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
+9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
+10. **Ledger: row cap and a restore part not yet built** (decision record 0002, `docs/decisions/0002-publish-gate-ledger.md`). Restore still leaves the ledger as it is.
+11. **CI workflow committed on branch `chore/ci-and-pr-template`, unpushed** until the GitHub token has the workflow scope. Until it lands there is no CI and the pull request template is not on `main`.
+12. **Dropbox copy to delete.**
 
-For a new developer: start with `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations).
+For a new developer: start with `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations; its 13 December update section is the current state).

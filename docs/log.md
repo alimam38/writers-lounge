@@ -101,3 +101,9 @@ Append-only. Newest entries at the bottom.
   `briefSummary`) and `app/lib/schedule.mjs` (`planSchedule`, `paceStatus`), tested by `npm run test:contest` and
   `npm run test:schedule`; new page `concepts/contest-brief.md`; `operations/running.md` script table and section 4;
   plan: `docs/plans/2026-12-13-contest-brief-and-schedule/plan.md`. The Brief card, `get_contest_brief` and prompts are next.
+
+## [2026-12-13] grow | docs refresh after PRs 14 to 16 (branch `docs/refresh-after-prs-14-16`, verified at e0d698e)
+
+- `HANDOFF.md` updated from `main` at e0d698e: PRs #14 to #16 listed, open items rewritten (the PR #11 items are merged; four new items for the live `~/.storyline` cleanup, the ledger row cap and restore part, the unpushed CI branch and the Dropbox copy), `lint:prose` scope corrected to `episodes/` and `drafts/`, test table re-run (thirteen suites, 882 checks).
+- `engineering-brief-2026-12-07.md` gains an "Update 13 December 2026" section (suites, Vale 3.30.0, recommendation status, the ledger field, the hard gate, PR #14 lessons); the 7 December text is kept below it. `AGENTS.md` and `CLAUDE.md`: `test:mcp` count 145/144 corrected to 151/150.
+- `styles/StorylineAudio/RecapOpening.yml` drops "Earlier", "It had been" and "It was only" so it matches `RECAP` in `app/lib/serial.mjs` (PR #14); `operations/running.md` section 6 says the rule mirrors it and the `lint:prose` row names the right folders.

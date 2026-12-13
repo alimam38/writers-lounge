@@ -3,5 +3,5 @@ message: "Recap-style opening detected. Prefer a cold fallout or in-media-res st
 level: error
 scope: paragraph
 tokens:
-  - '(?i)^(Previously|Earlier|As he remembered|As she remembered|Last time|In the previous|When we last)'
-  - '(?i)^(It had been|It was only|The events of)'
+  - '(?i)^(Previously|As he remembered|As she remembered|Last time|In the previous|When we last)'
+  - '(?i)^(The events of)'
