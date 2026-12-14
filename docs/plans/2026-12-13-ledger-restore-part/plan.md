@@ -13,7 +13,7 @@ sources:
   - code: app/lib/packet.mjs
   - code: app/lib/packet.test.mjs
   - code: app/lib/backup.mjs
-verified_at: 1e2ddca
+verified_at: bc27b2b
 ---
 
 # Ledger as a seventh restore part

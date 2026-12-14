@@ -9,7 +9,7 @@ sources:
   - code: app/lib/packet.mjs
   - code: app/lib/backup.mjs
   - code: mcp/test.mjs
-verified_at: 1e2ddca
+verified_at: bc27b2b
 ---
 
 # 0005: The episode ledger is a restore part, restored only when named

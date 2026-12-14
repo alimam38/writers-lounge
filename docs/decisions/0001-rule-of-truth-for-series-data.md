@@ -10,7 +10,7 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/lib/backup.mjs
   - code: app/assistant-link.js
-verified_at: 1e2ddca
+verified_at: bc27b2b
 ---
 
 # 0001: The rule of truth for series data
