@@ -162,10 +162,14 @@ export function partsFromSeries(obj, opts = {}) {
   }
   if (Array.isArray(obj.bible)) parts.bible = obj.bible;
   else if (obj.bible != null) warnings.push("its story bible is not a list, so it is left out");
-  // The ledger as the source holds it (planRestore checks it against the episodes the restore leaves). Missing or null:
-  // the source has no ledger.
-  if (isObject(obj.ledger)) parts.ledger = obj.ledger;
-  else if (obj.ledger != null) warnings.push("its ledger is not an object with states and threads, so it is left out");
+  // The ledger as the source holds it (planRestore checks it against the episodes the restore leaves). A source that has
+  // the key ledger provides a ledger part: null reads as an empty ledger (restoring it clears the connector's); a source
+  // with no key at all (saved before the field existed) has no ledger part (docs/decisions/0005-ledger-restore-part.md).
+  if (Object.prototype.hasOwnProperty.call(obj, "ledger")) {
+    if (obj.ledger === null) parts.ledger = { states: [], threads: [] };
+    else if (isObject(obj.ledger)) parts.ledger = obj.ledger;
+    else warnings.push("its ledger is not an object with states and threads, so it is left out");
+  }
   return { parts, warnings, currentEpisodeId };
 }
 
@@ -251,22 +255,24 @@ export function summaryOf(s) {
 // by its id, title, text, plan and review, not its times.
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : isObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
 const epKey = (e) => (e ? { id: e.id, title: e.title, text: e.text, plan: e.plan ?? null, aiReview: e.aiReview ?? null } : null);
-const comparable = (part, v) => (part === "board" ? normalizeBoard(v) : part === "episodes" ? (v || []).map(epKey) : part.startsWith("episode:") ? epKey(v) : v);
+const comparable = (part, v) => (part === "board" ? normalizeBoard(v) : part === "ledger" ? (ledgerRows(v) ? v : null) : part === "episodes" ? (v || []).map(epKey) : part.startsWith("episode:") ? epKey(v) : v);
 const same = (part, a, b) => JSON.stringify(stable(comparable(part, a) ?? null)) === JSON.stringify(stable(comparable(part, b) ?? null));
 const n = (x) => x.toLocaleString("en-US");
 const more = (a, b) => (b > a ? `${n(b - a)} more` : b < a ? `${n(a - b)} fewer` : "no change");
 
-// "2 state rows and 1 thread", "1 state row", "no rows".
-const rowCount = (states, threads) => [states && `${n(states)} state row${states === 1 ? "" : "s"}`, threads && `${n(threads)} thread${threads === 1 ? "" : "s"}`].filter(Boolean).join(" and ") || "no rows";
+// "2 state rows and 1 thread", "1 state row", "none".
+const rowCount = (states, threads) => [states && `${n(states)} state row${states === 1 ? "" : "s"}`, threads && `${n(threads)} thread${threads === 1 ? "" : "s"}`].filter(Boolean).join(" and ") || "none";
+const ledgerRows = (l) => (isObject(l) ? (Array.isArray(l.states) ? l.states.length : 0) + (Array.isArray(l.threads) ? l.threads.length : 0) : 0);
 const ledgerCount = (l) => (isObject(l) ? rowCount(Array.isArray(l.states) ? l.states.length : 0, Array.isArray(l.threads) ? l.threads.length : 0) : "no ledger");
 
 // A source's ledger as a restore would store it, checked against episodeIds, the episodes that will exist after the
 // restore. Rows naming an episode not in episodeIds are dropped (a thread whose opened, due or closed names one), then,
 // in array order, rows over the row caps (docs/decisions/0003-ledger-row-cap.md, counted as the link counts: a dropped
 // row takes no place). Anything else ledgerProblems finds, before or after cleanLedger trims the rows, refuses the
-// part whole. A blank due or closed is none (null), as cleanLedger stores it: the STATE tab saves a new thread with
+// part whole. A half-typed card (a state with no name or no text, a thread with no what) is left out and counted, as the
+// link leaves it out: the STATE tab saves them, so a browser backup can hold one. A blank due or closed is none (null), as cleanLedger stores it: the STATE tab saves a new thread with
 // closed "", so a browser backup's threads hold it.
-// Returns { ok: true, ledger, missing: { states, threads }, capped: { states, threads } } or { ok: false, problems }.
+// Returns { ok: true, ledger, missing, capped, unfinished } (each { states, threads }) or { ok: false, problems }.
 export function restoredLedger(raw, episodeIds) {
   if (!isObject(raw) || !Array.isArray(raw.states) || !Array.isArray(raw.threads)) return { ok: false, problems: ledgerProblems(raw, episodeIds) };
   const none = (v) => (typeof v === "string" && !v.trim() ? null : v);
@@ -275,10 +281,12 @@ export function restoredLedger(raw, episodeIds) {
   const gone = (v) => isText(v) && !ids.has(v);
   const missing = { states: 0, threads: 0 };
   const capped = { states: 0, threads: 0 };
-  const keep = (rows, kind, key, per, max, ghost) => {
+  const unfinished = { states: 0, threads: 0 };
+  const keep = (rows, kind, key, per, max, half, ghost) => {
     const out = [];
     const count = new Map();
     for (const row of rows) {
+      if (isObject(row) && half(row)) { unfinished[kind]++; continue; }
       if (isObject(row) && ghost(row)) { missing[kind]++; continue; }
       const at = isObject(row) ? row[key] : undefined;
       if (out.length >= max || (count.get(at) || 0) >= per) { capped[kind]++; continue; }
@@ -288,14 +296,14 @@ export function restoredLedger(raw, episodeIds) {
     return out;
   };
   const kept = {
-    states: keep(source.states, "states", "asOf", STATE_PER_EPISODE, STATES_MAX, (r) => gone(r.asOf)),
-    threads: keep(source.threads, "threads", "opened", THREADS_PER_EPISODE, THREADS_MAX, (r) => gone(r.opened) || gone(r.due) || gone(r.closed)),
+    states: keep(source.states, "states", "asOf", STATE_PER_EPISODE, STATES_MAX, (r) => !isText(r.name) || !isText(r.text), (r) => gone(r.asOf)),
+    threads: keep(source.threads, "threads", "opened", THREADS_PER_EPISODE, THREADS_MAX, (r) => !isText(r.what), (r) => gone(r.opened) || gone(r.due) || gone(r.closed)),
   };
   const problems = ledgerProblems(kept, [...ids]);
   if (problems.length) return { ok: false, problems };
   const ledger = cleanLedger(kept);
   const trimmed = ledgerProblems(ledger, [...ids]); // "Sera" and "Sera " at one episode are one state once trimmed
-  return trimmed.length ? { ok: false, problems: trimmed } : { ok: true, ledger, missing, capped };
+  return trimmed.length ? { ok: false, problems: trimmed } : { ok: true, ledger, missing, capped, unfinished };
 }
 
 // What a restore would do. current: the series now. available: the source's parts (already cleaned the way the
@@ -310,17 +318,18 @@ export function restoredLedger(raw, episodeIds) {
 // out and why, and refused is the sentence a real restore that names ledger answers with (null when it may go ahead).
 export function planRestore(currentIn, available, requested) {
   const current = episodic(currentIn);
-  const av = available || {};
+  // A source that has the key ledger provides the part: null is an empty ledger. No key: no ledger part.
+  const av = available && Object.prototype.hasOwnProperty.call(available, "ledger") && available.ledger === null ? { ...available, ledger: { states: [], threads: [] } } : available || {};
   const srcEps = Array.isArray(av.episodes) ? av.episodes : EPISODE_FIELDS.some((p) => Object.prototype.hasOwnProperty.call(av, p))
     ? [{ id: targetOf(current).id, title: av.title ?? DEFAULT_TITLE, text: av.text ?? "", plan: av.plan ?? null, aiReview: null }] : [];
   const base = PARTS.filter((p) => p !== "episodes" && p !== "ledger" && Object.prototype.hasOwnProperty.call(av, p));
   if (srcEps.length) base.push("episodes");
-  if (isObject(av.ledger)) base.push("ledger");
+  if (isObject(av.ledger)) base.push("ledger"); // partsFromSeries gives an empty ledger for a source whose ledger is null
   const has = [...base, ...srcEps.map((e) => `episode:${e.id}`)];
   if (!base.length) return { ok: false, error: `The source holds none of the parts a restore can use (${PARTS.join(", ")}). Nothing was restored.` };
   const parts = requested || base.filter((p) => DEFAULT_PARTS.includes(p));
   if (!parts.length) return { ok: false, error: `The source holds none of the parts restored by default (${DEFAULT_PARTS.join(", ")}); it has ${base.join(", ")}. Name the parts to restore. Nothing was restored.` };
-  // A source without a ledger does not refuse a dry run: the summary says the part is not available (see ledger below).
+  // A source with no ledger key (saved before the field existed) does not refuse a dry run: the summary says the part is not available (see ledger below).
   const missing = parts.filter((p) => p !== "ledger" && !has.includes(p));
   if (missing.length) return { ok: false, error: `The source has no ${missing.join(", ")} (it has ${base.join(", ")}${srcEps.length ? `; its episodes are ${srcEps.map((e) => e.id).join(", ")}` : ""}). Nothing was restored.` };
   const target = targetOf(current);
@@ -355,8 +364,8 @@ export function planRestore(currentIn, available, requested) {
     }
   }
   // The ledger last, against the episodes that will exist after this restore. refused: why a real restore that names
-  // ledger is refused (the source has none, or its rows still fail ledgerProblems once the dropped rows are out).
-  const ledger = { requested: parts.includes("ledger"), available: isObject(av.ledger), source: ledgerCount(av.ledger), now: ledgerCount(current.ledger), after: ledgerCount(current.ledger), missing: null, capped: null, refused: null };
+  // ledger is refused (the source has no ledger key, or its rows still fail ledgerProblems once the dropped rows are out).
+  const ledger = { requested: parts.includes("ledger"), available: isObject(av.ledger), source: ledgerCount(av.ledger), now: ledgerCount(current.ledger), after: ledgerCount(current.ledger), missing: null, capped: null, unfinished: null, refused: null };
   const ledgerLines = [];
   if (ledger.requested && !ledger.available) {
     ledger.refused = "The source has no ledger (it was saved without one), so the part ledger can't be restored from it. Leave ledger out, or pick a restore point whose parts list ledger. Nothing was restored.";
@@ -367,13 +376,16 @@ export function planRestore(currentIn, available, requested) {
       ledger.refused = `The source's ledger can't be restored: ${r.problems.join(". ")}. Nothing was restored.`;
       ledgerLines.push(`The source's ledger can't be restored (${r.problems.slice(0, 3).join("; ")}), so a real restore that names ledger is refused.`);
     } else {
-      Object.assign(ledger, { missing: r.missing, capped: r.capped, after: ledgerCount(r.ledger) });
+      Object.assign(ledger, { missing: r.missing, capped: r.capped, unfinished: r.unfinished, after: ledgerCount(r.ledger) });
       const total = (c) => c.states + c.threads;
+      if (total(r.unfinished)) ledgerLines.push(`${rowCount(r.unfinished.states, r.unfinished.threads)} ${total(r.unfinished) === 1 ? "is" : "are"} unfinished and ${total(r.unfinished) === 1 ? "is" : "are"} left out.`);
       if (total(r.missing)) ledgerLines.push(`${rowCount(r.missing.states, r.missing.threads)} ${total(r.missing) === 1 ? "names an episode that will not exist and is" : "name episodes that will not exist and are"} left out.`);
       if (total(r.capped)) ledgerLines.push(`${rowCount(r.capped.states, r.capped.threads)} ${total(r.capped) === 1 ? "is" : "are"} over the row caps (${STATE_PER_EPISODE} state rows and ${THREADS_PER_EPISODE} threads per episode, ${STATES_MAX} and ${THREADS_MAX} in all) and ${total(r.capped) === 1 ? "is" : "are"} left out.`);
-      if (!same("ledger", current.ledger ?? null, r.ledger)) { changes.push("ledger"); patch.ledger = r.ledger; }
+      // An empty result is stored as null, as a cleared ledger is (a source with no rows clears the series' ledger).
+      const next = ledgerRows(r.ledger) ? r.ledger : null;
+      if (!same("ledger", current.ledger ?? null, next)) { changes.push("ledger"); patch.ledger = next; }
     }
-  } else if (ledger.available) ledgerLines.push(`The source also has a ledger (${ledger.source}); it is restored only when the part ledger is named.`);
+  } else if (ledger.available && ledgerRows(av.ledger)) ledgerLines.push(`The source also has a ledger (${ledger.source}); it is restored only when the part ledger is named.`);
   const unchanged = parts.filter((p) => !changes.includes(p) && !(p === "ledger" && ledger.refused));
   const currentEpisodeId = episodes.some((e) => e.id === current.currentEpisodeId) ? current.currentEpisodeId : episodes.some((e) => e.id === av.currentEpisodeId) ? av.currentEpisodeId : episodes[0].id;
   const apply = {};
