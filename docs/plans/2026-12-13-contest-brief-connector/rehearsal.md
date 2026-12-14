@@ -6,7 +6,7 @@ updated: 2026-12-13
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
-verified_at: 846e9da
+verified_at: 6516812
 ---
 
 # Contest Brief through the connector, rehearsal record
