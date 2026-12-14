@@ -8,7 +8,7 @@
 
 ## Checks
 
-<!-- Fresh output, quoted, not summarised (CONTRIBUTING.md, rules 5 and 18). Every test:* script in package.json (today fourteen), the build and docs-lint. Paste the final lines of each. -->
+<!-- Fresh output, quoted, not summarised (CONTRIBUTING.md, rules 5 and 18). Every test:* script in package.json (today fifteen), the build and docs-lint. Paste the final lines of each. -->
 
 ```
 for s in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(k=>k.startsWith('test:')).join(' '))"); do npm run "$s" || break; done

@@ -5,6 +5,7 @@ created: 2026-11-13
 updated: 2026-12-13
 sources:
   - code: package.json
+  - code: app/lib/clipboard.test.mjs
   - code: .github/workflows/checks.yml
   - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
@@ -23,7 +24,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 00dad35
+verified_at: 5e758b2
 ---
 
 # Running Storyline
@@ -67,6 +68,7 @@ Plus the **test gates** that prove a change is sound.
   | `test:contest` | `node app/lib/contest.test.mjs` | Contest Brief defaults, validation and summary ([[contest-brief]]). |
   | `test:schedule` | `node app/lib/schedule.test.mjs` | 100K scheduler: episodes, pace, milestones, pace status ([[contest-brief]]). |
   | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Dashboard Contest brief card and the contest page's form text ([[contest-brief]]). |
+  | `test:clipboard` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/clipboard.test.mjs` | Copy path in `app/clipboard.js`: clipboard, old copy command, manual fallback. |
 
 ## 1. The studio (browser app)
 
@@ -404,6 +406,7 @@ npm run test:packet   # 51 checks on the episode packet, ledger shape, row caps 
 npm run test:contest  # 64 checks on the Contest Brief record and validator
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text
+npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
 npm run build         # must exit 0
 ```
 
@@ -414,7 +417,7 @@ eval itself (`capture.mjs --dry-run` only checks plumbing).
 
 `.github/workflows/checks.yml` ("Checks") runs on every pull request and on every push to `main`, on
 `ubuntu-latest` with Node 22. Steps, in order: `npm ci`; one step that runs every `test:*` script it finds in
-`package.json` (fourteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
+`package.json` (fifteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
 an em dash under `app/`, `mcp/` or `scripts/`.
 
 - **docs-lint is advisory there** (`continue-on-error`): it exits 0 on `main` today (0 problems), but the step is
