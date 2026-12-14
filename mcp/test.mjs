@@ -1603,13 +1603,25 @@ try {
       "ledger caps: a PUT with exactly 6 state rows on one episode is accepted and raises the version", JSON.stringify({ put6, v: [g0.version, g6.version] }));
     const put7 = await link5("PUT", { base_version: g6.version, ledger: { states: rows(7, "ep-1"), threads: [] } });
     const g7 = (await link5("GET")).body;
-    check(put7.status === 400 && put7.body?.error === "The ledger was not saved. Episode ep-1 has more than 6 state rows" && g7.version === g6.version && g7.hash === g6.hash && isDeepStrictEqual(g7.ledger, six),
+    check(put7.status === 400 && put7.body?.error === "The ledger was not saved. Episode ep-1 has more than 6 state rows." && g7.version === g6.version && g7.hash === g6.hash && isDeepStrictEqual(g7.ledger, six),
       "ledger caps: a PUT with 7 state rows on one episode is refused (400, named) and the stored ledger is unchanged", JSON.stringify({ put7, v: g7.version }));
+    const threads = (n, opened, tag = "t") => Array.from({ length: n }, (_, i) => ({ id: `${tag}${i + 1}`, what: `Thread ${i + 1}.`, opened, due: null, closed: null }));
+    const put4t = await link5("PUT", { base_version: g7.version, ledger: { states: rows(6, "ep-1"), threads: threads(4, "ep-1") } });
+    const g4t = (await link5("GET")).body;
+    check(put4t.status === 400 && put4t.body?.error === "The ledger was not saved. Episode ep-1 opens more than 3 threads." && g4t.version === g7.version && g4t.hash === g7.hash && isDeepStrictEqual(g4t.ledger, six),
+      "ledger caps: a PUT with 4 threads opened in one episode is refused (400, named) and the stored ledger is unchanged", JSON.stringify({ put4t, v: g4t.version }));
+    const both = await link5("PUT", { base_version: g7.version, ledger: { states: rows(7, "ep-1"), threads: threads(4, "ep-1") } });
+    check(both.status === 400 && both.body?.error === "The ledger was not saved. Episode ep-1 has more than 6 state rows. Episode ep-1 opens more than 3 threads.",
+      "ledger caps: two problems read as two sentences", JSON.stringify(both));
     const manyEps = Array.from({ length: 80 }, (_, i) => ({ id: `e${i + 1}`, title: `E${i + 1}`, text: "Words." }));
     const put401 = await link5("PUT", { base_version: g7.version, episodes: manyEps, ledger: { states: [...manyEps.flatMap((e) => rows(5, e.id, e.id)), ...rows(1, "e80", "x")], threads: [] } });
     const g401 = (await link5("GET")).body;
-    check(put401.status === 400 && put401.body?.error === "The ledger was not saved. More than 400 state rows" && g401.version === g7.version && g401.episodes.length === g7.episodes.length && isDeepStrictEqual(g401.ledger, six),
+    check(put401.status === 400 && put401.body?.error === "The ledger was not saved. More than 400 state rows." && g401.version === g7.version && g401.episodes.length === g7.episodes.length && isDeepStrictEqual(g401.ledger, six),
       "ledger caps: a 401st state row across the series refuses the whole PUT (400, named), its episodes with it, and nothing changes", JSON.stringify({ put401, v: g401.version, eps: g401.episodes.length }));
+    const put201 = await link5("PUT", { base_version: g7.version, episodes: manyEps, ledger: { states: [], threads: [...manyEps.flatMap((e) => threads(3, e.id, e.id)).slice(0, 200), ...threads(1, "e80", "x")] } });
+    const g201 = (await link5("GET")).body;
+    check(put201.status === 400 && put201.body?.error === "The ledger was not saved. More than 200 threads." && g201.version === g7.version && g201.episodes.length === g7.episodes.length && isDeepStrictEqual(g201.ledger, six),
+      "ledger caps: a 201st thread across the series refuses the whole PUT (400, named), its episodes with it, and nothing changes", JSON.stringify({ put201, v: g201.version, eps: g201.episodes.length }));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

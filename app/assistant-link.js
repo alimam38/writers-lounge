@@ -213,11 +213,14 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       return !(had && typeof had.boardJ === "string") || had.boardJ !== mine;
     };
     // ledger: the connector's (left out while the writer has unsent rows, or when the connector has no ledger field);
-    // ledgerIds: the episodes the link sends rows for, so the page keeps every other row (lib/packet.mjs mergeLedgerIn).
-    const taken = (s, keepBible, keepRequest, boardUnsent = false, keepLedger = false) => ({
+    // ledgerIds: the episodes the link sends rows for, so the page keeps every other row; ledgerBase: the connector's
+    // ledger as this tab last sent or took it (ledgerJ before this take), so the page can tell a row removed on the
+    // connector from one another tab added and has not sent (lib/packet.mjs mergeLedgerIn).
+    const baseOf = (j) => { if (typeof j !== "string" || j === UNSENT) return undefined; try { return JSON.parse(j); } catch { return undefined; } };
+    const taken = (s, keepBible, keepRequest, boardUnsent = false, keepLedger = false, hadJ = undefined) => ({
       ...s, plan: undefined, bible: keepBible ? undefined : s.bible,
       draftRequest: keepRequest ? undefined : s.draftRequest ?? null,
-      ledger: keepLedger ? undefined : connectorLedger(s), ledgerIds: episodeIds(),
+      ledger: keepLedger ? undefined : connectorLedger(s), ledgerIds: episodeIds(), ledgerBase: baseOf(hadJ),
       boardUnsent,
     });
 
@@ -268,7 +271,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       persist();
       version.current = s.version;
       hash.current = s.hash || null;
-      cb.current.apply(taken(s, keepBible, keepRequest, boardUnsent, keepLedger));
+      cb.current.apply(taken(s, keepBible, keepRequest, boardUnsent, keepLedger, prev.ledgerJ));
     };
 
     // pre: the connector's series already fetched (the poll found it went back, or changed without a new version).
@@ -300,6 +303,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       // went back (its file rebuilt, restored or edited by hand) is not the file this browser's record describes, so
       // the record is dropped and the writer's rows go across, as their words do.
       if (s.version === 0 || pre) synced.current.ledgerJ = undefined;
+      const ledgerHad = synced.current.ledgerJ; // before settle moves it: the base for a take below
       const mineLedger = ledgerJson(local.ledger);
       const theirLedger = theirsJson(s);
       // Only with the episodes document readable: otherwise every row of another episode would look removed.
@@ -352,7 +356,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
         // The writer's words win here, but whatever else the connector holds is pulled in: the co-writer's review of
         // this episode, the canon when the writer has none, and the draft request when the writer has nothing newer.
         const request = sendRequest ? {} : { draftRequest: s.draftRequest ?? null };
-        const ledgerIn = sendLedger || theirLedger === undefined ? {} : { ledger: connectorLedger(s), ledgerIds: episodeIds() };
+        const ledgerIn = sendLedger || theirLedger === undefined ? {} : { ledger: connectorLedger(s), ledgerIds: episodeIds(), ledgerBase: baseOf(ledgerHad) };
         cb.current.ingest(sendBible ? { aiReview: P.aiReview, ...request, ...ledgerIn } : { bible: s.bible, aiReview: P.aiReview, ...request, ...ledgerIn });
         const count = (docEps() || []).length;
         cb.current.notice(P.openMissing && !m.first ? "This episode was not in your assistant's series, so it was sent to it."
@@ -433,7 +437,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
           persist();
           version.current = D.version;
           hash.current = D.hash || null;
-          cb.current.ingest(taken(D, keepBible, keepRequest, boardUnsent, keepLedger));
+          cb.current.ingest(taken(D, keepBible, keepRequest, boardUnsent, keepLedger, prev.ledgerJ));
           return;
         }
         if (decision.notesText || decision.notesTitle) cb.current.keepInNotes(decision.notesText, "before the assistant's change", decision.notesTitle);

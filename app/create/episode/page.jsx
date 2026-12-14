@@ -609,11 +609,16 @@ export default function EpisodePage() {
     }
     // The episode ledger, when the link says to take it (left out while the writer has rows it has not sent, and with a
     // connector too old to have one). Every row of the writer's the link does not send stays (lib/packet.mjs
-    // mergeLedgerIn): a half-typed card, a repeat, or one naming an episode the connector does not have.
+    // mergeLedgerIn): a half-typed card, one too long, a repeat, one naming an episode the connector does not have, or
+    // one past a row cap. The writer's rows are this tab's and the ledger saved in this browser now, read fresh: another
+    // tab may hold a row there (moved past a cap) that this tab never had, and writing this tab's copy alone would
+    // delete it. A row the connector had (s.ledgerBase) and no longer has was removed there and goes.
     if (s.ledger !== undefined) {
       const remote = s.ledger && typeof s.ledger === "object" ? s.ledger : emptyLedger();
-      const next = mergeLedgerIn(ledger, remote, Array.isArray(s.ledgerIds) ? s.ledgerIds : nav.map((e) => e.id));
-      if (JSON.stringify(next) !== JSON.stringify(ledger)) { setLedger(next); track(KEYS.ledger, saveLedger(next)); }
+      const stored = loadLedger();
+      const next = mergeLedgerIn(ledger, remote, Array.isArray(s.ledgerIds) ? s.ledgerIds : nav.map((e) => e.id), { stored, base: s.ledgerBase });
+      const nextJ = JSON.stringify(next);
+      if (nextJ !== JSON.stringify(ledger) || (stored && nextJ !== JSON.stringify(stored))) { setLedger(next); track(KEYS.ledger, saveLedger(next)); }
     }
     // The draft request, when the link says to take it (it is left out while the writer has a newer one of their
     // own). The connector clears it when the co-writer's write_episode fulfils it.

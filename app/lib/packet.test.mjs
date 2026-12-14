@@ -1,6 +1,6 @@
 // The drafting packet: as of this episode only. Run: npm run test:packet
 import { isDeepStrictEqual } from "node:util";
-import { cappedRows, cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX, STATE_PER_EPISODE, STATES_MAX, THREADS_PER_EPISODE, THREADS_MAX } from "./packet.mjs";
+import { cappedRows, cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, fullEpisodes, fullEpisodesByRow, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX, STATE_PER_EPISODE, STATES_MAX, THREADS_PER_EPISODE, THREADS_MAX } from "./packet.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -138,17 +138,83 @@ const over = { states: [...st(3, "ep-1"), { name: "half", asOf: "ep-1", text: ""
 const sent = sendableLedger(over, ids);
 check(ledgerProblems(sent, ids).length === 0 && same(sent.states.map((r) => r.name), ["s1", "s2", "s3", "late1", "late2", "late3", "s1", "s2"]) && same(sent.threads.map((r) => r.id), ["t1", "t2", "t3", "u1"]),
   "caps: sendableLedger sends the first 6 complete state rows and 3 threads per episode (a half-typed card does not use a place) and every other episode's", show(sent));
-check(same(cappedRows(over, ids), { states: [7], threads: [3, 4] }), "caps: cappedRows names the held rows by index, for the STATE tab", show(cappedRows(over, ids)));
+check(same(cappedRows(over, ids), { states: [7], threads: [3, 4], stop: { states: [], threads: [] } }), "caps: cappedRows names the held rows by index, for the STATE tab", show(cappedRows(over, ids)));
 const seriesOver = { states: [...fullStates, ...st(1, "e80", "x")], threads: [...fullThreads, ...th(1, "e80", "x")] };
 const seriesSent = sendableLedger(seriesOver, many);
-check(seriesSent.states.length === 400 && seriesSent.threads.length === 200 && same(cappedRows(seriesOver, many), { states: [400], threads: [200] }),
-  "caps: past the series stops the extra rows are held and the 400 and 200 before them still go", show(cappedRows(seriesOver, many)));
+check(seriesSent.states.length === 400 && seriesSent.threads.length === 200 && same(cappedRows(seriesOver, many), { states: [400], threads: [200], stop: { states: [400], threads: [200] } }),
+  "caps: past the series stops the extra rows are held, named as held by the stop, and the 400 and 200 before them still go", show(cappedRows(seriesOver, many)));
+// Review F2: a row past the series stop whose episode is also over its cap is held by the stop (that is named first).
+const bothOver = { states: [...fullStates, ...st(7, "e80", "y")], threads: [] };
+check(same(cappedRows(bothOver, many).stop.states, [400, 401, 402, 403, 404, 405, 406]), "caps: past the series stop the stop is the reason, even on an episode over its own cap", show(cappedRows(bothOver, many).stop));
 const takenBack = mergeLedgerIn(over, sent, ids);
 check(takenBack.states.length === over.states.length && takenBack.states.some((r) => r.name === "late4") && takenBack.threads.some((r) => r.id === "t4") && takenBack.threads.some((r) => r.id === "t5"),
   "caps: taking the connector's capped ledger keeps the held rows in the browser", show(takenBack));
 check(same(mergeLedgerIn(takenBack, sent, ids), takenBack) && same(sendableLedger(takenBack, ids), sent), "caps: taking it again changes nothing, and the same rows are sent");
 const roomMade = mergeLedgerIn(takenBack, { ...sent, states: sent.states.filter((r) => r.name !== "s1" || r.asOf !== "ep-1") }, ids);
 check(sendableLedger(roomMade, ids).states.some((r) => r.name === "late4"), "caps: once a row is removed on the connector, the held row takes its place and is sent");
+
+// ---------- Review F1: two tabs. A row another tab moved past a cap lives only in the saved ledger and that tab ----------
+// The reviewer's case: A..F on ep-1 and X on ep-2. Tab 1 moves X to ep-1 (the 7th there, held) and saves; its next PUT
+// leaves X out. Tab 2 still holds X@ep-2 in memory and last had A..F + X@ep-2 from the connector.
+const S6 = ["A", "B", "C", "D", "E", "F"].map((n) => ({ name: n, asOf: "ep-1", text: `${n} text.` }));
+const tab2 = { states: [...S6, { name: "X", asOf: "ep-2", text: "X text." }], threads: [] };
+const saved1 = { states: [...S6, { name: "X", asOf: "ep-1", text: "X text." }], threads: [] };
+const conn1 = sendableLedger(saved1, ids); // A..F: what tab 1 sent
+const base2 = sendableLedger(tab2, ids); // A..F + X@ep-2: what tab 2 last had
+const oldTake = mergeLedgerIn(tab2, conn1, ids);
+check(!oldTake.states.some((r) => r.name === "X"), "F1: the take as it was (this tab's copy only) loses X, so writing it to the saved ledger deletes X", show(oldTake.states.map((r) => `${r.name}@${r.asOf}`)));
+const take2 = mergeLedgerIn(tab2, conn1, ids, { stored: saved1, base: base2 });
+check(same(take2.states.map((r) => `${r.name}@${r.asOf}`), ["A@ep-1", "B@ep-1", "C@ep-1", "D@ep-1", "E@ep-1", "F@ep-1", "X@ep-1"]),
+  "F1: a held row in the saved ledger survives the take (X@ep-1 kept), and X@ep-2, which the connector had and no longer has, goes", show(take2.states.map((r) => `${r.name}@${r.asOf}`)));
+check(same(sendableLedger(take2, ids), conn1) && same(mergeLedgerIn(take2, conn1, ids, { stored: take2, base: conn1 }), take2),
+  "F1: after the take tab 2 sends nothing new (X stays held), and taking again changes nothing");
+// A sendable row removed on the connector is dropped from the saved ledger too, not brought back from it.
+const removed = { states: [S6[0], S6[1]], threads: [{ id: "k", what: "Key.", opened: "ep-1", due: null, closed: null }] };
+const afterRemove = mergeLedgerIn(removed, { states: [S6[0]], threads: [] }, ids, { stored: removed, base: sendableLedger(removed, ids) });
+check(same(afterRemove, { states: [S6[0]], threads: [] }), "F1: a sendable row (and thread) the connector had and removed is dropped, from this tab and from the saved ledger", show(afterRemove));
+// A complete row another tab saved but has not sent yet (not on the connector, never on base) is not deleted by the take.
+const unsentThere = { states: [S6[0], { name: "New", asOf: "ep-2", text: "Typed in tab 1." }], threads: [] };
+const keptUnsent = mergeLedgerIn({ states: [S6[0]], threads: [] }, { states: [S6[0]], threads: [] }, ids, { stored: unsentThere, base: { states: [S6[0]], threads: [] } });
+check(keptUnsent.states.some((r) => r.name === "New"), "F1: a complete row another tab saved and has not sent is kept (it was never on the connector)", show(keptUnsent));
+// Order: the connector's rows in its order, then this tab's kept rows in theirs, then the saved ledger's; nothing doubled.
+const blank = (asOf) => ({ name: "", asOf, text: "" });
+const tabRows = { states: [blank("ep-1"), blank("ep-1"), { name: "Long", asOf: "ep-1", text: long }], threads: [] };
+const savedRows = { states: [blank("ep-1"), blank("ep-1"), { name: "Long", asOf: "ep-1", text: long }, { name: "Gone", asOf: "ep-9", text: "Names a missing episode." }], threads: [] };
+const ordered = mergeLedgerIn(tabRows, { states: [S6[1], S6[0]], threads: [] }, ids, { stored: savedRows, base: { states: [S6[1], S6[0]], threads: [] } });
+check(same(ordered.states.map((r) => r.name || "(half)"), ["B", "A", "(half)", "(half)", "Long", "Gone"]),
+  "F1: array order is stable (connector, this tab, saved) and rows in both copies are not doubled; two half-typed cards stay two", show(ordered.states.map((r) => r.name || "(half)")));
+check(same(mergeLedgerIn(tab2, conn1, ids, { stored: null }), oldTake) && same(mergeLedgerIn(over, sent, ids, {}), takenBack),
+  "F1: with nothing saved (or no options) the merge is as before");
+
+// ---------- Review F1 part b: an episode at its cap is not offered when a row is moved ----------
+const fe = { states: [...S6, { name: "X", asOf: "ep-2", text: "X." }, { name: "", asOf: "ep-3", text: "" }], threads: [...th(3, "ep-2"), ...th(1, "ep-3", "u")] };
+check(same(fullEpisodes(fe, ids), { states: ["ep-1"], threads: ["ep-2"] }), "F1b: fullEpisodes names the episodes at their per-episode cap", show(fullEpisodes(fe, ids)));
+check(same(fullEpisodes(fe, ids, { excludeRow: { kind: "states", index: 0 } }).states, []) && same(fullEpisodes(fe, ids, { excludeRow: { kind: "threads", index: 0 } }).threads, []),
+  "F1b: the row being edited is not counted (moving a row of a full episode within it is still allowed)");
+check(same(fullEpisodes({ states: [...st(5, "ep-1"), blank("ep-1"), blank("ep-1")], threads: [] }, ids).states, []),
+  "F1b: half-typed cards do not count, as the connector counts complete rows");
+check(same(fullEpisodes({ states: [...st(5, "ep-1"), { name: "s1", asOf: "ep-1", text: "Repeat." }], threads: [] }, ids).states, [])
+  && same(fullEpisodes({ states: st(6, "ep-1"), threads: [] }, ["ep-2"]).states, []),
+  "F1b: a repeat does not count, nor a row naming an episode the link cannot send");
+// fullEpisodesByRow (what the STATE tab uses) matches fullEpisodes row by row, less the row's own episode, including
+// at a series stop and with a repeated thread id, where leaving a row out can change another episode's count.
+const byRowCases = [
+  fe,
+  over,
+  { states: [...fullStates, ...st(2, "e2", "z")], threads: [...fullThreads.slice(0, 199), { id: "e1t1", what: "Same id.", opened: "e70", due: null, closed: null }, ...th(3, "e80", "w")] },
+  { states: [], threads: [{ id: "r", what: "First.", opened: "ep-1", due: null, closed: null }, ...th(2, "ep-2"), { id: "r", what: "Repeat.", opened: "ep-2", due: null, closed: null }] },
+];
+const byRowOk = byRowCases.every((L) => {
+  const idsFor = L === byRowCases[2] ? many : ids;
+  const got = fullEpisodesByRow(L, idsFor);
+  return ["states", "threads"].every((kind) => L[kind].every((row, i) => {
+    const own = kind === "states" ? row.asOf : row.opened;
+    return same(got[kind][i], fullEpisodes(L, idsFor, { excludeRow: { kind, index: i } })[kind].filter((id) => id !== own));
+  }));
+});
+check(byRowOk, "F1b: fullEpisodesByRow equals fullEpisodes for each row (less its own episode), at a series stop and with a repeated thread id too");
+check(same(fullEpisodesByRow(byRowCases[3], ids).threads[0], ["ep-2"]) && same(fullEpisodes(byRowCases[3], ids).threads, []),
+  "F1b: leaving out a thread whose id a later thread repeats lets that thread count, so its episode is full for the moved row");
 
 check(episodePacket(series, "missing") === null, "an episode the series does not have has no packet");
 check(episodePacket({ episodes: series.episodes }, "ep-2").state.length === 0 && episodePacket({ episodes: series.episodes }, "ep-2").threads.length === 0,

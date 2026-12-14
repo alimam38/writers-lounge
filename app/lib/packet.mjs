@@ -94,12 +94,15 @@ export function ledgerProblems(ledger, episodeIds) {
 // half-typed card, one over the length limit, a repeat, one naming an episode not in episodeIds, or one past a row
 // cap). Held rows stay in the browser as typed. The caps count sendable rows in array order: the 7th and later state
 // rows of an episode, the 4th and later threads opened in an episode, and anything past the series stops are held;
-// capped lists their indexes so the STATE tab can mark them.
+// capped lists their indexes so the STATE tab can mark them, and capped.stop the ones the series stop holds (that
+// reason is named first: a row past the stop would be held even with room in its episode).
 function partitionLedger(ledger, episodeIds) {
   const ids = new Set(episodeIds || []);
   const src = isObject(ledger) ? ledger : { states: [], threads: [] };
-  const capped = { states: [], threads: [] };
-  const full = (count, id, per, total, max) => (count.get(id) || 0) >= per || total >= max;
+  const capped = { states: [], threads: [], stop: { states: [], threads: [] } };
+  const full = (count, id, per, total, max) => (total >= max ? "stop" : (count.get(id) || 0) >= per ? "episode" : "");
+  const hold = (kind, i, why) => { capped[kind].push(i); if (why === "stop") capped.stop[kind].push(i); };
+  const sentAt = { states: [], threads: [] }; // the indexes of the rows that are sent
   const states = [];
   const heldStates = [];
   const seenS = new Set();
@@ -107,9 +110,11 @@ function partitionLedger(ledger, episodeIds) {
   for (const [i, row] of (Array.isArray(src.states) ? src.states : []).entries()) {
     const key = isObject(row) && isText(row.name) ? `${row.name.trim()}\n${row.asOf}` : null;
     if (!key || !isText(row.text) || !isText(row.asOf) || !ids.has(row.asOf) || row.text.trim().length > STATE_MAX || seenS.has(key)) { heldStates.push(row); continue; }
-    if (full(perS, row.asOf, STATE_PER_EPISODE, states.length, STATES_MAX)) { heldStates.push(row); capped.states.push(i); continue; }
+    const whyS = full(perS, row.asOf, STATE_PER_EPISODE, states.length, STATES_MAX);
+    if (whyS) { heldStates.push(row); hold("states", i, whyS); continue; }
     seenS.add(key);
     perS.set(row.asOf, (perS.get(row.asOf) || 0) + 1);
+    sentAt.states.push(i);
     states.push({ name: row.name.trim(), asOf: row.asOf, text: row.text.trim() });
   }
   const threads = [];
@@ -119,9 +124,11 @@ function partitionLedger(ledger, episodeIds) {
   for (const [i, row] of (Array.isArray(src.threads) ? src.threads : []).entries()) {
     const id = isObject(row) && isText(row.id) ? row.id.trim() : null;
     if (!id || !isText(row.what) || !isText(row.opened) || !ids.has(row.opened) || row.what.trim().length > THREAD_MAX || seenT.has(id)) { heldThreads.push(row); continue; }
-    if (full(perT, row.opened, THREADS_PER_EPISODE, threads.length, THREADS_MAX)) { heldThreads.push(row); capped.threads.push(i); continue; }
+    const whyT = full(perT, row.opened, THREADS_PER_EPISODE, threads.length, THREADS_MAX);
+    if (whyT) { heldThreads.push(row); hold("threads", i, whyT); continue; }
     seenT.add(id);
     perT.set(row.opened, (perT.get(row.opened) || 0) + 1);
+    sentAt.threads.push(i);
     threads.push({
       id,
       what: row.what.trim(),
@@ -130,12 +137,57 @@ function partitionLedger(ledger, episodeIds) {
       closed: isText(row.closed) && ids.has(row.closed) ? row.closed : null,
     });
   }
-  return { send: { states, threads }, held: { states: heldStates, threads: heldThreads }, capped, ids };
+  return { send: { states, threads }, held: { states: heldStates, threads: heldThreads }, capped, sentAt, ids };
 }
 
-// The indexes of the writer's rows a row cap holds in the browser: { states: [i], threads: [i] }.
+// The indexes of the writer's rows a row cap holds in the browser: { states: [i], threads: [i], stop: { states: [i],
+// threads: [i] } }, stop being the ones held by the series stop rather than their episode's cap.
 export function cappedRows(ledger, episodeIds) {
   return partitionLedger(ledger, episodeIds).capped;
+}
+
+// The episodes a row must not be moved onto because they are at their per-episode cap: { states: [id], threads: [id] }.
+// Counted as the connector counts, over the rows the link would send (complete rows, in array order), with the row
+// being edited left out (excludeRow: { kind: "states" | "threads", index }). The series stops are not counted here:
+// moving a row from one episode to another does not change the series total.
+export function fullEpisodes(ledger, episodeIds, { excludeRow } = {}) {
+  const src = isObject(ledger) ? ledger : {};
+  const without = (kind) => {
+    const rows = Array.isArray(src[kind]) ? src[kind] : [];
+    return excludeRow && excludeRow.kind === kind ? rows.filter((_, i) => i !== excludeRow.index) : rows;
+  };
+  const { send } = partitionLedger({ states: without("states"), threads: without("threads") }, episodeIds);
+  const atCap = (rows, key, per) => {
+    const count = new Map();
+    for (const row of rows) count.set(row[key], (count.get(row[key]) || 0) + 1);
+    return [...count].filter(([, n]) => n >= per).map(([id]) => id);
+  };
+  return { states: atCap(send.states, "asOf", STATE_PER_EPISODE), threads: atCap(send.threads, "opened", THREADS_PER_EPISODE) };
+}
+
+// fullEpisodes for every row at once, for the STATE tab: { states: [[id] per row], threads: [[id] per row] }, each
+// list the same as fullEpisodes(ledger, episodeIds, { excludeRow }) for that row less the row's own episode (asOf or
+// opened), which is always a choice for it. Leaving out a row that is not sent changes nothing, and leaving out a
+// sent row changes only its own episode's count, unless a series stop is reached or, for a thread, a later thread
+// repeats its id: only those rows are counted again, so the tab does not count the ledger once per row.
+export function fullEpisodesByRow(ledger, episodeIds) {
+  const src = isObject(ledger) ? ledger : {};
+  const all = fullEpisodes(src, episodeIds);
+  const { send, sentAt } = partitionLedger(src, episodeIds);
+  const out = { states: [], threads: [] };
+  for (const [kind, max, key] of [["states", STATES_MAX, "asOf"], ["threads", THREADS_MAX, "opened"]]) {
+    const rows = Array.isArray(src[kind]) ? src[kind] : [];
+    const sent = new Set(sentAt[kind]);
+    const stopped = send[kind].length >= max;
+    const idOf = (row) => (isObject(row) && isText(row.id) ? row.id.trim() : null);
+    rows.forEach((row, i) => {
+      const again = sent.has(i) && (stopped || (kind === "threads" && rows.some((r, j) => j > i && idOf(r) === idOf(row))));
+      const list = again ? fullEpisodes(src, episodeIds, { excludeRow: { kind, index: i } })[kind] : all[kind];
+      const own = isObject(row) ? row[key] : undefined;
+      out[kind].push(list.filter((id) => id !== own));
+    });
+  }
+  return out;
 }
 
 // Rows complete enough to store. A half-typed card, or a row past a cap, stays in the browser and is left out.
@@ -176,23 +228,68 @@ export function ledgerIds(docIds, remoteIds, { add = [], drop = [] } = {}) {
   return doc.filter((id) => there.has(id) && !gone.has(id));
 }
 
-// The connector's ledger as the browser keeps it: the connector's rows, then the writer's rows the link would not send
-// under episodeIds (held: half-typed, too long, a repeat, naming an episode the connector does not have, or past a
-// row cap). Taking the
-// connector's ledger therefore never deletes a row the connector never had. A held row the connector already has (the
-// same state, or a thread with the same id) is not doubled.
-export function mergeLedgerIn(local, remote, episodeIds) {
+// The connector's ledger as the browser keeps it: the connector's rows, then the writer's rows it does not have that
+// must stay. The writer's rows are the tab's own (local) and, when given, the ledger saved in this browser right now
+// (stored), which another tab may have changed: a row another tab holds lives only there and in that tab's memory.
+// A row the connector does not have stays when:
+// - the link would not send it under episodeIds (held: half-typed, too long, a repeat, naming an episode the connector
+//   does not have, or past a row cap); or
+// - it could be sent but was not on base, the connector's ledger as this tab last sent or took it: another tab added
+//   it and has not sent it yet.
+// It goes when it could be sent and was on base (or there is no base): the connector had it and it was removed there.
+// A row the connector has (the same state, or a thread with the same id) is not doubled. Order: the connector's rows,
+// then the tab's kept rows in their order, then the saved ledger's kept rows in theirs; a saved row that is the same as
+// one of the tab's (or a thread with the same id) is not added twice. Taking the connector's ledger therefore never
+// deletes a row the connector never had.
+export function mergeLedgerIn(local, remote, episodeIds, { stored, base } = {}) {
   const R = isObject(remote) ? remote : {};
   const rs = Array.isArray(R.states) ? R.states : [];
   const rt = Array.isArray(R.threads) ? R.threads : [];
-  const { held } = partitionLedger(local, episodeIds);
+  const B = isObject(base) ? base : null;
+  const bs = B && Array.isArray(B.states) ? B.states : [];
+  const bt = B && Array.isArray(B.threads) ? B.threads : [];
   const t = (v) => String(v ?? "").trim();
   const sameState = (a, b) => isObject(a) && isObject(b) && t(a.name) === t(b.name) && a.asOf === b.asOf && t(a.text) === t(b.text);
-  const theirIds = new Set(rt.filter(isObject).map((r) => t(r.id)));
-  return {
-    states: [...rs, ...held.states.filter((h) => !rs.some((r) => sameState(r, h)))],
-    threads: [...rt, ...held.threads.filter((h) => !(isObject(h) && t(h.id) && theirIds.has(t(h.id))))],
+  const idOf = (row) => (isObject(row) ? t(row.id) : "");
+  const theirIds = new Set(rt.map(idOf));
+  const baseIds = new Set(bt.map(idOf));
+  const inRemote = { states: (row) => rs.some((r) => sameState(r, row)), threads: (row) => !!idOf(row) && theirIds.has(idOf(row)) };
+  const onBase = { states: (row) => bs.some((b) => sameState(b, row)), threads: (row) => !!idOf(row) && baseIds.has(idOf(row)) };
+  // The rows of one ledger that stay, in its order.
+  const keep = (ledger) => {
+    const { held } = partitionLedger(ledger, episodeIds);
+    const out = { states: [], threads: [] };
+    for (const kind of ["states", "threads"]) {
+      const heldSet = new Set(held[kind]);
+      const rows = isObject(ledger) && Array.isArray(ledger[kind]) ? ledger[kind] : [];
+      for (const row of rows) {
+        if (inRemote[kind](row)) continue;
+        if (heldSet.has(row) || (B && !onBase[kind](row))) out[kind].push(row);
+      }
+    }
+    return out;
   };
+  const mine = keep(local);
+  const out = { states: [...rs, ...mine.states], threads: [...rt, ...mine.threads] };
+  if (stored !== undefined && stored !== null) {
+    const saved = keep(stored);
+    // Rows the tab kept too are not added twice: states matched by their exact JSON, one for one (so two half-typed
+    // cards stay two), threads by id (the tab's copy of a thread wins, as the connector's does).
+    const count = new Map();
+    for (const row of mine.states) { const k = JSON.stringify(row); count.set(k, (count.get(k) || 0) + 1); }
+    const localIds = new Set(mine.threads.map(idOf).filter(Boolean));
+    const localThreadJson = new Set(mine.threads.map((row) => JSON.stringify(row)));
+    for (const row of saved.states) {
+      const k = JSON.stringify(row);
+      if (count.get(k)) { count.set(k, count.get(k) - 1); continue; }
+      out.states.push(row);
+    }
+    for (const row of saved.threads) {
+      if (idOf(row) ? localIds.has(idOf(row)) : localThreadJson.has(JSON.stringify(row))) continue;
+      out.threads.push(row);
+    }
+  }
+  return out;
 }
 
 export function cleanLedger(ledger) {
