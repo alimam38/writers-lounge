@@ -216,6 +216,27 @@ check(byRowOk, "F1b: fullEpisodesByRow equals fullEpisodes for each row (less it
 check(same(fullEpisodesByRow(byRowCases[3], ids).threads[0], ["ep-2"]) && same(fullEpisodes(byRowCases[3], ids).threads, []),
   "F1b: leaving out a thread whose id a later thread repeats lets that thread count, so its episode is full for the moved row");
 
+// A connector restore of the ledger (docs/decisions/0005-ledger-restore-part.md) hands a linked tab a ledger with fewer
+// rows. The take is the same storage-aware merge: rows the connector no longer has that were sendable and on the tab's
+// base go (the restore removed them on purpose); a held row stays (here a half-typed card, and a row naming an episode
+// the connector does not have); a row the tab added and never sent stays and is sent at the next PUT.
+{
+  const rIds = ["ep-1", "ep-2"];
+  const a = { name: "Sera", asOf: "ep-1", text: "Pulse fired." };
+  const b = { name: "Sera", asOf: "ep-2", text: "Ready again." };
+  const half = { name: "Theo", asOf: "ep-2", text: "" };
+  const ghost = { name: "Ines", asOf: "ep-9", text: "Only in this browser." };
+  const unsent = { name: "Mara", asOf: "ep-1", text: "Typed after the last PUT." };
+  const t1 = { id: "lamp", what: "The lamp.", opened: "ep-1", due: null, closed: null };
+  const t2 = { id: "door", what: "The door.", opened: "ep-2", due: null, closed: null };
+  const tab = { states: [a, b, half, ghost, unsent], threads: [t1, t2] };
+  const base = { states: [a, b], threads: [t1, t2] };
+  const restored = { states: [a], threads: [t1] };
+  const took = mergeLedgerIn(tab, restored, rIds, { stored: tab, base });
+  check(same(took, { states: [a, half, ghost, unsent], threads: [t1] }) && same(sendableLedger(took, rIds), { states: [a, unsent], threads: [t1] }),
+    "restore: a take after a connector restore with fewer rows drops the sendable rows that were on the tab's base, keeps held rows (half-typed, naming an episode the connector lacks) and the tab's unsent row, and sends that row next", show(took));
+}
+
 check(episodePacket(series, "missing") === null, "an episode the series does not have has no packet");
 check(episodePacket({ episodes: series.episodes }, "ep-2").state.length === 0 && episodePacket({ episodes: series.episodes }, "ep-2").threads.length === 0,
   "a series with no ledger still has a packet: plan, ending, and empty state and threads");
