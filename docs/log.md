@@ -242,3 +242,56 @@ Append-only. Newest entries at the bottom.
   2, "Why the key rule failed"), the plan, [[recovery]] (the parts list, scenario 8, the undo), `mcp/README.md`,
   `HANDOFF.md`, [[running]], `AGENTS.md`, `CLAUDE.md`, the engineering brief, and the rehearsal record (the review's
   keyless script re-run live, a dated addition).
+
+## [2026-12-13] grow | contest brief through the connector, step 2 (branch `feat/contest-brief-connector`, code at 1ef259f)
+
+- Code (1ef259f): the editor link PUTs `storyline-contest` as `contest`; the connector checks it with `validateBrief`
+  (400 "The contest brief was not saved. ..."; `null` clears), keeps it in `series.json`, `CONTENT`, history entries
+  and the GET body, and never writes it; restore leaves it. New read-only tool `get_contest_brief` (15th) built from
+  `COWRITER_FIELDS` (no prizes), with `summary` and `schedule` only when `today` is passed. A restore
+  refused on an old version now returns the brief without prizes too. INSTRUCTIONS gain the three-premise rule.
+  `prompts/premise.md` and `app/lib/prompts.mjs` (`npm run test:prompts`). Link rule `contestAction` in
+  `app/lib/link-merge.mjs` (tested in `test:series`).
+- New: decision record [[0004-contest-brief-through-the-connector]] (linked from `index.md` and `decisions/README.md`);
+  plan and rehearsal record in `docs/plans/2026-12-13-contest-brief-connector/`. A note in 0001 points at 0004 (the
+  brief is the one synced field where the browser's copy wins).
+- Updated: [[contest-brief]] (step 2 section, the prizes trap now names the field list and the test), [[running]]
+  (fifteen tools, the PUT shape, the hash, counts, `test:prompts`), [[recovery]] (restore leaves the brief),
+  [[co-writer-governance]] (the premise rule in the authored instructions), [[engineering-brief-2026-12-07]] (one
+  dated paragraph), `HANDOFF.md` (15 actions, test rows, open item 4), `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`,
+  `mcp/README.md`, the change table in `docs/CLAUDE.md`. Every page citing the changed code was read against the
+  1ef259f diff; line cites into `mcp/storyline-mcp.mjs`, `app/assistant-link.js` and `package.json` moved; verified_at
+  moved to 1ef259f.
+- Owner's decision after the build (code: "get_contest_brief: no published counts; schedule from a standing start"):
+  the connector never learns publish status, so `publishedWords` and `publishedEpisodes` (always 0) and their note are
+  gone from the payload; the schedule is worked out with 0 words and 0 episodes and carries the fixed note "Schedule
+  from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card."
+  Plan (decision 6), [[0004-contest-brief-through-the-connector]] (consequences), [[contest-brief]], `mcp/README.md`
+  and the rehearsal record (a dated note; live step 5 re-run, payload keys brief, summary, schedule, note) updated.
+  Sending progress over the link is a later step (roadmap row 9). No check added or removed (the two that read the
+  counts now assert them absent).
+- Counts after the rebase on `main` at 6a089e8 (which brought `test:clipboard`, 14): `test:mcp` 157 to 171,
+  `test:series` 87 to 98, `test:contest` 64 to 68, `test:prompts` 31 (new); sixteen suites, 1,057 checks.
+
+## [2026-12-13] fix | contest brief connector: review fixes, then the rebase onto `main` at 0cc0420 (branch `feat/contest-brief-connector`, code at 6516812)
+
+- Review fixes (code 6516812, the independent review's M1 and M2). M1: `connect()` in `app/assistant-link.js` dropped the
+  brief's record whenever it was handed a series, which included "the open episode is missing on the connector" (a 409
+  and the read paths), so a brief cleared in the studio was taken back by the next reconnect. The record now drops only
+  when the connector's file went back or starts blank (`contestHadOnConnect` in `app/lib/link-merge.mjs`; `wentBack`
+  is passed only from the went-back read). M2: a 400 "The contest brief was not saved" records that brief as refused
+  (`contestNo` in `storyline-link-sync`), shows the connector's message once, and the rest of the send goes on at the
+  next turn without `contest`; `sendableContest(raw, { refused })` treats that exact brief as not sendable until it
+  changes. Both rules are tested in `test:series` (98 to 103); the wiring has live and browser rehearsal only.
+- Docs for the fixes: [[0004-contest-brief-through-the-connector]] (a dated correction: the later link wins, not the later
+  save; the two fixed behaviours in Consequences), [[contest-brief]], the plan (Known limits, Review table) and the
+  rehearsal record (the M1 and M2 re-runs).
+- Rebase onto `main` at 0cc0420 (PR #26, the ledger restore part). Conflicts were in `mcp/README.md`, `AGENTS.md`,
+  `CLAUDE.md`, `HANDOFF.md`, `docs/decisions/README.md`, `docs/index.md`, `docs/log.md`, the engineering brief, [[recovery]]
+  and [[running]]; both sides kept. Updated after it: `test:mcp` 186 (172 on `main` plus this branch's 14), `test:series`
+  103, `test:contest` 68, `test:prompts` 31; sixteen suites, 1,078 checks (`main` had fifteen and 1,013). Restore keeps
+  leaving the brief alone and brings the ledger back only when named; [[0004-contest-brief-through-the-connector]] and
+  [[0005-ledger-restore-part]] now link each other's number, and the line cite `mcp/storyline-mcp.mjs:211` in
+  [[0003-ledger-row-cap]] (the history entry's `prev`) moved to `:217`, which the earlier pass had missed.
+- Open (HANDOFF item 10): the STATE ledger's record (`ledgerJ`) still drops on an open-episode-missing reconnect, the
+  flaw fixed for the brief; a removed row could come back that way. Plan, Known limits.

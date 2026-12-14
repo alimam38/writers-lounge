@@ -130,7 +130,7 @@ change this definition, fix the pathspec in
 | The publish gate or the counted review (`app/lib/gate.mjs`, `app/lib/review.mjs`): what runs today: length (1,000 words to publish; series range, house default 1,500 to 1,800), recap opener, last-paragraph hook over 80 words when in range, dialogue share, misspellings, repeats, money and percentage figures, name slips, pipe-table dumps (warn). The drafting brief (`mcp/storyline-mcp.mjs`) is advisory text to the co-writer, not a check. Cliffhanger *type* rotation, sentence length, and stock emotion stay in Vale / house rules, not the browser ([[episode-architecture]], [[cliffhanger-ledger]]) | [[audio-style-rules]], [[episode-architecture]], [[cliffhanger-ledger]] |
 | The episode packet or STATE ledger (`app/lib/packet.mjs`, `app/ledger.jsx`, connector `ledger`) | [[running]], [[audio-style-rules]] |
 | Run/build scripts (`package.json`) or `next.config.mjs` | [[running]] |
-| The Contest Brief or the 100K scheduler (`app/lib/contest.mjs`, `app/lib/schedule.mjs`): fields, validation, pace or milestones | [[contest-brief]] |
+| The Contest Brief or the 100K scheduler (`app/lib/contest.mjs`, `app/lib/schedule.mjs`): fields, validation, pace or milestones; the brief over the link, `get_contest_brief`, `app/lib/prompts.mjs` or `prompts/` | [[contest-brief]] |
 
 (Grow mode: the studio UI, the publish gate internals, and the connector internals are not yet
 covered by pages. Add one when you next work in that area.)

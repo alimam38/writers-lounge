@@ -8,7 +8,8 @@ import {
   openFromAddress, beforeLeave, crossTabChange,
 } from "./series-doc.mjs";
 import { KEYS, serialize, validate } from "./store-core.mjs";
-import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL } from "./link-merge.mjs";
+import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect } from "./link-merge.mjs";
+import { createBrief } from "./contest.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -326,6 +327,41 @@ try {
     check(linkUrlFrom("http://127.0.0.1:4753/series") === "http://127.0.0.1:4753/series" && linkUrlFrom("http://localhost:4753/series") === "http://localhost:4753/series"
       && [null, "", "http://evil.example:4753/series", "http://127.0.0.1:4753/other", "https://127.0.0.1:4753/series", "http://127.0.0.1:4753/series?x"].every((v) => linkUrlFrom(v) === LINK_URL) && LINK_URL === "http://127.0.0.1:4723/series",
     "the test-only link address (storyline-link-url) is used only when it is a loopback http address ending in /series; anything else gives the connector's");
+  }
+  // ---------- the contest brief over the link (decision 0004): one record, the browser's copy wins ----------
+  {
+    const brief = createBrief({ name: "The Billionaire Next Door", genre: "Drama", prizes: ["1st $2,000"], dates: { joinBy: "2026-12-29", wordsBy: "2027-01-29" } });
+    const B = JSON.stringify(brief);
+    const B2 = JSON.stringify({ ...brief, genre: "Romance" });
+    check(sendableContest(null) === "null" && sendableContest("null") === "null" && sendableContest(B) === B,
+      "sendableContest: no brief is null; a brief that passes validateBrief is sent as stored (prizes and all: the browser is the author)");
+    check(sendableContest("{broken") === undefined && sendableContest(JSON.stringify({ ...brief, name: "" })) === undefined && sendableContest("[1]") === undefined && sendableContest("7") === undefined,
+      "sendableContest: a damaged brief, or one that fails validateBrief, is never sent (the connector would refuse the whole PUT)");
+    check(connectorContest({ version: 3 }) === undefined && connectorContest(null) === undefined && connectorContest({ contest: null }) === "null" && connectorContest({ contest: brief }) === B,
+      "connectorContest: no contest field (an older connector) is undefined; null is none; a brief is its JSON");
+    const act = (mine, theirs, had) => contestAction({ mine, theirs, had });
+    check(act(B, "null", undefined) === "send" && act(B, B2, undefined) === "send", "first link: a brief here goes across, over the connector's none or its different brief (the browser's copy wins)");
+    check(act("null", B, undefined) === "take", "first link (a new browser profile): no brief here takes the connector's");
+    check(act("null", B, B) === "send", "a brief cleared here since the last sync sends null (it is not taken back)");
+    check(act(B2, B, B) === "send" && act(B2, "null", B) === "send" && act(B2, B, " unsent") === "send", "a brief changed here since the last sync goes across, whatever the connector holds");
+    check(act(B, B2, B) === "take" && act(B, "null", B) === "take", "a brief changed only on the connector (another browser saved or cleared it) is taken: last writer wins");
+    check(act(B, B, undefined) === "none" && act("null", "null", "null") === "none" && act(B, B, B2) === "none", "the same brief on both sides: nothing to do");
+    check(act(undefined, B2, B) === "none" && act(undefined, "null", undefined) === "none", "a brief here that fails the check is neither sent nor replaced");
+    check(act(B, undefined, undefined) === "none" && act("null", undefined, B) === "none", "a connector with no contest field is left alone both ways");
+    // Review fix M1: a reconnect because the open episode is missing on the connector keeps the record, so a clear wins.
+    const keptHad = contestHadOnConnect(B, { version: 7, wentBack: false });
+    check(keptHad === B && act("null", B, keptHad) === "send",
+      "a reconnect for the open episode missing there keeps the brief's record: a brief cleared here sends null, it is not taken back", show(keptHad));
+    check(contestHadOnConnect(B, { version: 7, wentBack: true }) === undefined && contestHadOnConnect(B, { version: 0, wentBack: false }) === undefined
+      && act("null", B, contestHadOnConnect(B, { version: 0, wentBack: false })) === "take",
+      "the record is dropped only when the connector's file went back or starts blank (then no brief here takes the connector's)");
+    // Review fix M2: a brief the connector refused (a stricter check) is not sent again until it changes.
+    check(sendableContest(B2, { refused: B2 }) === undefined && sendableContest(B, { refused: B2 }) === B && sendableContest(null, { refused: B2 }) === "null" && sendableContest("null", { refused: "null" }) === "null",
+      "sendableContest: the exact brief the connector refused is not sendable; a changed brief, or no brief, is", show(sendableContest(B2, { refused: B2 })));
+    check(act(sendableContest(B2, { refused: B2 }), B, B) === "none", "a refused brief is neither sent nor replaced by the connector's");
+    check(contestRefusal(400, { error: "The contest brief was not saved. The contest needs a name." }) === "The contest brief was not saved. The contest needs a name."
+      && contestRefusal(400, { error: "Something else." }) === null && contestRefusal(409, { error: "The contest brief was not saved." }) === null && contestRefusal(400, null) === null,
+      "contestRefusal: only a 400 whose error starts with the connector's brief refusal");
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

@@ -15,7 +15,7 @@ sources:
   - code: mcp/README.md
   - code: next.config.mjs
   - code: package.json
-verified_at: 926cc84
+verified_at: fee1936
 ---
 
 # Writer's Lounge — Build Spec: Writing-Studio Parity + Punch List
@@ -196,7 +196,7 @@ Each row: current state (file:line), what is needed, acceptance.
 
 ### B5. MCP connector: constraints not enforced, missing args become "undefined", no token
 
-- **Now.** The advertised input-schema constraints (required fields, minLength, maxLength, enum) are not enforced in `callTool` (`storyline-mcp.mjs:144-177`). Verified by running the tools against a scratch data folder: `set_episode_title({})` wrote the title `"undefined"`; `write_episode({mode:"append"})` appended `"undefined"`; `replace_passage({find:"..."})` replaced with `"undefined"`; `write_episode({mode:"replace"})` turned the whole episode into `"undefined"`; empty title accepted (no minLength). What *is* enforced: the `mode` enum, and `expected_version` for replaces (`:135-142`, `:165-166`). `set_episode_title` also ignores `maxLength 120` (`:161`) while the HTTP PUT path truncates to 120 (`:292`). The link has host, loopback and origin checks plus a fixed `x-storyline: 1` header (`:245-272`) but **no token** (grep `token|secret|auth`: 0 hits).
+- **Now.** The advertised input-schema constraints (required fields, minLength, maxLength, enum) are not enforced in `callTool` (`storyline-mcp.mjs:149-182`). Verified by running the tools against a scratch data folder: `set_episode_title({})` wrote the title `"undefined"`; `write_episode({mode:"append"})` appended `"undefined"`; `replace_passage({find:"..."})` replaced with `"undefined"`; `write_episode({mode:"replace"})` turned the whole episode into `"undefined"`; empty title accepted (no minLength). What *is* enforced: the `mode` enum, and `expected_version` for replaces (`:135-142`, `:165-166`). `set_episode_title` also ignores `maxLength 120` (`:161`) while the HTTP PUT path truncates to 120 (`:292`). The link has host, loopback and origin checks plus a fixed `x-storyline: 1` header (`:245-272`) but **no token** (grep `token|secret|auth`: 0 hits).
 - **Needed.** Validate args against the declared schema before mutating (reject missing required fields with a clear error instead of coercing to the string `"undefined"`); apply minLength/maxLength consistently with the HTTP path; decide whether a per-session token is wanted on top of the loopback checks (loopback-only is defensible for a localhost tool, but say so deliberately).
 - **Acceptance.** A call with missing required args is refused with a readable message and writes nothing; title length is bounded the same way on both paths; the auth posture is a stated decision, not an accident.
 

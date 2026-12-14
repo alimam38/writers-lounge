@@ -14,7 +14,7 @@ sources:
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
   - ext: https://github.com/alimam38/writers-lounge/pull/14
-verified_at: 0c8a378
+verified_at: 6516812
 ---
 
 # How the development and engineering teams work together
@@ -39,7 +39,7 @@ latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`; running state: `HA
 
 ## What every pull request carries
 
-5. **A Checks section with fresh gate output, quoted, not summarised:** every `test:*` script in package.json (today fifteen), the build and docs-lint.
+5. **A Checks section with fresh gate output, quoted, not summarised:** every `test:*` script in package.json (today sixteen), the build and docs-lint.
 
    ```bash
    for s in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(k=>k.startsWith('test:')).join(' '))"); do npm run "$s" || break; done

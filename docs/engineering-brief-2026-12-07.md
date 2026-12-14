@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: a6a7221
+verified_at: 8fb96eb
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -105,11 +105,16 @@ the `storyline-contest` key. Suites are now fourteen, 983 checks, re-run on `mai
 `test:packet` 51 (was 25), `test:store` 68, `test:backup` 60, `test:briefcard` 60; the other nine are unchanged from the
 table. docs-lint reports 0 problems and 0 stale on `main` after this docs refresh.
 
-On branch `feat/ledger-restore-part` (code at bc27b2b): the ledger becomes a seventh restore part, restored only when
+In PR #26 (merged; code at bc27b2b): the ledger becomes a seventh restore part, restored only when
 named ([[0005-ledger-restore-part]]); the "not a restore part" debt above is paid there. A source whose ledger is null
 or absent restores an empty ledger (a series that never had one is keyless in every copy, so the undo works there too), and half-typed cards in a browser
 backup are left out and counted instead of refusing the part. `test:mcp` 172, `test:packet` 52; with `test:clipboard`
 (PR #25), fifteen suites, 1013 checks.
+
+Then, on branch `feat/contest-brief-connector` (a1a62b4 to 6516812, not yet merged): the connector's fifteenth tool,
+`get_contest_brief` (no published counts: the connector holds no publish status), and the `contest` field over the link ([[0004-contest-brief-through-the-connector]]); a sixteenth
+suite, `test:prompts` (31). `test:mcp` 186 (172 on `main` with the ledger restore part), `test:series` 103, `test:contest` 68; the others unchanged. Sixteen suites, 1,078 checks. After the
+branch's independent review (6516812): `test:series` 103, for the two link fixes recorded in 0004's Consequences.
 
 ## 7 December snapshot (state at 50dfd6c)
 
@@ -122,7 +127,7 @@ was read from git, `package.json`, the test runners or the cited page on 7 Decem
 Storyline is a studio for writing serialized audio fiction. It is a static Next.js 15 export (`next.config.mjs`:
 `output: "export"`, `trailingSlash: true`) built into `out/`, with no server or database; the writer's work lives in
 the browser's localStorage. A local MCP connector (`mcp/storyline-mcp.mjs`, no dependencies) gives the co-writer
-(Claude, attached over stdio) fourteen tools to read and edit the series, and serves the studio's editor link on
+(Claude, attached over stdio) fifteen tools to read and edit the series, and serves the studio's editor link on
 `127.0.0.1:4723`. The studio itself makes no model calls and holds no API keys (`HANDOFF.md`, "Deliberately out").
 
 ## Architecture map
@@ -152,11 +157,11 @@ Tests, one npm script per file:
 | `test:series` | `app/lib/series-doc.test.mjs` | episodes document, migration, link merge |
 
 **How the browser and the connector talk.** The studio calls `http://127.0.0.1:4723/series` with the header
-`x-storyline: 1` (`app/assistant-link.js:46`); the connector refuses a missing header or a non-local origin with 403.
-`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:952`), so a
+`x-storyline: 1` (`app/assistant-link.js:50`); the connector refuses a missing header or a non-local origin with 403.
+`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:987`), so a
 file edited by hand at the same version still reaches the editor. The hash is FNV-1a over the board, bible, episodes
 and draft request. A PUT carries `base_version`; a mismatch is a 409 whose body is the whole series
-(`mcp/storyline-mcp.mjs:972`); over 2 MB is a 413.
+(`mcp/storyline-mcp.mjs:1007`); over 2 MB is a 413.
 
 ## Data model and rule of truth
 

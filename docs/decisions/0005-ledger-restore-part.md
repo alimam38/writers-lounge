@@ -9,7 +9,7 @@ sources:
   - code: app/lib/packet.mjs
   - code: app/lib/backup.mjs
   - code: mcp/test.mjs
-verified_at: bc27b2b
+verified_at: 6516812
 ---
 
 # 0005: The episode ledger is a restore part, restored only when named
@@ -18,7 +18,7 @@ verified_at: bc27b2b
 
 Accepted, 2026-12-13 (the owner's decision; built on branch `feat/ledger-restore-part`). It changes one thing
 [[0002-publish-gate-ledger]] decided ("It is not a restore part") and keeps the rest of 0002 and all of
-[[0003-ledger-row-cap]]. Number 0004 is taken by the Contest Brief record, written on another branch.
+[[0003-ledger-row-cap]]. Number 0004 is the Contest Brief record ([[0004-contest-brief-through-the-connector]]).
 
 Amended 2026-12-13 (the owner's architect decisions, after the first build): a source that has the `ledger` key, null
 or empty, provides an empty ledger part (decision 2), and half-typed cards in a source's ledger are dropped and counted

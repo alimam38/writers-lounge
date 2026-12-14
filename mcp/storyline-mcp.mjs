@@ -23,6 +23,8 @@ import { shotsFrom, clipsFrom, wc } from "../app/lib/plan.mjs";
 import { castFrom } from "../app/lib/cast.mjs";
 import { MAX_SCENES, isText, isObject, planProblems, draftRequestProblems } from "../app/lib/shapes.mjs";
 import { cleanLedger, episodePacket, ledgerProblems } from "../app/lib/packet.mjs";
+import { briefForCoWriter, briefSummary, isIsoDate, validateBrief } from "../app/lib/contest.mjs";
+import { planSchedule } from "../app/lib/schedule.mjs";
 import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, preMigrationName, preRecoveryName, undoSentence } from "./restore.mjs";
 import { BLANK_EPISODE_ID, blankEpisode, isFlat, migrateFlat, recoverStray, normalizeSeries, currentEpisode, episodeList, pickEpisode, patchEpisode, applyLinkEpisodes, withAliases, isEpisodeId } from "./series-file.mjs";
 
@@ -51,6 +53,9 @@ const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
 // draftRequest: the writer's ask for a draft, { id, requestedAt, scenes: "all" | [n...],
 //   mode: "scene" | "full", range, minWords, note, episodeId }, sent by the studio over the link. A
 //   write_episode to that episode clears it and records the fulfilment in history. null when nothing is asked.
+// contest: the writer's Contest Brief (app/lib/contest.mjs), sent by the studio over the link and checked with
+//   validateBrief. The browser is its author: no tool writes it and a restore leaves it as it is. Its prizes never
+//   reach the co-writer: get_contest_brief reads it through briefForCoWriter (docs/decisions/0004). Optional.
 // Series files saved before these existed lack them; load() fills them in, and every read below
 // still falls back to [] / null. A file saved before episodes is migrated by load() (see migrate below).
 const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, bible: [], episodes: [blankEpisode()], currentEpisodeId: BLANK_EPISODE_ID, draftRequest: null, history: [] });
@@ -196,11 +201,12 @@ function save(state) {
 }
 
 // What the series holds, as opposed to when and by whom it was last saved (and which episode is current).
-const CONTENT = ["board", "bible", "episodes", "draftRequest", "ledger"];
+const CONTENT = ["board", "bible", "episodes", "draftRequest", "ledger", "contest"];
 const sameContent = (a, b) => CONTENT.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 // A cheap hash of that content (FNV-1a over its JSON, 8 hex digits). The link serves it, so the editor can tell a file
-// that changed without a new version number (restored or edited by hand) from one that did not change.
-export const contentHash = (s) => fingerprint(JSON.stringify(CONTENT.map((k) => s[k] ?? null))).toString(16).padStart(8, "0");
+// that changed without a new version number (restored or edited by hand) from one that did not change. With no contest
+// brief the hash is the one a connector from before the brief gives, so updating does not look like a changed file.
+export const contentHash = (s) => fingerprint(JSON.stringify((s.contest == null ? CONTENT.slice(0, -1) : CONTENT).map((k) => s[k] ?? null))).toString(16).padStart(8, "0");
 
 // Apply a change: keep the old version in history, raise the version, save. note adds fields to that
 // history entry (write_episode uses it to record which draft request it fulfilled). A change that leaves the
@@ -208,7 +214,7 @@ export const contentHash = (s) => fingerprint(JSON.stringify(CONTENT.map((k) => 
 // Each history entry holds the whole series as it was (every episode), so it grows with the series: about 12 KB per
 // 2,000-word episode per entry.
 function commit(state, patch, by, note) {
-  const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, ledger: state.ledger || null, at: state.updated, by: state.by, ...(note || {}) };
+  const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, ledger: state.ledger || null, contest: state.contest || null, at: state.updated, by: state.by, ...(note || {}) };
   const next = { ...state, ...patch, version: state.version + 1, updated: new Date().toISOString(), by };
   next.history = note || !sameContent(state, next) ? [prev, ...(state.history || [])].slice(0, HISTORY) : state.history || [];
   save(next);
@@ -467,6 +473,13 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: "get_contest_brief",
+    title: "Read the contest brief",
+    description: "Read the writer's Contest Brief, the writing contest they mean to enter, as they filled it in at /create/contest/ in the studio: brief holds the contest's name, genre, required and forbidden elements, disqualifiers, content rating, word target, episode length band, dates, judging notes, rubric checklist and supplied premises (prizes are never included); summary is a few plain sentences. Pass today, the writer's local date as YYYY-MM-DD, to get schedule: the 100,000-word plan (episodes still needed, days left, the pace for joining today and on the join-by day, and milestones by episode and date), worked out from a standing start because the connector does not track published words (a note says so; ask the writer where they are before you speak about pace); without today there is no schedule. brief is null when the writer has none yet. Reading only: you cannot change the brief. Call it when the writer asks for premises for a contest.",
+    inputSchema: { type: "object", properties: { today: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The writer's local date, YYYY-MM-DD. Optional; without it no schedule is returned." } }, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: "list_restore_points",
     title: "List the restore points",
     description: "List, newest first, every earlier state of the series a restore can go back to, with the series now first. Each point has an id (the source to give restore_series), its kind, when that state was saved, its version if known, the title of its current episode, how many episodes it holds and their words in all, story bible entries, plan scenes, the parts it holds and whether it is usable. Kinds: current (the series now), bak (series.bak, the file before the latest save), snapshot (the first save of a day, snapshots/series-YYYY-MM-DD.json), history (an entry of the series' history, by version), pre-restore (the copy a restore wrote of the series it replaced), pre-migration (the file as it was before the connector moved it to episodes, usable through its file: id), pre-recovery (the file as it was before the connector moved words an older connector left outside the episodes into an episode, usable through its file: id) and corrupt (a file the connector moved aside because it failed to parse as a series, so it is never restorable as it stands: usable only through its file: id after the writer has repaired it, or if it is really a studio browser backup). A point saved before episodes reads as one episode. A file that can't be read is listed with unreadable true and the reason. Reading only; nothing changes. Use it only when the writer asks to restore or to see what can be restored.",
@@ -663,12 +676,14 @@ function sourceParts(source, s) {
 // every episode in full, with n, words and status (unknown: it stays in the studio), and the current episode's title,
 // text, plan and review at the top for an older studio.
 const stateBody = (s) => ({
-  version: s.version, updated: s.updated, by: s.by, board: s.board, bible: s.bible || [], draftRequest: s.draftRequest || null, ledger: s.ledger || null,
+  version: s.version, updated: s.updated, by: s.by, board: s.board, bible: s.bible || [], draftRequest: s.draftRequest || null, ledger: s.ledger || null, contest: s.contest || null,
   currentEpisodeId: s.currentEpisodeId,
   episodes: s.episodes.map((e, i) => ({ ...e, n: i + 1, words: wc(e.text), status: "unknown" })),
   ...withAliases(s),
   hash: contentHash(s),
 });
+// The same, where the co-writer reads it (a refused restore): the contest brief without its prizes.
+const toolState = (s) => ({ ...stateBody(s), contest: briefForCoWriter(s.contest) });
 
 // restore_series. Checks run in this order, and each refusal writes nothing: the parts named, dry_run, confirm (not
 // needed for a dry run), a series file that can't be read, expected_version, the source. A restore that would change
@@ -687,7 +702,7 @@ function restoreSeries(s, args) {
   if (!Number.isInteger(args.expected_version)) throw new ToolError(`expected_version is needed for a restore (the series is at version ${s.version}). Nothing was restored.`);
   if (args.expected_version !== s.version) {
     const cur = currentEpisode(s);
-    throw new ToolError(`The series changed since version ${args.expected_version} (it is now version ${s.version}${s.by ? `, last changed by the ${s.by}` : ""}, its current episode titled ${JSON.stringify(cur.title)}, ${wc(cur.text)} words). Nothing was restored. Run list_restore_points and a dry run again, and show the writer the new summary.`, stateBody(s));
+    throw new ToolError(`The series changed since version ${args.expected_version} (it is now version ${s.version}${s.by ? `, last changed by the ${s.by}` : ""}, its current episode titled ${JSON.stringify(cur.title)}, ${wc(cur.text)} words). Nothing was restored. Run list_restore_points and a dry run again, and show the writer the new summary.`, toolState(s));
   }
   lastReadVersion = s.version;
   const src = sourceParts(args.source, s);
@@ -719,6 +734,23 @@ function restoreSeries(s, args) {
   }
   const n = commit(s, { ...plan.apply, draftRequest: null }, "assistant", { note: `restored from ${src.label}`, preRestore: basename(pre) });
   return { ...result, restored: true, version: n.version, hash: contentHash(n), pre_restore: basename(pre), undo: undoSentence(stamp, pp.parts) };
+}
+
+// get_contest_brief. The brief is read through briefForCoWriter (every field but prizes, by a list), so prizes never
+// enter the payload; summary and schedule are worked out from the stored brief and name no prize. The clock is never
+// read: the schedule needs today from the caller. The connector never learns publish status, so the schedule is worked
+// out from a standing start (nothing published) and says so; no published count is returned (decision 0004).
+const NO_BRIEF = "No contest brief yet. The writer fills one in at /create/contest/ in the studio.";
+const STANDING_START = "Schedule from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card.";
+function contestBrief(s, args) {
+  if (args.today != null && !isIsoDate(args.today)) throw new ToolError(`today must be a real date written YYYY-MM-DD (got ${JSON.stringify(args.today)}).`);
+  if (!isObject(s.contest)) return { brief: null, note: NO_BRIEF };
+  const out = { brief: briefForCoWriter(s.contest), summary: briefSummary(s.contest) };
+  if (args.today != null) {
+    out.schedule = planSchedule({ brief: s.contest, today: args.today, publishedWords: 0, publishedEpisodes: 0 });
+    out.note = STANDING_START;
+  }
+  return out;
 }
 
 // The episode a tool names (mcp/series-file.mjs pickEpisode): a write with more than one episode and none named is
@@ -837,6 +869,8 @@ export function callTool(name, args = {}) {
         note: "A plan only: screen time is estimated from word counts at speaking pace; no video is generated.",
       };
     }
+    case "get_contest_brief":
+      return contestBrief(s, args);
     case "list_restore_points": {
       const points = listRestorePoints(s);
       return { version: s.version, count: points.length, points, note: `Restore only when the writer asks. Run restore_series with dry_run true first, show the writer the summary, and pass confirm "${CONFIRM}" only after they type it.` };
@@ -859,6 +893,7 @@ const INSTRUCTIONS = [
   "In post_review, ground every tier2 correction in a concrete source (a bible entry, a spelling standard, a specific line of the draft); if you cannot ground it, it is not a tier2 correction. The studio already runs a deterministic name-drift check against the bible, so you need not hunt mechanical name slips; spend your judgment on what that check cannot see: narrative continuity, timeline, tone drift, and a claim that contradicts an earlier episode. Anything you cannot verify yourself, such as a factual claim or a continuity question you are unsure of, goes to tier3 for a human, never an invented tier2 correction. Never fabricate a correction to look thorough. Write honest tier1 strengths; if little holds up, say little. Never flatter.",
   "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text, and re-read the draft before you post if it has changed since you read it.",
   "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. Read get_series.packet first. It holds this episode's plan, the previous episode's last 150 words, character and power state as of this episode only, and threads still open. Do not use a state or a thread from a later episode. Do not invent a power, a cooldown, or a closed thread the packet does not list. Write into the episode its episodeId names, and name that episode. A full episode runs 1,500 to 1,800 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
+  "When the writer asks for premises for a contest, call get_contest_brief first (pass today, the writer's date, if you will speak about pace). Offer exactly three premise variants, each with a one-paragraph rationale against the brief's judging notes and rubric, keep every required element and avoid everything not allowed and every disqualifier, then wait for the writer's choice before writing anything: no bible, plan or episode until they choose. The brief never holds prizes; do not ask for them or guess them.",
   "Restores: offer a restore only when the writer asks for one, and never restore on your own initiative. When they ask, run list_restore_points, then restore_series with dry_run true for the point they choose, and show them the summary lines (what changes, the words, title, bible entries and plan scenes before and after). Ask the writer to type RESTORE; only after they do, call restore_series again with confirm \"RESTORE\" and the same expected_version. Then tell them the name of the pre-restore copy and the undo it returns.",
 ].join("\n\n");
 
@@ -1006,6 +1041,15 @@ export function startLink(port = PORT) {
               const problems = ledgerProblems(body.ledger, episodesAfter.map((e) => e.id));
               if (problems.length) return send(400, { error: `The ledger was not saved. ${problems.join(". ")}.` });
               patch.ledger = cleanLedger(body.ledger);
+            }
+          }
+          // The writer's Contest Brief: stored as sent when validateBrief passes, refused whole otherwise; null clears it.
+          if ("contest" in body) {
+            if (body.contest === null) patch.contest = null;
+            else {
+              const v = validateBrief(body.contest);
+              if (!v.ok) return send(400, { error: `The contest brief was not saved. ${v.problems.join(" ")}` });
+              patch.contest = body.contest;
             }
           }
           if (!Object.keys(patch).length) return send(200, { version: s.version, hash: contentHash(s) });

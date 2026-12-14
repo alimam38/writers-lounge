@@ -19,7 +19,7 @@ sources:
   - code: package.json
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: bc27b2b
+verified_at: 6516812
 ---
 
 # Handoff: 7 December 2026 update (PRs 11 and 12)
@@ -81,7 +81,7 @@ No connector or studio code changed in this PR.
     `openOnRefusal`, `mergeEpisodesFromConnector`, `linkUrlFrom`), tested in `test:series`.
   - `app/assistant-link.js`: the link syncs every episode by id with a per-episode fingerprint kept in
     `storyline-link-sync`. A reader notices that an older connector is refused with a notice
-    (`app/assistant-link.js:278`).
+    (`app/assistant-link.js:302`).
   - `app/create/episode/page.jsx`: the draft-request card shows only in the episode it names; the others say which
     episode the request is waiting in, and a new request names the open episode (`episodeId`).
   - `app/seriesmap.jsx` and `app/lib/seriesmap.mjs`: Episode 1 is no longer pinned; every episode can move or be
@@ -108,7 +108,7 @@ No connector or studio code changed in this PR.
 2. **The link PUT carries a subset.** `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?,
    remove?, bible, board, draftRequest, currentEpisodeId }`. Only the episodes present change; `rekey` gives the
    provisional episode the studio's id; `remove` drops ids (never the last episode). A version mismatch is a 409 whose
-   body is the whole series (`mcp/storyline-mcp.mjs:974`), so the studio can merge. A PUT over 2 MB is a 413.
+   body is the whole series (`mcp/storyline-mcp.mjs:1009`), so the studio can merge. A PUT over 2 MB is a 413.
 3. **Phase-1 connectors are refused by the browser.** A `GET /series` without `episodes` is not linked; the editor
    says "Your assistant's connector is older than this studio. Restart it (npm run mcp) to link your episodes."
 4. **Migration.** The first read of a flat file copies it byte for byte to `series.pre-migration-<time>.json`, then

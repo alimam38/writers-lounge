@@ -86,6 +86,7 @@ let restoreChild = null; // the second connector the restore checks start, stopp
 let episodesChild = null; // the third connector (phase 2: many episodes), likewise
 let strayChild = null; // the fourth (words an older connector left beside the episodes), likewise
 let ledgerChild = null; // the fifth (the episode ledger: version, hash, stale PUT, tools and restore), likewise
+let contestChild = null; // the sixth (the contest brief: link PUT and GET, get_contest_brief, history and restore), likewise
 
 try {
   // Wait for the link to open.
@@ -133,13 +134,19 @@ try {
     "list the episodes first": /call list_episodes or get_series first/,
     "name the episode in every write": /Name the episode \(its id, or its number from 1\) in every write/,
     "write into the request's episode": /Write into the episode its episodeId names/,
+    "premises: read the brief": /premises for a contest, call get_contest_brief/,
+    "premises: exactly three with rationale": /exactly three premise variants, each with a one-paragraph rationale/,
+    "premises: wait for the choice": /wait for the writer's choice before writing anything/,
   }).filter(([, rule]) => !rule.test(told)).map(([name]) => name);
   check(briefUnmet.length === 0 && !told.includes(String.fromCharCode(0x2014)), "initialize instructions carry the drafting brief (draftRequest, length, plan order, dialogue, cliffhanger, no beat notes) and the episode rules (list first, name the episode in every write, write into the request's episode) with no em dash", `missing: ${briefUnmet.join(", ")}`);
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name).sort();
-  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "list_episodes", "list_restore_points", "plan_vertical_cut", "post_review", "replace_passage", "restore_series", "review_episode", "set_current_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "fourteen actions listed", names.join(","));
+  check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_contest_brief", "get_series", "list_episodes", "list_restore_points", "plan_vertical_cut", "post_review", "replace_passage", "restore_series", "review_episode", "set_current_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "fifteen actions listed", names.join(","));
+  const briefTool = list.result.tools.find((t) => t.name === "get_contest_brief");
+  check(briefTool?.annotations?.readOnlyHint === true && briefTool.inputSchema.additionalProperties === false && Object.keys(briefTool.inputSchema.properties).join() === "today" && !briefTool.inputSchema.required,
+    "get_contest_brief is read-only, with one optional argument, today", JSON.stringify(briefTool?.inputSchema));
   check(list.result.tools.every((t) => t.inputSchema?.type === "object" && t.description), "every action has a description and an input schema");
   const rsTool = list.result.tools.find((t) => t.name === "restore_series");
   const partRe = new RegExp(rsTool?.inputSchema?.properties?.parts?.items?.pattern || "^$");
@@ -863,7 +870,7 @@ try {
   const waitPing = reply(idPing), waitList = reply(idList);
   child.stdin.write(JSON.stringify([{ jsonrpc: "2.0", id: idPing, method: "ping" }, { jsonrpc: "2.0", id: idList, method: "tools/list" }]) + "\n");
   const [answerPing, answerList] = await Promise.all([waitPing, waitList]).catch(() => [null, null]);
-  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 14,
+  check(answerPing?.id === idPing && !!answerPing.result && !answerPing.error && answerList?.id === idList && Array.isArray(answerList.result?.tools) && answerList.result.tools.length === 15,
     "a batch of well-formed requests still gets one answer for each", JSON.stringify({ answerPing, tools: answerList?.result?.tools?.length }));
 
   // ---- Restore through the connector: the pure rules (mcp/restore.mjs), then list_restore_points and restore_series ----
@@ -1801,6 +1808,120 @@ try {
       && !kUReal?.isError && kUReal.structuredContent.restored === true && gU2.ledger === null && gU2.version === gR.version + 1,
     "ledger restore: on a series that never had a ledger (series.json and its pre-restore copy have no ledger key), restoring the ledger from a browser backup and then undoing from the copy with the parts the undo sentence names is not refused, reads \"... now, none after.\" and leaves GET ledger null", JSON.stringify({ kUDry: kUDry?.lines, undo: kRestore?.undo, ledger: gU2.ledger }));
   }
+
+  // ---- The contest brief (docs/decisions/0004-contest-brief-through-the-connector.md). A sixth connector, in its own
+  // folder. The browser PUTs the brief, the connector checks it with validateBrief and keeps it beside the ledger;
+  // get_contest_brief serves it to the co-writer without prizes; history carries it and a restore leaves it ----
+  {
+    const data6 = mkdtempSync(join(tmpdir(), "storyline-contest-"));
+    const port6 = await freePort();
+    const file6 = join(data6, "series.json");
+    const read6 = () => JSON.parse(readFileSync(file6, "utf8"));
+    const c6 = spawn(process.execPath, [join(here, "storyline-mcp.mjs")], { env: { ...process.env, STORYLINE_DATA: data6, STORYLINE_PORT: String(port6) }, stdio: ["pipe", "pipe", "pipe"] });
+    contestChild = { child: c6, data: data6 };
+    c6.stdin.on("error", () => {});
+    const wait6 = new Map();
+    let buf6 = "";
+    c6.stdout.on("data", (d) => {
+      buf6 += d;
+      let i;
+      while ((i = buf6.indexOf("\n")) >= 0) { const line = buf6.slice(0, i); buf6 = buf6.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); const a = wait6.get(m.id); if (a) { wait6.delete(m.id); a(m); } }
+    });
+    c6.on("exit", () => { for (const [id, a] of wait6) { wait6.delete(id); a(null); } });
+    let id6 = 1;
+    const call6 = (name, args = {}) => new Promise((res, rej) => {
+      const id = id6++;
+      const t = setTimeout(() => rej(new Error(`timeout on ${name}`)), 5000);
+      wait6.set(id, (m) => { clearTimeout(t); res(m && m.result); });
+      c6.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
+    });
+    const link6 = (method, body) => new Promise((res, rej) => {
+      const req = request({ host: "127.0.0.1", port: port6, method, path: "/series", headers: { host: `127.0.0.1:${port6}`, ...H, "content-type": "application/json" } }, (r) => {
+        let t = ""; r.on("data", (c) => { t += c; }); r.on("end", () => { let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } res({ status: r.statusCode, body: b }); });
+      });
+      req.on("error", rej);
+      if (body !== undefined) req.write(JSON.stringify(body));
+      req.end();
+    });
+    for (let i = 0; i < 50 && (await link6("GET").catch(() => ({ status: 0 }))).status !== 200; i++) await new Promise((r) => setTimeout(r, 100));
+
+    const PRIZES = ["1st $2,000", "2nd $1,200", "3rd $800"];
+    const BRIEF = {
+      name: "The Billionaire Next Door", genre: "Drama", contentRating: "unstated", wordTarget: 100000,
+      episodeWords: { min: 1500, max: 1800, hardMin: 1000, hardMax: 5000 },
+      dates: { opens: "2026-10-29", joinBy: "2026-12-29", wordsBy: "2027-01-29", results: "2027-03-02" },
+      rubric: { layout: "chapter1_chapter5_hour5", items: [{ section: "chapter1", text: "A personal humiliation" }] },
+      sourceUrl: "", readOn: null,
+      requiredElements: ["the Secret Billionaire trope"], forbiddenElements: ["magic"], disqualifiers: [], judging: ["theme fit", "steady publishing"],
+      premises: ["scholarship-student heir"], prizes: PRIZES,
+    };
+    const noPrize = (v) => !/\$|2,000|1,200|prize/i.test(JSON.stringify(v));
+
+    const none = (await call6("get_contest_brief"))?.structuredContent;
+    check(isDeepStrictEqual(none, { brief: null, note: "No contest brief yet. The writer fills one in at /create/contest/ in the studio." }) && (await link6("GET")).body.contest === null,
+      "contest: with no brief, get_contest_brief says so and the link GET serves contest null", JSON.stringify(none));
+
+    const seeded = await link6("PUT", { base_version: 0, episodes: [{ id: "ep-1", title: "One", text: "Mara walks the pier." }, { id: "ep-2", title: "Two", text: "Mara finds the lamp." }], currentEpisodeId: "ep-1" });
+    const before = (await link6("GET")).body;
+    const putB = await link6("PUT", { base_version: before.version, contest: BRIEF });
+    const after = (await link6("GET")).body;
+    check(seeded.status === 200 && putB.status === 200 && after.version === before.version + 1 && after.hash !== before.hash && isDeepStrictEqual(after.contest, BRIEF) && JSON.stringify(after.contest) === JSON.stringify(BRIEF),
+      "contest: a PUT with a valid brief raises the version and changes the hash, and GET serves it back unaltered (prizes too: the browser is its author)", JSON.stringify({ put: putB, v: [before.version, after.version] }));
+
+    const bad = await link6("PUT", { base_version: after.version, contest: { ...BRIEF, name: "", dates: { ...BRIEF.dates, wordsBy: "soon" } } });
+    const notObj = await link6("PUT", { base_version: after.version, contest: "a brief" });
+    const afterBad = (await link6("GET")).body;
+    check(bad.status === 400 && bad.body?.error?.startsWith("The contest brief was not saved. The contest needs a name.") && /is not a date/.test(bad.body.error)
+      && notObj.status === 400 && notObj.body?.error === "The contest brief was not saved. The brief is empty: fill in the contest's name, genre and dates."
+      && afterBad.version === after.version && afterBad.hash === after.hash && isDeepStrictEqual(afterBad.contest, BRIEF),
+      "contest: an invalid brief is refused whole (400, every problem named) and the stored one is unchanged", JSON.stringify({ bad, notObj }));
+
+    const stale = await link6("PUT", { base_version: before.version, contest: null });
+    check(stale.status === 409 && isDeepStrictEqual(stale.body.contest, BRIEF) && isDeepStrictEqual((await link6("GET")).body.contest, BRIEF),
+      "contest: a stale PUT (old base_version) cannot clear it (409, carrying the stored brief)", JSON.stringify({ s: stale.status }));
+
+    const r1 = (await call6("get_contest_brief"))?.structuredContent;
+    check(!!r1 && !Object.prototype.hasOwnProperty.call(r1.brief, "prizes") && noPrize(r1) && r1.brief.name === BRIEF.name && isDeepStrictEqual(r1.brief.premises, BRIEF.premises),
+      "contest: get_contest_brief returns the brief with no prizes key at all, and no prize text anywhere in its payload", JSON.stringify(r1 && Object.keys(r1.brief)));
+    check(Array.isArray(r1.summary) && r1.summary[0] === "The Billionaire Next Door is a Drama contest." && r1.summary.includes("Required: the Secret Billionaire trope.")
+      && !("publishedWords" in r1) && !("publishedEpisodes" in r1) && !("note" in r1),
+      "contest: it returns the summary lines and no published counts and no note (the connector never learns publish status)", JSON.stringify(Object.keys(r1)));
+    check(!("schedule" in r1), "contest: without today there is no schedule (the clock is never read)", JSON.stringify(Object.keys(r1)));
+    const r2 = (await call6("get_contest_brief", { today: "2026-12-04" }))?.structuredContent;
+    check(r2?.schedule?.ok === true && r2.schedule.daysLeft === 56 && r2.schedule.episodesNeeded === 61 && r2.schedule.joinToday.wordsPerDay === 1786 && r2.schedule.joinOnJoinBy.days === 31 && noPrize(r2)
+      && r2.schedule.publishedWords === 0 && r2.schedule.publishedEpisodes === 0 && !("publishedWords" in r2) && !("publishedEpisodes" in r2)
+      && r2.note === "Schedule from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card.",
+      "contest: with today it adds the schedule (the roadmap's worked example: 56 days, 61 episodes, 1,786 words a day; 31 days joining on the last day) from a standing start (0 words, 0 episodes) with the fixed note, no published counts of its own, still no prize", JSON.stringify(r2 && { keys: Object.keys(r2), d: r2.schedule?.daysLeft, e: r2.schedule?.episodesNeeded, note: r2.note }));
+    const badDay = await call6("get_contest_brief", { today: "2027-02-30" });
+    check(badDay?.isError === true && /today must be a real date written YYYY-MM-DD/.test(badDay.content?.[0]?.text || ""), "contest: a today that is not a real date is refused", JSON.stringify(badDay?.content));
+
+    // The co-writer's tools keep it, and history entries carry it.
+    const w = await call6("write_episode", { text: "More pier.", mode: "append", episode: "ep-1" });
+    const afterTools = read6();
+    check(!w?.isError && isDeepStrictEqual(afterTools.contest, BRIEF) && isDeepStrictEqual(afterTools.history[0].contest, BRIEF) && afterTools.history.some((h) => h.contest === null),
+      "contest: write_episode keeps it, and history entries carry it (null in the entries from before it was set)", JSON.stringify(afterTools.history.map((h) => [h.version, !!h.contest])));
+
+    // A restore leaves it as it is (it is not a restore part), on a dry run and a real restore from before it existed.
+    const vNow = read6().version;
+    const dry = await call6("restore_series", { source: "history:1", parts: ["episodes"], expected_version: vNow, dry_run: true });
+    const afterDry = read6();
+    const real = await call6("restore_series", { source: "history:1", parts: ["episodes"], expected_version: vNow, confirm: "RESTORE" });
+    const afterReal = read6();
+    check(!dry?.isError && afterDry.version === vNow && isDeepStrictEqual(afterDry.contest, BRIEF)
+      && !real?.isError && real.structuredContent.restored === true && afterReal.version === vNow + 1 && isDeepStrictEqual(afterReal.contest, BRIEF),
+      "contest: restore_series leaves it alone, on a dry run and on a real restore", JSON.stringify({ dry: dry?.content?.[0]?.text?.slice(0, 200), real: real?.content?.[0]?.text?.slice(0, 200) }));
+    // A restore refused on an old version returns the series to the co-writer: the brief there has no prizes either.
+    const old = await call6("restore_series", { source: "history:1", parts: ["episodes"], expected_version: 0, dry_run: true });
+    check(old?.isError === true && old.structuredContent?.contest?.name === BRIEF.name && !Object.prototype.hasOwnProperty.call(old.structuredContent.contest, "prizes") && noPrize(old.structuredContent.contest),
+      "contest: a restore refused on an old version returns the series with the brief stripped of prizes", JSON.stringify(old?.structuredContent?.contest && Object.keys(old.structuredContent.contest)));
+
+    const g = (await link6("GET")).body;
+    const cleared = await link6("PUT", { base_version: g.version, contest: null });
+    const afterClear = (await link6("GET")).body;
+    const gone = (await call6("get_contest_brief"))?.structuredContent;
+    check(cleared.status === 200 && afterClear.version === g.version + 1 && afterClear.contest === null && read6().contest === null && gone?.brief === null,
+      "contest: a PUT with contest null clears it; GET and get_contest_brief then read none", JSON.stringify({ cleared, c: afterClear.contest }));
+  }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {
@@ -1811,6 +1932,7 @@ try {
   if (episodesChild) { episodesChild.child.stdin.end(); episodesChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(episodesChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   if (strayChild) { strayChild.child.stdin.end(); strayChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(strayChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   if (ledgerChild) { ledgerChild.child.stdin.end(); ledgerChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(ledgerChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+  if (contestChild) { contestChild.child.stdin.end(); contestChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(contestChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

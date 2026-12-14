@@ -2,8 +2,8 @@
 // function directly; mcp/storyline-mcp.mjs reads and writes the file.
 //
 // The file: { version, updated, by, board, bible, episodes: [episode...], currentEpisodeId, draftRequest, ledger?,
-// history, migratedAt? }. An episode is { id, title, text, plan, aiReview, createdAt, updatedAt, provisional? }. board,
-// bible, version, history, draftRequest and ledger are the series'; the draft request names its episode (episodeId).
+// contest?, history, migratedAt? }. An episode is { id, title, text, plan, aiReview, createdAt, updatedAt, provisional? }. board,
+// bible, version, history, draftRequest, ledger and contest (the writer's Contest Brief) are the series'; the draft request names its episode (episodeId).
 // Status stays in the browser: the co-writer never publishes.
 //
 // A file saved before episodes (title, text, plan and aiReview at the top) is "flat". migrateFlat turns it into one

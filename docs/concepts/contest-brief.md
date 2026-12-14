@@ -13,11 +13,16 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/create/contest/page.jsx
   - code: app/create/dashboard/page.jsx
+  - code: mcp/storyline-mcp.mjs
+  - code: app/assistant-link.js
+  - code: app/lib/link-merge.mjs
+  - code: app/lib/prompts.mjs
+  - code: prompts/premise.md
   - ext: https://sherpa.pocketfm.com/contest-details/1841e073e599bb61ce263777cbe41a07
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: baa5d0b
+verified_at: 6516812
 ---
 
 # Contest Brief and the 100K scheduler
@@ -28,8 +33,8 @@ four dates, the judging notes, the rubric checklist, the supplied premises and t
 hand from the contest page; nothing is scraped. The **scheduler** reads the brief and today's date and works out the
 100,000-word plan. Both are pure modules with no storage, network or model calls: `app/lib/contest.mjs` (checked by
 `npm run test:contest`) and `app/lib/schedule.mjs` (`npm run test:schedule`). They are step 1 of the contest pipeline
-(`docs/plans/2026-12-13-contest-brief-and-schedule/plan.md`), with the Brief card described below; the read-only
-connector tool `get_contest_brief` and the prompt files are still to come (step 2).
+(`docs/plans/2026-12-13-contest-brief-and-schedule/plan.md`), with the Brief card described below. Step 2, the brief
+reaching the co-writer, is described under "The brief and the co-writer" below.
 
 Source of every figure on this page: the contest-to-100K roadmap and its contest notes (task notes
 `contest-to-100k-plan.md`, sections 2, 3 and 7, outside this repo), which cite the contest pages and the Writer Academy
@@ -66,9 +71,11 @@ list, an element both required and forbidden, and a page address without http. `
 > writer's typing mistakes behind a valid-looking brief.
 
 > ⚠️ **Prizes never go into a prompt.** They are on the brief so the writer can decide whether a contest is worth the
-> pace; `briefSummary` leaves them out because its text may one day reach the co-writer, and the connector tool in
-> step 2 must leave them out too. The Brief card shows only `briefSummary` and the plan; `npm run test:briefcard`
-> checks that no line names a prize.
+> pace; `briefSummary` leaves them out because its text reaches the co-writer, and the connector's
+> `get_contest_brief` builds its brief from `COWRITER_FIELDS` (`app/lib/contest.mjs`), a list that leaves them out, so
+> a field added to the brief later stays away from the co-writer until it is added there on purpose. The Brief card
+> shows only `briefSummary` and the plan; `npm run test:briefcard` checks that no line names a prize, and
+> `npm run test:mcp` that no `prizes` key and no prize text reaches the tool's payload.
 
 > ⚠️ **Disqualifiers are not required elements.** One contest (An Academy Of Rivals) makes its checklist an
 > eligibility test: English names, every episode titled, 1,500 to 1,800 words each, no explicit sexual content or
@@ -106,6 +113,44 @@ before the contest opened starts the line on the opening date; with no opening d
 > null in both. Otherwise a writer who has not started would read "Behind by ..." against a line from the opening date.
 > With published words but no opening date and no `publishedAt` on any published episode the line says pace shows once
 > the brief has an opening date or a published episode carries its publish date.
+
+## The brief and the co-writer (step 2)
+
+Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2026-12-13-contest-brief-connector/plan.md`.
+
+- **Over the link.** The episode editor's link (`app/assistant-link.js`) reads `storyline-contest` from storage every
+  turn and PUTs it as `contest` when it changed; the connector checks it with `validateBrief`, refuses a bad one with
+  400 and keeps a good one as `contest` in `series.json`, in its content hash and in every history entry. `null`
+  clears it. The browser is the author: no connector tool writes the brief, and `restore_series` leaves it as it is.
+  The rule (`contestAction`, `app/lib/link-merge.mjs`, tested in `npm run test:series`): the browser's copy wins when it
+  changed since the link last had it; a browser with no brief and no record takes the connector's (a new profile); a
+  brief changed only on the connector, by another browser, is taken. Between two browsers the later link wins, not the
+  later save. The record survives a reconnect because the open episode is missing on the connector, so a cleared brief
+  stays cleared; it is dropped only when the connector's file went back or starts blank.
+- **`get_contest_brief`** (read only): the brief without prizes, `summary` (`briefSummary`), and `schedule`
+  (`planSchedule`, from a standing start: 0 words, 0 episodes) with a fixed `note` only when the co-writer passes
+  `today`; `{ brief: null, note }` with no brief. It returns no published counts.
+- **The premise prompt.** `prompts/premise.md` asks for exactly three premise variants, each with a rationale against
+  the judging notes and the rubric, and ends by waiting for the writer's choice. `fillPrompt` (`app/lib/prompts.mjs`,
+  `npm run test:prompts`) fills its variables from a brief: `name`, `genre`, `requiredElements`, `forbiddenElements`,
+  `disqualifiers`, `contentRating`, `wordTarget`, `episodeWords`, `judging`, `rubric`, `premises`.
+- **The rule.** The connector's INSTRUCTIONS tell the co-writer, when asked for contest premises, to call
+  `get_contest_brief`, offer exactly three variants with rationale, and write nothing until the writer chooses.
+
+> ⚠️ **The brief crosses only with an episode editor open and linked.** The link runs in the editor, not on
+> `/create/contest/`; a brief saved with no editor open goes across at the next link. A brief that fails
+> `validateBrief` in the browser is never sent (it would make the connector refuse the whole PUT, the writer's words
+> with it), and the connector's brief does not replace it either. A brief the connector refuses anyway (a connector
+> whose check is stricter) is reported once with the connector's message and not sent again until the writer changes
+> it; the words, the plan and the draft request still go.
+
+> ⚠️ **The connector holds no publish status**, so `get_contest_brief` returns no published counts and its schedule
+> is worked out from a standing start (0 words, 0 episodes); the `note` beside the schedule says so. The dashboard
+> card, which reads the browser, is the place for pace; sending progress over the link is a later step (roadmap row 9).
+
+> ⚠️ **Prompt variables are a closed list.** `fillPrompt` refuses `{{prizes}}` by name and names any variable it does
+> not fill; a new variable needs a line in `promptValues` and in `PROMPT_VARIABLES`, and `npm run test:prompts` checks
+> that `prompts/premise.md` uses exactly that list.
 
 ## How the scheduler reads it
 

@@ -24,7 +24,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 926cc84
+verified_at: fee1936
 ---
 
 # Running Storyline
@@ -44,7 +44,7 @@ Plus the **test gates** that prove a change is sound.
 - **Node.js 20 or newer** (`node --version`). `package.json` `engines`; `mcp/README.md:7`.
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, from `package.json:6-24`. There is no `dev` script and no code lint script
+- The npm scripts, from `package.json:6-25`. There is no `dev` script and no code lint script
   (`lint:prose` is an editorial prose check, see section 6); `start` exists for hosting (see
   "Putting the studio online" below):
 
@@ -69,6 +69,7 @@ Plus the **test gates** that prove a change is sound.
   | `test:schedule` | `node app/lib/schedule.test.mjs` | 100K scheduler: episodes, pace, milestones, pace status ([[contest-brief]]). |
   | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Dashboard Contest brief card and the contest page's form text ([[contest-brief]]). |
   | `test:clipboard` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/clipboard.test.mjs` | Copy path in `app/clipboard.js`: clipboard, old copy command, manual fallback. |
+  | `test:prompts` | `node app/lib/prompts.test.mjs` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused ([[contest-brief]]). |
 
 ## 1. The studio (browser app)
 
@@ -234,13 +235,13 @@ assistant's).
 ## 2. The MCP connector
 
 One file, no dependencies: `mcp/storyline-mcp.mjs` (with `mcp/series-file.mjs` and `mcp/restore.mjs` beside it). A
-normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1028-1031`): MCP over stdio *and* the studio's
+normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1072-1075`): MCP over stdio *and* the studio's
 editor link on `127.0.0.1:4723`.
 
-- **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fourteen
+- **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fifteen
   tools (`get_series`, `list_episodes`, `set_current_episode`, `update_storyboard`, `set_episode_title`,
   `write_episode`, `replace_passage`, `review_episode`, `check_continuity`, `post_review`,
-  `plan_vertical_cut`, `set_plan`, `list_restore_points`, `restore_series`).
+  `plan_vertical_cut`, `set_plan`, `get_contest_brief`, `list_restore_points`, `restore_series`).
 - **The editor link** — an HTTP server the browser studio talks to so the co-writer's work
   appears in the editor.
 
@@ -322,14 +323,15 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   the episodes (number, id, title). With one episode it may be left out. `set_current_episode` changes no words, but
   raises the version.
 - **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
-  board, draftRequest, ledger?, currentEpisodeId }`. Only the episodes it carries change; an unknown id is added at the end,
+  board, draftRequest, ledger?, contest?, currentEpisodeId }`. `contest` is the Contest Brief: checked with
+  `validateBrief` and refused whole with 400, `null` clears it ([[0004-contest-brief-through-the-connector]]). Only the episodes it carries change; an unknown id is added at the end,
   or where `order` puts it. `rekey` (`{ connectorId: studioId }`) gives the provisional episode the studio's id;
   `remove` drops episodes by id (never the last one). An older studio's top-level `title` and `text` go to the current
   episode. A refused PUT (409, the version moved) answers with the whole series, so the studio can merge. A PUT over
   2 MB is refused with 413 and nothing saved.
 - **History** keeps the whole series in each of its 20 entries, so the file grows with the number of episodes (about
   12 KB per entry for every 2,000-word episode). The `hash` covers the storyboard, the bible, every episode, the
-  draft request and the ledger.
+  draft request, the ledger and the contest brief (with no brief, the hash is the one an older connector gives).
 - **Tests only:** the browser key `storyline-link-url` can point the studio's link at another port on this computer
   (`http://127.0.0.1:<port>/series`); anything else is ignored. The rehearsals use it to reach a connector on 4753
   without touching a running one on 4723. Leave it unset in daily use.
@@ -337,7 +339,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
 > link**, though the attached Claude's stdio tools still work
-> (`mcp/storyline-mcp.mjs:1021`). If the studio won't link, check that port first.
+> (`mcp/storyline-mcp.mjs:1065`). If the studio won't link, check that port first.
 
 > ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
 > update the path** in the `claude mcp add` command / Desktop config, or the client will
@@ -394,8 +396,8 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 172 checks (quoted from the 2026-12-13 run on branch feat/ledger-restore-part; one SKIP with no network is possible)
-npm run test:series   # 87 checks on the episodes document, its migration and the link merge
+npm run test:mcp      # 186 checks (quoted from the 2026-12-13 run at 6516812; one SKIP with no network is possible)
+npm run test:series   # 103 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
 npm run test:gate     # 64 checks on the publish-gate rules
@@ -405,10 +407,11 @@ npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
 npm run test:packet   # 52 checks on the episode packet, ledger shape, row caps, the two-tab take and the take after a ledger restore
-npm run test:contest  # 64 checks on the Contest Brief record and validator
+npm run test:contest  # 68 checks on the Contest Brief record, validator and the co-writer's fields
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text
 npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
+npm run test:prompts  # 31 checks on fillPrompt and prompts/premise.md
 npm run build         # must exit 0
 ```
 
@@ -419,7 +422,7 @@ eval itself (`capture.mjs --dry-run` only checks plumbing).
 
 `.github/workflows/checks.yml` ("Checks") runs on every pull request and on every push to `main`, on
 `ubuntu-latest` with Node 22. Steps, in order: `npm ci`; one step that runs every `test:*` script it finds in
-`package.json` (fifteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
+`package.json` (sixteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
 an em dash under `app/`, `mcp/` or `scripts/`.
 
 - **docs-lint is advisory there** (`continue-on-error`): it exits 0 on `main` today (0 problems), but the step is
