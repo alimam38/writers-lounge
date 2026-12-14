@@ -15,7 +15,7 @@ sources:
   - code: app/verticut.jsx
   - code: app/globals.css
   - code: package.json
-verified_at: abf331a
+verified_at: 5e758b2
 ---
 
 # Clipboard copy (one copy path, a fallback dialog, test:clipboard)
