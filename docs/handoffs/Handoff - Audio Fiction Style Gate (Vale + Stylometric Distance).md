@@ -2,14 +2,14 @@
 title: "Handoff: Audio Fiction Style Gate (Vale + Stylometric Distance)"
 type: history
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-13
 sources:
   - code: app/lib/eval/style-gate.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
   - code: .vale.ini
   - code: app/lib/eval/score.mjs
-verified_at: fb08fa7
+verified_at: 47a988b
 ---
 
 **Handoff Document: Audio Fiction Style Gate (Vale + Stylometric Distance)**  
@@ -154,3 +154,13 @@ This is intentionally a minimal, interpretable first version. A full Burrows’ 
 All YAML rules, `.vale.ini`, Python script, and starter word list are drafted and ready for copy-paste into the repository. No external dependencies beyond a standard Python 3 environment and the Vale binary are required for the first version.
 
 Please review and flag any preferred changes to thresholds, rule severity, folder layout, or integration approach before implementation begins.
+
+---
+
+> **Status at 47a988b (added by the wiki, not part of the owner's text).** The six Vale rules, `.vale.ini`,
+> `scripts/stylometric_distance.py` and `styles/gold/function_words.txt` are committed. The committed `.vale.ini` scopes
+> the rules to `episodes/*.md` and `drafts/*.md`, not to `[*.md]` as drafted in section 2.B; `styles/gold/` holds the
+> word list only, no approved episodes yet. The script prints JSON by default (`--human` for text), which answers the
+> JSON question in section 5. `runAudioStyleGate` in `app/lib/eval/style-gate.mjs` runs Vale and the script and returns
+> BLOCK (a Vale error), REVIEW (a Vale warning, or a stylometric WARNING or STRONG WARNING) or PASS; `npm run test:style`
+> covers it. Nothing in the publish gate or the eval calls it yet. Usage: [[running]], section 6.

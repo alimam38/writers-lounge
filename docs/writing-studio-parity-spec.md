@@ -1,4 +1,26 @@
+---
+title: "Writer's Lounge build spec: writing-studio parity and punch list"
+type: history
+created: 2026-11-12
+updated: 2026-11-12
+sources:
+  - code: app/create/episode/page.jsx
+  - code: app/create/chat/page.jsx
+  - code: app/create/dashboard/page.jsx
+  - code: app/story.js
+  - code: app/data.js
+  - code: app/journey.jsx
+  - code: app/lib/review.mjs
+  - code: mcp/storyline-mcp.mjs
+  - code: mcp/README.md
+  - code: next.config.mjs
+  - code: package.json
+verified_at: 47a988b
+---
+
 # Writer's Lounge — Build Spec: Writing-Studio Parity + Punch List
+
+Historical design note from 2026-11-09; kept for the record, not updated.
 
 **Status:** draft for review
 **Date:** 2026-11-09

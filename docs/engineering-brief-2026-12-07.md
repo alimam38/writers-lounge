@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: e0d698e
+verified_at: 8553ec1
 ---
 
 # Engineering brief: state of the repo (update at e0d698e, snapshot at 50dfd6c)
@@ -60,7 +60,7 @@ manuscript folder exists, so the rules still have not been run on a real episode
 |---|---|---|
 | 1 | GitHub Actions workflow on every PR | Built on branch `chore/ci-and-pr-template`, not pushed: the GitHub token lacks the workflow scope |
 | 2 | PR template | Same branch, same block; not on `main`, so PRs still write the sections by hand |
-| 3 | Clean the docs-lint problems | Open: 12 problems (six pages, each an orphan and missing frontmatter) |
+| 3 | Clean the docs-lint problems | Done on branch `docs/lint-cleanup`: docs-lint now reports 0 problems, 0 stale, 8 unverified (weak-verification notes, not failures) (see "docs-lint" under quality gates below). It had been 12 problems on six pages |
 | 4 | Stable migration id | Open |
 | 5 | Connector-side reorder tool | Open |
 | 6 | History stored as differences | Open |
@@ -90,8 +90,9 @@ Because 1 and 2 are not on `main`, "No CI" in the snapshot below still holds tod
   and a browser rehearsal, outputs saved) now matter in practice: run rehearsals on a temporary data folder and a spare
   port (the PR #14 review's rehearsal used a temporary folder and port 4753, recorded in `docs/log.md`), and keep the
   live `~/.storyline` untouched (`HANDOFF.md`, open item 9, tracks a staged cleanup).
-- **docs-lint is unchanged at 12 problems** (the same six pages), with 11 stale pages by its own count (12 before this
-  update re-verified this brief) and 1 unverified page with no code sources. `HANDOFF.md` no longer calls PR #11 or #12 unmerged.
+- **docs-lint at e0d698e was unchanged at 12 problems** (the same six pages), with 11 stale pages by its own count (12
+  before this update re-verified this brief) and 1 unverified page with no code sources. Now 0 problems, 0
+  stale, 8 unverified (weak-verification notes, not failures) on branch `docs/lint-cleanup`; see "docs-lint" under quality gates below. `HANDOFF.md` no longer calls PR #11 or #12 unmerged.
 
 ## 7 December snapshot (state at 50dfd6c)
 
@@ -171,19 +172,10 @@ Run at 50dfd6c on 7 December 2026 (Windows, Node v24.22.1); each script printed 
 
 `npm run build`: exit 0, "Generating static pages (9/9)", "Exporting (2/2)".
 
-**docs-lint** (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`): 12 problems on tracked pages, all
-older than this update. Six pages, each "orphan page" and "missing frontmatter":
-
-1. `docs/decisions/README.md` (mentioned from the index as a plain path, not a `[[link]]`)
-2. `docs/a6-route-a-design.md`
-3. `docs/co-writer-eval.md`
-4. `docs/co-writer-governance.md`
-5. `docs/site-comparison.md`
-6. `docs/writing-studio-parity-spec.md`
-
-The owner's two untracked pages in `docs/handoffs/` add 4 more locally (16 in all). The same run reports 4 stale
-pages (commit counts are docs-lint's own output, not recounted here: `running` 9 commits, `recovery` 3, `0001-rule-of-truth-for-series-data` 3, `audio-style-rules` 2), 3
-unverified pages with no code sources, and 34 notes.
+**docs-lint** (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`): on this branch, exit 0 with 0 problems, 0
+stale, 8 unverified. The "unverified" lines are weak-verification notes (no `code:` sources, or the sha moved
+past code commits with no body change), not failures, and the 34 notes are cited files it cannot find. Before this
+branch the same run reported 12 problems: six pages, each an orphan page and missing frontmatter.
 
 **`npm run lint:prose`:** Vale over `episodes/` and `drafts/` only (`.vale.ini`). Editorial, not part of the publish gate.
 
@@ -231,14 +223,14 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 
 1. **A GitHub Actions workflow on every PR** running the nine `test:*` scripts, `npm run build` and docs-lint.
    Highest payoff, lowest risk: it changes no product code. Use Node 22.7 or newer, since `test:scaffold` needs it.
-   docs-lint needs a Python 3 interpreter (minimum version not verified) and today exits 1 on the 12 problems, so
-   land item 3 first or run docs-lint as non-blocking until then. On a runner where the account can still create
+   docs-lint needs a Python 3 interpreter (minimum version not verified) and exits 0 as of branch `docs/lint-cleanup` (0
+   problems, 0 stale, 8 unverified weak-verification notes, not failures), so it can run as a blocking check once that branch is merged. On a runner where the account can still create
    files in a denied folder (root, for example), the recovery check that denies file creation is skipped
    (`mcp/README.md`, "Check it works"), so expect fewer than 145 passes there (not verified).
 2. **A PR template** (`.github/pull_request_template.md`) with Summary, Checks, Rehearsals and Known limits, the
    sections PRs 11 and 12 used by hand. No code risk.
-3. **Clean the 12 docs-lint problems**: add frontmatter to the six pages and link them from `docs/index.md` with
-   `[[links]]`, or move the five design notes into `docs/raw/` (excluded by the linter). Small, docs only.
+3. **Clean the 12 docs-lint problems**: done on branch `docs/lint-cleanup` (frontmatter on the six pages, linked
+   from `docs/index.md` with `[[links]]`, the eleven stale pages re-verified). Docs only.
 4. **A stable migration id**: derive it from the file's bytes, as `recoverStray` already does for recovered
    episodes (plan, choices table). Connector change: needs a test and a live rehearsal.
 5. **A connector-side reorder tool**, so order no longer flows from the studio only. Touches the data-loss surface.

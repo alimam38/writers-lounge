@@ -1,3 +1,12 @@
+---
+title: Decisions (index of the decision records)
+type: decision
+created: 2026-11-30
+updated: 2026-12-13
+sources: []
+verified_at: 47a988b
+---
+
 # Decisions
 
 Each file here is an architecture decision record (ADR): one decision that is hard to reverse, with the context that forced it, the options weighed and what it costs, so a later reader learns why the code is the way it is instead of undoing it. Records are numbered in the order they were taken (`0001-...`), written in MADR style, and never rewritten after acceptance: a changed decision gets a new record that supersedes the old one.

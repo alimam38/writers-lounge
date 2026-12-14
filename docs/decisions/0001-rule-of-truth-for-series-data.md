@@ -2,7 +2,7 @@
 title: "0001: The rule of truth for series data"
 type: decision
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-13
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
@@ -10,7 +10,7 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/lib/backup.mjs
   - code: app/assistant-link.js
-verified_at: 06ea77c
+verified_at: 47a988b
 ---
 
 # 0001: The rule of truth for series data
@@ -91,3 +91,13 @@ Bad, accepted:
 - `docs/plans/2026-11-30-data-layer/plan.md` (the audit's fixes) and `docs/plans/2026-11-30-connector-restore/plan.md`
   (restore through the connector).
 - Pull request #6, "Fix the data layer" (https://github.com/alimam38/writers-lounge/pull/6).
+
+## Amendment 2026-12-13
+
+The record above is kept as accepted. Two of its consequence bullets no longer match the code at 47a988b:
+
+- The link now syncs every episode by id (pull request #12), so the "never syncs" list is now notes, settings,
+  ownership, each episode's published status, beat and arc, the narrator voice and review decisions. Episodes 2 and up
+  are no longer outside it.
+- `mcp/restore.mjs` `PARTS` has six parts (text, title, board, bible, plan, episodes) plus `episode:<id>` for one
+  episode, and the default set is the first five. `episodes` and `episode:<id>` are restored only when asked.

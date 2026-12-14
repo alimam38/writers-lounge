@@ -8,7 +8,7 @@ sources:
   - code: app/lib/review.mjs
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/cliffhangers
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
-verified_at: 63f33bb
+verified_at: 47a988b
 ---
 
 Lookup rules for ending episodes and pacing season paywall spikes. Used alongside [[episode-architecture]].

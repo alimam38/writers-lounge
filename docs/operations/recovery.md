@@ -9,7 +9,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: 63f33bb
+verified_at: 47a988b
 ---
 
 # Recovering your writing
@@ -75,7 +75,7 @@ they belong and remove the extra episode on the series map.
 | Restore every episode | "Dry-run a restore of all the episodes from snapshot 2026-11-29." | `parts: ["episodes"]`: the whole list of episodes as the source had it, in its order |
 | Restore from a history entry | "Dry-run a restore from history version 55." | source `history:55` |
 | Restore from the previous save | "Dry-run a restore from the bak." | source `bak` |
-| Restore from a file | "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." | source `file:<that path>`; a studio backup or a connector series file, on this computer (a network path such as `\servershare` is refused: copy the file first) |
+| Restore from a file | "Dry-run a restore from the file C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." | source `file:<that path>`; a studio backup or a connector series file, on this computer (a network path such as `\\server\share` is refused: copy the file first) |
 | Undo a restore | "Undo the last restore." then "RESTORE from pre-restore 2026-11-30T10-15-30.123Z at version 58." | source `pre-restore:<time>`, which the restore's answer named |
 | Check where things stand | "Read my series and tell me the version, title and word count." | `get_series` |
 
@@ -170,8 +170,7 @@ too, through `file:<path>` (see step 4).
 3. Pick the newest usable point that holds your story: `bak`, else the newest snapshot, else a browser backup file
    (Downloads, `storyline-backup-...json`). Do not pick the corrupt file unless step 4 applies.
 4. Only if you repaired a copy of the quarantined file by hand (copy it elsewhere first, fix it so it is valid JSON
-   with a `version` number, and keep the original): "Dry-run a restore from the file C:UsersyouDocuments
-epaired.json."
+   with a `version` number, and keep the original): "Dry-run a restore from the file `C:\Users\you\Documents\repaired.json`."
 5. Type: "Dry-run a restore from the bak." (or the point you picked), read it, then "RESTORE from the bak at version
    0." (use the current version the list shows: 0 right after the quarantine, higher once anything was saved).
 
