@@ -1001,7 +1001,7 @@ export function startLink(port = PORT) {
             if (body.ledger === null) patch.ledger = null;
             else {
               const problems = ledgerProblems(body.ledger, episodesAfter.map((e) => e.id));
-              if (problems.length) return send(400, { error: `The ledger was not saved. ${problems.join(" ")}` });
+              if (problems.length) return send(400, { error: `The ledger was not saved. ${problems.join(". ")}.` });
               patch.ledger = cleanLedger(body.ledger);
             }
           }

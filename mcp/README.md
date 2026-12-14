@@ -65,7 +65,7 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 - An edit made without a version check (`update_storyboard`, `set_episode_title`, `write_episode` append, `replace_passage`) still saves, and its answer carries a `warning` when the writer changed the series since the assistant last read it.
 - The editor link's `GET /series` keeps `title`, `text`, `plan` and `aiReview` as the current episode's and adds every episode in full with `currentEpisodeId`. Its `PUT` changes only the episodes it carries (an unknown id is added, at the end or where `order` puts it); a refused `PUT` (409) answers with the whole series; a `PUT` over 2 MB is refused with 413.
 - The editor link's `GET /series` answers with a `hash` of the content (the storyboard, the story bible, every episode, the draft request and the ledger). The studio sends back the version and hash it has; the connector answers `204` (nothing new) only when both match, so a file edited by hand at the same version still reaches the editor.
-- The link `PUT` may send `ledger`. A bad ledger (blank names, unknown episode ids, repeated state) is refused with 400 and the file is not written. `restore_series` parts do not include `ledger`; a restore leaves the connector ledger as it is.
+- The link `PUT` may send `ledger`. A bad ledger (blank names, unknown episode ids, repeated state) is refused with 400 and the file is not written. So is one over the row cap: more than 6 state rows as of one episode, more than 3 threads opened in one, or more than 400 state rows or 200 threads in all (`docs/decisions/0003-ledger-row-cap.md`). `restore_series` parts do not include `ledger`; a restore leaves the connector ledger as it is.
 
 ## Check it works
 

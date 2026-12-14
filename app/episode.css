@@ -254,5 +254,10 @@
 .bible-add, .bible-reseed { height: 28px; padding: 0 12px; border-radius: var(--r-full); background: var(--c-neutral-200); color: var(--c-secondary); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; transition: background .2s, color .2s; }
 .bible-add:hover, .bible-reseed:hover { background: var(--c-neutral-400); color: var(--c-primary); }
 .bible-remove:focus-visible, .bible-add:focus-visible, .bible-reseed:focus-visible { outline: 2px solid var(--c-neongreen-600); outline-offset: 2px; }
+/* The ledger's row caps (app/ledger.jsx): Add rests when full, with a note; a row past a cap is dashed and says it is kept here. */
+.bible-add:disabled, .bible-add:disabled:hover { background: var(--c-neutral-100); color: var(--c-tertiary); cursor: not-allowed; }
+.ledger-cap { margin-top: var(--sp-lg); color: var(--c-secondary); font-size: var(--text-sm); line-height: var(--lead-sm); }
+.bible-entry.is-held { border-style: dashed; }
+.ledger-held { color: var(--c-purple-800); font-size: var(--text-sm); line-height: var(--lead-sm); }
 
 .bible-empty { padding: var(--sp-5xl) var(--sp-3xl); border: 1px dashed var(--c-white-20); border-radius: var(--r-l); color: var(--c-secondary); font-size: var(--text-md); line-height: 19px; text-align: center; }

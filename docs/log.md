@@ -131,3 +131,38 @@ Append-only. Newest entries at the bottom.
   empty-pace lines key on published episodes; words a day round up and episodes a day floor at 0.1; `overflow-wrap` on
   the card lines. Browser rehearsal record: `docs/plans/2026-12-13-contest-brief-card/rehearsal.md`. Nine pages that cite
   the changed code were re-read and re-verified (suite counts in the engineering brief now fourteen suites, 951 checks).
+
+## [2026-12-13] grow | ledger row cap: decisions/0003, 6 states and 3 threads per episode, 400 and 200 in all (branch `feat/ledger-row-cap`, verified at 7f4df59)
+
+- Code (7f4df59): `app/lib/packet.mjs` defines `STATE_PER_EPISODE` 6, `THREADS_PER_EPISODE` 3, `STATES_MAX` 400 and
+  `THREADS_MAX` 200; `ledgerProblems` names each breach ("Episode ep-1 has more than 6 state rows"), so the link's PUT
+  is refused whole with 400 "The ledger was not saved. ..."; `partitionLedger` holds over-cap rows in array order and
+  `cappedRows` names them, so the STATE tab (`app/ledger.jsx`) dashes them with "Kept in this browser, not sent: ..."
+  and rests Add state and Add thread at a cap with a note. `test:packet` 25 to 37, `test:mcp` 151 to 154.
+- New decision record `decisions/0003-ledger-row-cap.md` (sizes measured: about 292 KB per indented copy, about 6.3 MB
+  with 20 history entries, against the owner's estimate of 230 KB and 5 MB; the 20 MB restore-point limit is in reach
+  with long series). 0002 gets a dated note pointing at it and is otherwise unchanged. Plan and rehearsal record:
+  `docs/plans/2026-12-13-ledger-row-cap/` (live connector on 4791 and browser on 3161, both passing).
+- `operations/running.md`: one sentence on the caps under the STATE tab, a trap that `partitionLedger` and
+  `ledgerProblems` must agree, counts updated. `HANDOFF.md` item 10 (cap built, restore part open) and counts,
+  `mcp/README.md` one sentence, rode in the code commit. Pages citing `app/lib/packet.mjs`, `mcp/test.mjs` or
+  `mcp/README.md` were read against the 7f4df59 diff and moved to it.
+
+## [2026-12-13] fix | ledger row cap review fixes: storage-aware take, full-episode guard (branch `feat/ledger-row-cap`, verified at 1ecc530)
+
+- Code (1ecc530), after an independent review (CONDITIONAL). F1: two linked tabs could lose a row held by a cap (one
+  tab moved it onto a full episode; the other read it as removed and saved its own ledger over the browser's).
+  `mergeLedgerIn(local, remote, ids, { stored, base })` now merges the ledger saved in this browser (read at the take)
+  as well as the tab's own, keeps a row the connector lacks when it is held or was never on `base` (the connector's
+  ledger as the tab last had it, `ledgerBase` from the link), and drops a sendable row that was on `base`.
+  `fullEpisodes` and `fullEpisodesByRow` disable a full episode in "True as of" and "Opened". F2: Add notes say cards
+  ("Episode 1 already has 6 state cards. Finish, edit or remove one."); a held card names the series stop when that
+  holds it. F4: the 400 joins ledger problems as sentences. F6: page comment, and `test:mcp` refuses 4 threads in one
+  episode and a 201st thread. `test:packet` 37 to 51, `test:mcp` 154 to 157.
+- Rehearsal record `docs/plans/2026-12-13-ledger-row-cap/rehearsal.md`, new section: the reviewer's two-tab script on
+  the fix prints "RESULT: row X survives" (Tab 2 shows X dashed before its reload); the same steps on a 7f4df59 build
+  print "RESULT: row X IS LOST"; the reviewer's single-tab cases A to E pass.
+- 0003 gains the review fixes, what stays open (no cross-tab listener for `storyline-ledger`) and a note that its sizes
+  are one byte per character. Plan decisions 7 to 10, files, risks (the dashed mark at the series stop, the per-row
+  recount at a stop), verification. Counts in `HANDOFF.md`, `operations/running.md` and `AGENTS.md`. Pages citing the
+  changed code were read against the 1ecc530 diff and moved to it.

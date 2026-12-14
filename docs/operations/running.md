@@ -22,7 +22,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 7a242ae
+verified_at: 1ecc530
 ---
 
 # Running Storyline
@@ -132,9 +132,19 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
 - **STATE tab:** the episode editor's STATE tab (`app/ledger.jsx`) records character and power state
   and open threads as of an episode. They are stored in `storyline-ledger` (durable, `app/lib/store-core.mjs`).
   Complete rows sync on the connector as `ledger`. Half-typed cards stay in this browser.
+  Each episode holds at most 6 state rows and opens at most 3 threads, with 400 and 200 for the series
+  ([[0003-ledger-row-cap]]): the connector refuses more, and the STATE tab keeps an extra row here, dashed, unsent.
+  "True as of" and "Opened" do not offer an episode already at its cap. When the link takes the connector's ledger it
+  merges the ledger saved in this browser as well as the tab's own, so a row another tab holds is not deleted.
   `get_series` also returns `packet` for the episode being read (`app/lib/packet.mjs`, `npm run test:packet`):
   that episode's plan, the previous episode's last 150 words, state as of this episode or earlier, and threads
   still open. `restore_series` has no `ledger` part; a restore leaves the connector ledger as it is.
+
+  > ⚠️ The link's hold rule (`partitionLedger`) and the connector's check (`ledgerProblems`) must agree on every cap,
+  > both in `app/lib/packet.mjs`. If the rows the link sends can still fail the check, `sendableLedger` falls back to an
+  > empty ledger: the link would send it, the connector would store it, and taking it back would drop the sent rows
+  > from the browser. Change a cap in the constants only, never in one function.
+
 - **What the co-writer link syncs:** every episode, matched by its id (`app/lib/link-merge.mjs`,
   `npm run test:series`). The open episode syncs as it is typed (text, title, plan). The ledger syncs with the
   series, like the bible. The other episodes sync whenever
@@ -379,7 +389,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 151 checks (quoted from the 2026-12-13 run on this branch; one SKIP with no network is possible)
+npm run test:mcp      # 157 checks (quoted from the 2026-12-13 run on this branch; one SKIP with no network is possible)
 npm run test:series   # 87 checks on the episodes document, its migration and the link merge
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
@@ -389,7 +399,7 @@ npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
-npm run test:packet   # 25 checks on the episode packet and ledger shape
+npm run test:packet   # 51 checks on the episode packet, ledger shape, row caps and the two-tab take
 npm run test:contest  # 64 checks on the Contest Brief record and validator
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text

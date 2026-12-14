@@ -32,14 +32,14 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
-| `test:mcp` | Connector, episodes, restore and the ledger: 151 checks (150 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
+| `test:mcp` | Connector, episodes, restore and the ledger: 157 checks (156 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
 | `test:eval` | Eval scorer: 158 |
 | `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
-| `test:packet` | Episode packet and ledger, including the link's ledger rules: 25 |
+| `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps and the two-tab take: 51 |
 | `test:store` | Browser storage registry: 68 |
 | `test:backup` | Backup files and restore diff: 60 |
 | `test:series` | Episodes document, its migration and the link merge: 87 |
@@ -47,14 +47,14 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:schedule` | 100K scheduler and pace status: 58 |
 | `test:briefcard` | Dashboard Contest brief card and the contest page's form text: 60 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on branch `feat/contest-brief-card` (fourteen suites, 951 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on branch `feat/ledger-row-cap` (fourteen suites, 983 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 ## Where things live
 
 `app/` source, `out/` the built site, `mcp/` the connector, `scripts/` the server and `lint-prose.mjs`, `public/` artwork, `docs/` the wiki. Docs map (start at `docs/index.md`; the wiki rules are in `docs/CLAUDE.md`):
 
 - `operations/`: `running.md` (run, test, hosting, Vale) and `recovery.md` (the owner's runbook)
-- `decisions/`: numbered decision records (0001 so far); `plans/`: one folder per piece of work, with its decisions and files
+- `decisions/`: numbered decision records (0001 to 0003); `plans/`: one folder per piece of work, with its decisions and files
 - `concepts/` and `reference/`: the serialized-audio rules (episode architecture, cliffhanger ledger, style rules); `raw/` source material; `log.md` the work log
 - `a6-route-a-design.md`, `co-writer-governance.md`, `co-writer-eval.md`, `site-comparison.md`: earlier design notes
 - Other copies of this project (in Dropbox, `Projects`) are not the project; this folder is.
@@ -98,7 +98,7 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
 8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
-10. **Ledger: row cap and a restore part not yet built** (decision record 0002, `docs/decisions/0002-publish-gate-ledger.md`). Restore still leaves the ledger as it is.
+10. **Ledger: the row cap is built on branch `feat/ledger-row-cap`; a restore part is still open.** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore still leaves the ledger as it is (decision record 0002).
 11. **CI workflow committed on branch `chore/ci-and-pr-template`, unpushed** until the GitHub token has the workflow scope. Until it lands there is no CI and the pull request template is not on `main`.
 12. **Dropbox copy to delete.**
 
