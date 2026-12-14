@@ -33,7 +33,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
-| `test:mcp` | Connector, episodes, restore, the ledger and the contest brief: 172 checks (171 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
+| `test:mcp` | Connector, episodes, restore, the ledger and the contest brief: 186 checks (185 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
@@ -43,14 +43,14 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take and the take after a ledger restore: 52 |
 | `test:store` | Browser storage registry: 68 |
 | `test:backup` | Backup files and restore diff: 60 |
-| `test:series` | Episodes document, its migration and the link merge (the contest brief's link rule too): 98 |
+| `test:series` | Episodes document, its migration and the link merge (the contest brief's link rule too): 103 |
 | `test:contest` | Contest Brief record, validator, summary and the co-writer's fields: 68 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
 | `test:briefcard` | Dashboard Contest brief card and the contest page's form text: 60 |
 | `test:clipboard` | Copy path (`copyText`): clipboard, old copy command, manual fallback, focus return: 14 |
 | `test:prompts` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused: 31 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today sixteen); the counts above are from the 2026-12-13 run on branch `feat/contest-brief-connector`, rebased on `main` at 6a089e8 (sixteen suites, 1,057 checks; `main` at 6a089e8 had fifteen and 1,026). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today sixteen); the counts above are from the 2026-12-13 run on branch `feat/contest-brief-connector`, rebased on `main` at 0cc0420 (sixteen suites, 1,078 checks; `main` at 0cc0420 had fifteen and 1,013). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.github/workflows/checks.yml`) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
 
@@ -59,7 +59,7 @@ On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.gith
 `app/` source, `out/` the built site, `mcp/` the connector, `scripts/` the server and `lint-prose.mjs`, `public/` artwork, `docs/` the wiki. Docs map (start at `docs/index.md`; the wiki rules are in `docs/CLAUDE.md`):
 
 - `operations/`: `running.md` (run, test, hosting, Vale) and `recovery.md` (the owner's runbook)
-- `decisions/`: numbered decision records (0001 to 0003 and 0005; 0004 is on another branch); `plans/`: one folder per piece of work, with its decisions and files
+- `decisions/`: numbered decision records (0001 to 0005); `plans/`: one folder per piece of work, with its decisions and files
 - `concepts/` and `reference/`: the serialized-audio rules (episode architecture, cliffhanger ledger, style rules); `raw/` source material; `log.md` the work log
 - `a6-route-a-design.md`, `co-writer-governance.md`, `co-writer-eval.md`, `site-comparison.md`: earlier design notes
 - Other copies of this project (in Dropbox, `Projects`) are not the project; this folder is.
@@ -108,7 +108,7 @@ On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.gith
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
 8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
-10. **Ledger: the row cap is merged (PR #20, decision record 0003); the restore part is built on branch `feat/ledger-restore-part` (decision record 0005, not merged yet).** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore brings the ledger back only when the part `ledger` is named (decision record 0005, `docs/plans/2026-12-13-ledger-restore-part/plan.md`); a restore of `episodes` alone still leaves rows naming removed episodes, which the browser holds. Every source has a ledger part, empty when it has no ledger (no key, null or empty), so an undo works on every series, including one that never had a ledger (the connector adds the key only when a write sets one, so such a series is keyless in every copy); the undo sentence names the parts a restore named; half-typed cards in a browser backup are left out and counted ("1 state row is unfinished and is left out.") instead of refusing the part (owner's decisions, 2026-12-13, decision record 0005).
+10. **Ledger: the row cap is merged (PR #20, decision record 0003); the restore part is merged (PR #26, decision record 0005).** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore brings the ledger back only when the part `ledger` is named (decision record 0005, `docs/plans/2026-12-13-ledger-restore-part/plan.md`); a restore of `episodes` alone still leaves rows naming removed episodes, which the browser holds. Every source has a ledger part, empty when it has no ledger (no key, null or empty), so an undo works on every series, including one that never had a ledger (the connector adds the key only when a write sets one, so such a series is keyless in every copy); the undo sentence names the parts a restore named; half-typed cards in a browser backup are left out and counted ("1 state row is unfinished and is left out.") instead of refusing the part (owner's decisions, 2026-12-13, decision record 0005). Follow-up: the STATE ledger record (`ledgerJ`) still drops on an open-episode-missing reconnect, the same flaw fixed for the brief in PR #27; a removed row could come back that way (plan `docs/plans/2026-12-13-contest-brief-connector/plan.md`, Known limits).
 11. **CI workflow and PR template are in PR #24** (branch `chore/ci-and-pr-template`, `.github/workflows/checks.yml` and `.github/pull_request_template.md`). Until it merges there is no CI on `main` and the template is not on `main`; once merged, every PR runs every `test:*` script, the build and an advisory docs-lint.
 12. **Dropbox copy to delete.**
 13. **Docs drift:** merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`).

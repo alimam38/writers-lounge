@@ -105,16 +105,16 @@ the `storyline-contest` key. Suites are now fourteen, 983 checks, re-run on `mai
 `test:packet` 51 (was 25), `test:store` 68, `test:backup` 60, `test:briefcard` 60; the other nine are unchanged from the
 table. docs-lint reports 0 problems and 0 stale on `main` after this docs refresh.
 
-On branch `feat/ledger-restore-part` (code at bc27b2b): the ledger becomes a seventh restore part, restored only when
+In PR #26 (merged; code at bc27b2b): the ledger becomes a seventh restore part, restored only when
 named ([[0005-ledger-restore-part]]); the "not a restore part" debt above is paid there. A source whose ledger is null
 or absent restores an empty ledger (a series that never had one is keyless in every copy, so the undo works there too), and half-typed cards in a browser
 backup are left out and counted instead of refusing the part. `test:mcp` 172, `test:packet` 52; with `test:clipboard`
 (PR #25), fifteen suites, 1013 checks.
 
-Then, on branch `feat/contest-brief-connector` (1ef259f, not yet merged): the connector's fifteenth tool,
+Then, on branch `feat/contest-brief-connector` (a1a62b4 to 6516812, not yet merged): the connector's fifteenth tool,
 `get_contest_brief` (no published counts: the connector holds no publish status), and the `contest` field over the link ([[0004-contest-brief-through-the-connector]]); a sixteenth
-suite, `test:prompts` (31). `test:mcp` 171, `test:series` 98, `test:contest` 68; the others unchanged. After the
-branch's independent review (846e9da): `test:series` 103, for the two link fixes recorded in 0004's Consequences.
+suite, `test:prompts` (31). `test:mcp` 186 (172 on `main` with the ledger restore part), `test:series` 103, `test:contest` 68; the others unchanged. Sixteen suites, 1,078 checks. After the
+branch's independent review (6516812): `test:series` 103, for the two link fixes recorded in 0004's Consequences.
 
 ## 7 December snapshot (state at 50dfd6c)
 
@@ -127,7 +127,7 @@ was read from git, `package.json`, the test runners or the cited page on 7 Decem
 Storyline is a studio for writing serialized audio fiction. It is a static Next.js 15 export (`next.config.mjs`:
 `output: "export"`, `trailingSlash: true`) built into `out/`, with no server or database; the writer's work lives in
 the browser's localStorage. A local MCP connector (`mcp/storyline-mcp.mjs`, no dependencies) gives the co-writer
-(Claude, attached over stdio) fourteen tools to read and edit the series, and serves the studio's editor link on
+(Claude, attached over stdio) fifteen tools to read and edit the series, and serves the studio's editor link on
 `127.0.0.1:4723`. The studio itself makes no model calls and holds no API keys (`HANDOFF.md`, "Deliberately out").
 
 ## Architecture map

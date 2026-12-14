@@ -396,8 +396,8 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 171 checks (quoted from the 2026-12-13 run at 1ef259f; one SKIP with no network is possible)
-npm run test:series   # 98 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
+npm run test:mcp      # 186 checks (quoted from the 2026-12-13 run at 6516812; one SKIP with no network is possible)
+npm run test:series   # 103 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
 npm run test:gate     # 64 checks on the publish-gate rules

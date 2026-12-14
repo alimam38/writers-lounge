@@ -81,7 +81,7 @@ Bad, accepted:
 
 - **The brief crosses only while an editor tab is open with the link on.** The link runs in the episode editor; a
   brief saved on `/create/contest/` with no editor open goes across the next time one links.
-- **A restore cannot bring an older brief back**, as with the ledger: it survives in `series.bak`, the snapshots and
+- **A restore cannot bring an older brief back** (the ledger can come back, when named: [[0005-ledger-restore-part]]): it survives in `series.bak`, the snapshots and
   the history entries only as JSON. The browser's backup holds `storyline-contest`.
 - **Progress is not on the connector.** The connector holds no publish status (it stays in the studio), so
   `get_contest_brief` returns no published counts, and its schedule is worked out from a standing start (0 words, 0

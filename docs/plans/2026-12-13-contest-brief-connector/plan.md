@@ -97,15 +97,15 @@ card) is in PRs #16 and #21; concept page `docs/concepts/contest-brief.md`. Deci
 
 ## Verification
 
-Run on this branch at the rebased code commits (1ef259f, then c90945f for decision 6), 2026-12-13, Node v24.22.1. Gate output is quoted in the PR's Checks section.
+Run on this branch rebased onto `main` at 0cc0420 (code commits a1a62b4, dbdd4d8 for decision 6 and 6516812 for the review fixes), 2026-12-13, Node v24.22.1. Gate output is quoted in the PR's Checks section.
 
 | Check | Result |
 |---|---|
-| `npm run test:mcp` | 171 passed, 0 failed (157 before) |
-| `npm run test:series` | 98 passed, 0 failed (87 before) |
+| `npm run test:mcp` | 186 passed, 0 failed (172 on `main` at 0cc0420) |
+| `npm run test:series` | 103 passed, 0 failed (87 before) |
 | `npm run test:contest` | 68 passed, 0 failed (64 before) |
 | `npm run test:prompts` | 31 passed, 0 failed (new) |
-| Every other `test:*` script | unchanged counts, 0 failed |
+| Every other `test:*` script | unchanged counts, 0 failed (sixteen suites, 1,078 checks; `main` had fifteen and 1,013) |
 | `npm run build` | exit 0 |
 | Mutation spot checks (connector) | Serving the stored brief (2 checks red), returning the full series on a refused restore (1), skipping `validateBrief` on PUT (8), leaving `contest` out of history entries (1), returning a schedule without `today` (1), leaving `contest` out of `CONTENT` (2): each turned checks red |
 | Live rehearsal | `rehearsal.md` beside this plan: PUT, GET unaltered, `get_contest_brief` over MCP stdio with no prizes, 400 on an invalid brief, null clears. Step 5 re-run after decision 6 (payload keys brief, summary, schedule, note) |

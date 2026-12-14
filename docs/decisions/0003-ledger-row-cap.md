@@ -64,7 +64,7 @@ Bad, accepted:
 
 - **The ceiling is still large.** The owner's estimate: about 230 KB per copy and about 5 MB with 20 history entries.
   Measured on 2026-12-13 with a script that builds the series the way the connector writes it (`JSON.stringify(state,
-  null, 2)`, `mcp/storyline-mcp.mjs:199`, the ledger in the current copy and in each history entry, `:211`): 74
+  null, 2)`, `mcp/storyline-mcp.mjs:199`, the ledger in the current copy and in each history entry, `:217`): 74
   episode ids of the `ep-<uuid>` form, 400 states and 200 threads with every text at its maximum (400 and 240
   characters), names like "Mara 1", thread ids in the link's `t<time>-<n>` form. Result: 268,914 bytes (about 263 KB)
   of compact JSON, 299,335 bytes (about 292 KB) per indented copy, and 6,558,435 bytes (about 6.3 MB) for the current

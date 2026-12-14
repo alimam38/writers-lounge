@@ -272,3 +272,26 @@ Append-only. Newest entries at the bottom.
   counts now assert them absent).
 - Counts after the rebase on `main` at 6a089e8 (which brought `test:clipboard`, 14): `test:mcp` 157 to 171,
   `test:series` 87 to 98, `test:contest` 64 to 68, `test:prompts` 31 (new); sixteen suites, 1,057 checks.
+
+## [2026-12-13] fix | contest brief connector: review fixes, then the rebase onto `main` at 0cc0420 (branch `feat/contest-brief-connector`, code at 6516812)
+
+- Review fixes (code 6516812, the independent review's M1 and M2). M1: `connect()` in `app/assistant-link.js` dropped the
+  brief's record whenever it was handed a series, which included "the open episode is missing on the connector" (a 409
+  and the read paths), so a brief cleared in the studio was taken back by the next reconnect. The record now drops only
+  when the connector's file went back or starts blank (`contestHadOnConnect` in `app/lib/link-merge.mjs`; `wentBack`
+  is passed only from the went-back read). M2: a 400 "The contest brief was not saved" records that brief as refused
+  (`contestNo` in `storyline-link-sync`), shows the connector's message once, and the rest of the send goes on at the
+  next turn without `contest`; `sendableContest(raw, { refused })` treats that exact brief as not sendable until it
+  changes. Both rules are tested in `test:series` (98 to 103); the wiring has live and browser rehearsal only.
+- Docs for the fixes: [[0004-contest-brief-through-the-connector]] (a dated correction: the later link wins, not the later
+  save; the two fixed behaviours in Consequences), [[contest-brief]], the plan (Known limits, Review table) and the
+  rehearsal record (the M1 and M2 re-runs).
+- Rebase onto `main` at 0cc0420 (PR #26, the ledger restore part). Conflicts were in `mcp/README.md`, `AGENTS.md`,
+  `CLAUDE.md`, `HANDOFF.md`, `docs/decisions/README.md`, `docs/index.md`, `docs/log.md`, the engineering brief, [[recovery]]
+  and [[running]]; both sides kept. Updated after it: `test:mcp` 186 (172 on `main` plus this branch's 14), `test:series`
+  103, `test:contest` 68, `test:prompts` 31; sixteen suites, 1,078 checks (`main` had fifteen and 1,013). Restore keeps
+  leaving the brief alone and brings the ledger back only when named; [[0004-contest-brief-through-the-connector]] and
+  [[0005-ledger-restore-part]] now link each other's number, and the line cite `mcp/storyline-mcp.mjs:211` in
+  [[0003-ledger-row-cap]] (the history entry's `prev`) moved to `:217`, which the earlier pass had missed.
+- Open (HANDOFF item 10): the STATE ledger's record (`ledgerJ`) still drops on an open-episode-missing reconnect, the
+  flaw fixed for the brief; a removed row could come back that way. Plan, Known limits.
