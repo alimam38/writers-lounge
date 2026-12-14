@@ -170,9 +170,25 @@ try {
   check(keptDoc.lines[0] === "Episode 1: 5 words now, 5 in the backup (no change)." && keptDoc.lines.includes("Episodes: 3 now, 3 in the backup.") && !keptDoc.removed.includes("Episodes"),
     "a damaged document in the backup leaves the episodes as they are, and the lines say so", show(keptDoc.lines));
 
+  // ---------- the contest brief (storyline-contest) travels like the rest of the writer's work ----------
+  const contestBrief = { name: "The Billionaire Next Door", genre: "Drama", dates: { opens: "2026-10-29", joinBy: "2026-12-29", wordsBy: "2027-01-29", results: null }, prizes: ["1st $2,000"] };
+  const withBrief = buildBackup({ ...snap2, [KEYS.contest]: raw(KEYS.contest, contestBrief) }, { exportedAt: at });
+  const briefBack = parseBackup(withBrief.text);
+  check(show(withBrief.keys[KEYS.contest]) === show(contestBrief) && briefBack.ok && restorePlan(briefBack.data).some(([k, v]) => k === KEYS.contest && show(v) === show(contestBrief)),
+    "a backup carries the contest brief as stored, and a restore writes it back", show(withBrief.keys[KEYS.contest]));
+  const briefDiff = diffBackup({ ...b2.keys, [KEYS.contest]: contestBrief }, back2.data);
+  check(briefDiff.kept.includes("Contest brief") && !briefDiff.removed.includes("Contest brief") && !briefDiff.lines.some((l) => l.startsWith("Removed")) && diffBackup(b2.keys, briefBack.data).added.includes("Contest brief"),
+    "the restore diff lists the contest brief as kept (not removed) when the backup lacks it, and as added when the backup brings it", show({ kept: briefDiff.kept, removed: briefDiff.removed }));
+  const olderPlan = restorePlan(back2.data);
+  check(!olderPlan.some(([k]) => k === KEYS.contest) && olderPlan.some(([k, v]) => k === KEYS.recentChats && v === null),
+    "restoring a backup made before the contest brief existed leaves the saved brief alone (no write, no remove)", show(olderPlan.map(([k, v]) => [k, v === null ? "remove" : "write"])));
+  const damagedBrief = parseBackup(JSON.stringify({ ...JSON.parse(withBrief.text), keys: { ...JSON.parse(withBrief.text).keys, [KEYS.contest]: "not a brief" } }));
+  check(damagedBrief.ok && damagedBrief.warnings.some((w) => /^Contest brief is not restored \(the contest brief must be an object\)/.test(w)) && !restorePlan(damagedBrief.data).some(([k]) => k === KEYS.contest),
+    "a hand-damaged contest brief in a backup is not restored, with a warning, and the current one stays", show(damagedBrief.warnings));
+
   // ---------- keys a restore keeps when the backup lacks them ----------
-  check(KEEP_IF_ABSENT.has(KEYS.storyboardPrev) && KEEP_IF_ABSENT.has(KEYS.demoUser) && KEEP_IF_ABSENT.has(KEYS.voice) && KEEP_IF_ABSENT.size === 3,
-    "the keep-if-absent set is the previous storyboard, your name and the narrator voice");
+  check(KEEP_IF_ABSENT.has(KEYS.storyboardPrev) && KEEP_IF_ABSENT.has(KEYS.demoUser) && KEEP_IF_ABSENT.has(KEYS.voice) && KEEP_IF_ABSENT.has(KEYS.contest) && KEEP_IF_ABSENT.size === 4,
+    "the keep-if-absent set is the previous storyboard, your name, the narrator voice and the contest brief");
   const prevBoard = { name: "N", answers: { idea: "An older series" }, archivedAt: "2026-11-01T00:00:00.000Z" };
   const withExtras = { ...b.keys, [KEYS.storyboardPrev]: prevBoard, [KEYS.demoUser]: { name: "Aliman Neal" }, [KEYS.voice]: "rowan" };
   const kd = diffBackup(withExtras, back.data);

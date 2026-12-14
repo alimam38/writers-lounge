@@ -9,7 +9,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: 47a988b
+verified_at: 7a242ae
 ---
 
 # Recovering your writing
@@ -126,6 +126,8 @@ keeps none after it closes.
 
 1. Dashboard, **Backup**, **Restore from backup**, and pick the newest backup file.
 2. Read what would change. Leave **Turn the assistant link off before restoring (recommended)** ticked if it shows.
+   A backup made before the Contest brief existed leaves a brief you saved since as it is (the preview says "Kept as
+   they are (not in the backup): Contest brief."); a backup that holds a brief replaces the saved one.
 3. Type `RESTORE` in the box and confirm.
 
 **Steps (with no backup file, from the connector):**
@@ -137,8 +139,8 @@ keeps none after it closes.
    is dropped, the connector's episodes take its place in the connector's order, and the editor reopens on the
    connector's current episode. A first episode with any text, a plan or a title you gave it is never dropped: it is
    kept and sent, and the connector's episodes are added beside it.
-3. Notes, story settings, ownership, each episode's published status, beat and arc, the narrator voice and your review
-   decisions are not in the connector; only a backup file has them.
+3. Notes, story settings, ownership, each episode's published status, beat and arc, the narrator voice, your review
+   decisions and your Contest brief are not in the connector; only a backup file has them.
 
 **How to confirm it worked:** the Dashboard shows your story's title and word count, and the editor shows your text.
 Make a fresh backup straight away.

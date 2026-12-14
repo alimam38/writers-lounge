@@ -22,7 +22,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 47a988b
+verified_at: 7a242ae
 ---
 
 # Running Storyline
@@ -42,7 +42,7 @@ Plus the **test gates** that prove a change is sound.
 - **Node.js 20 or newer** (`node --version`). `package.json` `engines`; `mcp/README.md:7`.
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, from `package.json:6-23`. There is no `dev` script and no code lint script
+- The npm scripts, from `package.json:6-24`. There is no `dev` script and no code lint script
   (`lint:prose` is an editorial prose check, see section 6); `start` exists for hosting (see
   "Putting the studio online" below):
 
@@ -65,6 +65,7 @@ Plus the **test gates** that prove a change is sound.
   | `test:series` | `node app/lib/series-doc.test.mjs` | Episodes document and its migration. |
   | `test:contest` | `node app/lib/contest.test.mjs` | Contest Brief defaults, validation and summary ([[contest-brief]]). |
   | `test:schedule` | `node app/lib/schedule.test.mjs` | 100K scheduler: episodes, pace, milestones, pace status ([[contest-brief]]). |
+  | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Dashboard Contest brief card and the contest page's form text ([[contest-brief]]). |
 
 ## 1. The studio (browser app)
 
@@ -380,8 +381,8 @@ Run from the repo root before calling a change done:
 ```bash
 npm run test:mcp      # 151 checks (quoted from the 2026-12-13 run on this branch; one SKIP with no network is possible)
 npm run test:series   # 87 checks on the episodes document, its migration and the link merge
-npm run test:store    # 63 checks on the browser storage registry
-npm run test:backup   # 56 checks on backup files and restore
+npm run test:store    # 68 checks on the browser storage registry
+npm run test:backup   # 60 checks on backup files and restore
 npm run test:gate     # 64 checks on the publish-gate rules
 npm run test:map      # 56 checks on the series map rules
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
@@ -391,6 +392,7 @@ npm run test:pack     # 63 checks on the Export for Sherpa pack builder
 npm run test:packet   # 25 checks on the episode packet and ledger shape
 npm run test:contest  # 64 checks on the Contest Brief record and validator
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
+npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text
 npm run build         # must exit 0
 ```
 

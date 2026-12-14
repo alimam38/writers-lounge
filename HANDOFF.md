@@ -10,7 +10,8 @@ Updated 13 December 2026, from `main` at e0d698e. It says where the project stan
 |---|---|
 | Home | Story-idea box, 57-day writing-contest cards, audio-drama rows, an invite panel |
 | Create and Chat | Takes your idea, asks five questions (main character, cast, world, tone, themes), builds a storyboard |
-| Dashboard | Storyboard and series cards: **Series map** (every episode, words, status), **Backup** (download and restore), **Export for Sherpa** (a Markdown story pack) |
+| Dashboard | Storyboard and series cards: **Series map** (every episode, words, status), **Contest brief** (the saved brief, words to go, the rate for joining today and on the last join day, ahead, on pace or behind), **Backup** (download and restore), **Export for Sherpa** (a Markdown story pack) |
+| Contest brief | `/create/contest/`: fill in a contest's rules, dates and word target by hand; saved only when it has no problems (`storyline-contest`) |
 | Episode editor | `/create/episode/?n=2` opens Episode 2. Write or draft, storyboard tab, **STATE** tab (character and power state, open threads), feedback review and the publish gate, voice picker, vertical-cut (9:16) plan, notes, settings |
 
 - **Many episodes per series** live in one browser document (`storyline-series`). The map adds, orders and removes them; any episode can be moved, Episode 1 included.
@@ -39,13 +40,14 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
 | `test:packet` | Episode packet and ledger, including the link's ledger rules: 25 |
-| `test:store` | Browser storage registry: 63 |
-| `test:backup` | Backup files and restore diff: 56 |
+| `test:store` | Browser storage registry: 68 |
+| `test:backup` | Backup files and restore diff: 60 |
 | `test:series` | Episodes document, its migration and the link merge: 87 |
 | `test:contest` | Contest Brief record, validator and summary: 64 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
+| `test:briefcard` | Dashboard Contest brief card and the contest page's form text: 60 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today thirteen); the counts above are from the 2026-12-13 run on `main` at e0d698e. Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on branch `feat/contest-brief-card` (fourteen suites, 951 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 ## Where things live
 
@@ -90,7 +92,7 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 1. **Owner decisions still open from Phase 2** (merged in #12; plan and known limits: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`): two linked tabs share one sync record, so Notes can be overwritten by the last tab (predates this work); the migrated episode's id is not stable when the pre-migration copy can't be written.
 2. **The PR #9 assessment items** (episode length, what the gate and eval really check, cliffhanger and paywall rules as house rules): fixed and merged in PR #11. Nothing open.
 3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`, merged in PR #11): an editorial lint for `episodes/` and `drafts/`, not part of the browser publish gate. Vale 3.30.0 is installed. `RecapOpening.yml` mirrors the `RECAP` list in `app/lib/serial.mjs`; change both together.
-4. **Contest pipeline** (brief schema, scheduler, pace card; roadmap `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo): step 1 modules merged in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`, `npm run test:contest`, `npm run test:schedule`; page `docs/concepts/contest-brief.md`); card, connector tool and prompts next.
+4. **Contest pipeline** (brief schema, scheduler, pace card; roadmap `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo): step 1 modules merged in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`, `npm run test:contest`, `npm run test:schedule`; page `docs/concepts/contest-brief.md`); the Brief card, the `/create/contest/` page and the `storyline-contest` key are built on branch `feat/contest-brief-card` (`app/lib/brief-card.mjs`, `npm run test:briefcard`; plan `docs/plans/2026-12-13-contest-brief-card/plan.md`). The connector tool `get_contest_brief` and the prompt files are next.
 5. **GoDaddy deploy is pending** on the owner's side (Connect GitHub, Import and Deploy; steps in `docs/operations/running.md`). Updates are manual (Pull from GitHub, then Publish Now).
 6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp is fixed by `npm audit fix`. Both affect the build, not the pages in `out/`. Not applied.
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.

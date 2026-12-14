@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: 8553ec1
+verified_at: 53a0f02
 ---
 
 # Engineering brief: state of the repo (update at e0d698e, snapshot at 50dfd6c)
@@ -33,24 +33,26 @@ verified_at: 8553ec1
 PRs #14, #15 and #16 merged on 13 December. This section replaces the facts below that changed; everything after
 the line "7 December snapshot" is the original text, kept as written at 50dfd6c. Figures here were read from the
 test runners, `package.json`, `vale --version` and the docs-lint run on 13 December 2026 (Windows, from `main` at
-e0d698e); nothing else was re-measured.
+e0d698e); the suites table was then re-run on branch `feat/contest-brief-card` (the new `test:briefcard`, and
+`test:store` and `test:backup` after the contest key); nothing else was re-measured.
 
-### Suites: thirteen, 882 checks
+### Suites: fourteen, 951 checks
 
 | Suite | Result | Suite | Result |
 |---|---|---|---|
 | `test:mcp` | 151 passed, 0 failed | `test:packet` | 25 passed, 0 failed |
-| `test:gate` | 64 passed, 0 failed | `test:store` | 63 passed, 0 failed |
-| `test:map` | 56 passed, 0 failed | `test:backup` | 56 passed, 0 failed |
+| `test:gate` | 64 passed, 0 failed | `test:store` | 68 passed, 0 failed |
+| `test:map` | 56 passed, 0 failed | `test:backup` | 60 passed, 0 failed |
 | `test:scaffold` | 14 passed, 0 failed | `test:series` | 87 passed, 0 failed |
 | `test:eval` | 158 passed, 0 failed | `test:contest` | 64 passed, 0 failed |
 | `test:style` | 23 passed, 0 failed | `test:schedule` | 58 passed, 0 failed |
-| `test:pack` | 63 passed, 0 failed | **Total** | **882** |
+| `test:pack` | 63 passed, 0 failed | `test:briefcard` | 60 passed, 0 failed |
+| | | **Total** | **951** |
 
 `test:mcp` is machine-conditional: 151 here, 150 on a machine with no non-loopback network address (one SKIP in
-`mcp/test.mjs`), and one fewer again where the account can create files in a denied folder (a second SKIP). Four
-suites are new since 7 December (`test:style`, `test:packet`, `test:contest`, `test:schedule`); `test:eval` went from
-132 to 158 and `test:store` from 62 to 63. `npm run build` exits 0 ("Generating static pages (9/9)", "Exporting
+`mcp/test.mjs`), and one fewer again where the account can create files in a denied folder (a second SKIP). Five
+suites are new since 7 December (`test:style`, `test:packet`, `test:contest`, `test:schedule`, `test:briefcard`);
+`test:eval` went from 132 to 158, `test:store` from 62 to 68 and `test:backup` from 56 (at e0d698e) to 60. `npm run build` exits 0 ("Generating static pages (9/9)", "Exporting
 (2/2)"). Vale 3.30.0 is installed (`vale --version`), which retires the 7 December note that Vale was missing; no
 manuscript folder exists, so the rules still have not been run on a real episode (not verified).
 
@@ -60,7 +62,7 @@ manuscript folder exists, so the rules still have not been run on a real episode
 |---|---|---|
 | 1 | GitHub Actions workflow on every PR | Built on branch `chore/ci-and-pr-template`, not pushed: the GitHub token lacks the workflow scope |
 | 2 | PR template | Same branch, same block; not on `main`, so PRs still write the sections by hand |
-| 3 | Clean the docs-lint problems | Done on branch `docs/lint-cleanup`: docs-lint now reports 0 problems, 0 stale, 8 unverified (weak-verification notes, not failures) (see "docs-lint" under quality gates below). It had been 12 problems on six pages |
+| 3 | Clean the docs-lint problems | Done on branch `docs/lint-cleanup`: docs-lint now reports 0 problems, 0 stale, a handful of unverified pages (weak-verification notes, not failures) (see "docs-lint" under quality gates below). It had been 12 problems on six pages |
 | 4 | Stable migration id | Open |
 | 5 | Connector-side reorder tool | Open |
 | 6 | History stored as differences | Open |
@@ -92,7 +94,7 @@ Because 1 and 2 are not on `main`, "No CI" in the snapshot below still holds tod
   live `~/.storyline` untouched (`HANDOFF.md`, open item 9, tracks a staged cleanup).
 - **docs-lint at e0d698e was unchanged at 12 problems** (the same six pages), with 11 stale pages by its own count (12
   before this update re-verified this brief) and 1 unverified page with no code sources. Now 0 problems, 0
-  stale, 8 unverified (weak-verification notes, not failures) on branch `docs/lint-cleanup`; see "docs-lint" under quality gates below. `HANDOFF.md` no longer calls PR #11 or #12 unmerged.
+  stale, a handful of unverified pages (weak-verification notes, not failures) on branch `docs/lint-cleanup`; see "docs-lint" under quality gates below. `HANDOFF.md` no longer calls PR #11 or #12 unmerged.
 
 ## 7 December snapshot (state at 50dfd6c)
 
@@ -173,7 +175,7 @@ Run at 50dfd6c on 7 December 2026 (Windows, Node v24.22.1); each script printed 
 `npm run build`: exit 0, "Generating static pages (9/9)", "Exporting (2/2)".
 
 **docs-lint** (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`): on this branch, exit 0 with 0 problems, 0
-stale, 8 unverified. The "unverified" lines are weak-verification notes (no `code:` sources, or the sha moved
+stale, a handful of unverified pages. The "unverified" lines are weak-verification notes (no `code:` sources, or the sha moved
 past code commits with no body change), not failures, and the 34 notes are cited files it cannot find. Before this
 branch the same run reported 12 problems: six pages, each an orphan page and missing frontmatter.
 
@@ -224,7 +226,7 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 1. **A GitHub Actions workflow on every PR** running the nine `test:*` scripts, `npm run build` and docs-lint.
    Highest payoff, lowest risk: it changes no product code. Use Node 22.7 or newer, since `test:scaffold` needs it.
    docs-lint needs a Python 3 interpreter (minimum version not verified) and exits 0 as of branch `docs/lint-cleanup` (0
-   problems, 0 stale, 8 unverified weak-verification notes, not failures), so it can run as a blocking check once that branch is merged. On a runner where the account can still create
+   problems, 0 stale, a handful of unverified pages (weak-verification notes, not failures)), so it can run as a blocking check once that branch is merged. On a runner where the account can still create
    files in a denied folder (root, for example), the recovery check that denies file creation is skipped
    (`mcp/README.md`, "Check it works"), so expect fewer than 145 passes there (not verified).
 2. **A PR template** (`.github/pull_request_template.md`) with Summary, Checks, Rehearsals and Known limits, the

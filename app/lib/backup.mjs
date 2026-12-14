@@ -143,9 +143,10 @@ const fmt = (n) => n.toLocaleString("en-US");
 const wordsN = (n) => `${fmt(n)} ${n === 1 ? "word" : "words"}`;
 
 // Keys a restore never removes when the backup lacks them: the kept previous storyboard (a safety copy an older backup
-// knows nothing about), the writer's name and the narrator voice (this browser's, not the story's). A backup that
-// holds one still replaces it.
-export const KEEP_IF_ABSENT = Object.freeze(new Set([KEYS.storyboardPrev, KEYS.demoUser, KEYS.voice]));
+// knows nothing about), the writer's name and the narrator voice (this browser's, not the story's), and the contest
+// brief (a backup made before the brief existed must not delete one the writer has since saved). A backup that holds
+// one still replaces it.
+export const KEEP_IF_ABSENT = Object.freeze(new Set([KEYS.storyboardPrev, KEYS.demoUser, KEYS.voice, KEYS.contest]));
 
 // What a restore would change, from the current keys (parsed, as buildBackup(...).keys holds them) to the backup's
 // (parseBackup(...).data). A restorable key the backup lacks is removed on restore, unless it was skipped as damaged or

@@ -10,8 +10,9 @@ import { loadBoard, titleFrom } from "../../story";
 import { JourneyLadder } from "../../journey";
 import { SherpaExportDialog } from "../../sherpa-export";
 import { BackupDialog } from "../../backup";
-import { persist, viewSeriesDoc } from "../../store";
+import { KEYS, persist, read, readRaw, viewSeriesDoc } from "../../store";
 import { summarize } from "../../lib/series-doc.mjs";
+import { briefCard, localDate } from "../../lib/brief-card.mjs";
 
 const Chart = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" /></svg>
@@ -30,6 +31,7 @@ export default function Dashboard() {
   const [toast, setToast] = useState("");
   const [sherpaOpen, setSherpaOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [contest, setContest] = useState(() => briefCard({ brief: null }));
 
   // Read again after a restore, so the card shows the restored series. Read only (viewSeriesDoc): with no document
   // stored yet, the older keys are migrated in memory and nothing is written; the editor stores the document when it
@@ -45,6 +47,10 @@ export default function Dashboard() {
         publishedWords: s.publishedWords, firstPublished: s.episodes[0]?.status === "published",
       });
     } else setSeries(null);
+    // The Contest brief card (lib/brief-card.mjs) from its own key; a stored brief that won't parse reads as invalid.
+    // today is the local calendar day, so a writer late in the evening does not see tomorrow's pace.
+    const raw = readRaw(KEYS.contest);
+    setContest(briefCard({ brief: raw == null ? null : read(KEYS.contest, "unreadable"), series: ens.doc, today: localDate(new Date()) }));
   };
   useEffect(() => {
     setUser(getUser());
@@ -71,6 +77,17 @@ export default function Dashboard() {
         <p className="dash-meta">Your writing lives in this browser. Download a backup file, or restore from one.</p>
       </div>
       <button type="button" className="dash-go" onClick={() => setBackupOpen(true)}>Backup</button>
+    </div>
+  );
+
+  const contestCard = (
+    <div className={"dash-card dash-contest " + contest.state}>
+      <div className="dash-info">
+        <p className="dash-title">{contest.title}</p>
+        <ul className="contest-lines">{contest.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        {contest.pace && <p className={"contest-pace " + contest.pace.status}>{contest.pace.message}</p>}
+      </div>
+      <Link className="dash-go" href="/create/contest/">{contest.state === "none" ? "Set up brief" : "Edit brief"}</Link>
     </div>
   );
 
@@ -123,6 +140,7 @@ export default function Dashboard() {
                 </div>
                 <Link className="dash-go" href="/create/map/">Series map</Link>
               </div>
+              {contestCard}
               <div className="dash-card dash-sherpa">
                 <div className="dash-info">
                   <p className="dash-title">Export for Sherpa</p>
@@ -138,7 +156,7 @@ export default function Dashboard() {
                 <p>You haven&apos;t started a series yet.</p>
                 <a className="dash-go" href="/create/">Start your first series</a>
               </div>
-              <div className="dash-series dash-backup-only">{backupCard}</div>
+              <div className="dash-series dash-backup-only">{contestCard}{backupCard}</div>
             </>
           )}
 

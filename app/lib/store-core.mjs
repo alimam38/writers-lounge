@@ -25,6 +25,7 @@ export const KEYS = Object.freeze({
   storyboardPrev: "storyline-storyboard-prev",
   bible: "storyline-bible",
   ledger: "storyline-ledger",
+  contest: "storyline-contest",
   plan: "storyline-plan",
   draftRequest: "storyline-draft-request",
   episodes: "storyline-episodes",
@@ -53,6 +54,8 @@ export const SPEC = Object.freeze({
   [KEYS.storyboardPrev]: { kind: "json", durable: true, label: "Previous storyboard (kept copy)" },
   [KEYS.bible]: { kind: "json", durable: true, label: "Story bible" },
   [KEYS.ledger]: { kind: "json", durable: true, label: "Episode ledger" },
+  // One Contest Brief (app/lib/contest.mjs createBrief), saved from /create/contest/ and read by the dashboard card.
+  [KEYS.contest]: { kind: "json", durable: true, label: "Contest brief" },
   [KEYS.plan]: { kind: "json", durable: true, legacy: true, label: "Episode plan (before multi-episode)" },
   [KEYS.draftRequest]: { kind: "json", durable: false, label: "Draft request" },
   [KEYS.episodes]: { kind: "json", durable: true, legacy: true, label: "Planned episodes (before multi-episode)" },
@@ -165,6 +168,10 @@ export function validate(key, value) {
       });
       return p;
     }
+    // A light shape check: app/lib/contest.mjs validateBrief is the real one, and the card and the page run it.
+    case KEYS.contest:
+      if (!isObject(value)) return ["the contest brief must be an object"];
+      return optStr(value.name) && optStr(value.genre) && (value.dates == null || isObject(value.dates)) ? [] : ["the contest brief needs text for its name and genre, and its dates as an object"];
     case KEYS.bible: {
       if (!Array.isArray(value)) return ["the story bible must be a list"];
       const p = [];
