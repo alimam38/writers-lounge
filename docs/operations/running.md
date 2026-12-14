@@ -2,10 +2,16 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-12-13
+updated: 2026-12-14
 sources:
   - code: package.json
   - code: app/lib/clipboard.test.mjs
+  - code: app/create/map/page.jsx
+  - code: app/lib/seriesmap.mjs
+  - code: app/seriesmap.css
+  - code: app/lib/brief-card.mjs
+  - code: app/assistant-link.js
+  - code: app/lib/packet.test.mjs
   - code: .github/workflows/checks.yml
   - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
@@ -24,7 +30,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: fee1936
+verified_at: 365776e
 ---
 
 # Running Storyline
@@ -67,7 +73,7 @@ Plus the **test gates** that prove a change is sound.
   | `test:series` | `node app/lib/series-doc.test.mjs` | Episodes document and its migration. |
   | `test:contest` | `node app/lib/contest.test.mjs` | Contest Brief defaults, validation and summary ([[contest-brief]]). |
   | `test:schedule` | `node app/lib/schedule.test.mjs` | 100K scheduler: episodes, pace, milestones, pace status ([[contest-brief]]). |
-  | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Dashboard Contest brief card and the contest page's form text ([[contest-brief]]). |
+  | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Contest brief card on the dashboard and the series map, and the contest page's form text ([[contest-brief]]). |
   | `test:clipboard` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/clipboard.test.mjs` | Copy path in `app/clipboard.js`: clipboard, old copy command, manual fallback. |
   | `test:prompts` | `node app/lib/prompts.test.mjs` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused ([[contest-brief]]). |
 
@@ -130,7 +136,9 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   its own.
 - **The series map** (`/create/map/`) lists every episode with **Open**, its words and status. Every episode can be
   renamed, given a beat and an arc, moved **Up** and **Down**, or removed (it asks first, and says how many words of
-  text go with it). The first episode can't move up, and the last one left can't be removed.
+  text go with it). The first episode can't move up, and the last one left can't be removed. The **Contest brief**
+  card sits above the map: the same `briefCard` call as the dashboard, with the saved brief, the episodes document
+  and the local calendar day, so the words to go and the pace agree on both pages. It links to the contest page.
 - **The dashboard** counts every episode: words, episodes, how many are published, and on the journey line how many are
   finished (complete or published) and how many words are published.
 - **STATE tab:** the episode editor's STATE tab (`app/ledger.jsx`) records character and power state
@@ -139,7 +147,11 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   Each episode holds at most 6 state rows and opens at most 3 threads, with 400 and 200 for the series
   ([[0003-ledger-row-cap]]): the connector refuses more, and the STATE tab keeps an extra row here, dashed, unsent.
   "True as of" and "Opened" do not offer an episode already at its cap. When the link takes the connector's ledger it
-  merges the ledger saved in this browser as well as the tab's own, so a row another tab holds is not deleted.
+  merges the ledger saved in this browser as well as the tab's own, so a row another tab holds is not deleted. The
+  ledger's record of what the connector had survives a reconnect because the open episode is missing there
+  (`ledgerHadOnConnect`, `app/lib/packet.mjs`): a row this browser removed is sent again instead of coming back. The
+  record drops only when the connector's file went back or starts blank, so a rebuilt connector still gets this
+  browser's rows.
   `get_series` also returns `packet` for the episode being read (`app/lib/packet.mjs`, `npm run test:packet`):
   that episode's plan, the previous episode's last 150 words, state as of this episode or earlier, and threads
   still open. `restore_series` restores the connector ledger only when the part `ledger` is named
@@ -406,10 +418,10 @@ npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
-npm run test:packet   # 52 checks on the episode packet, ledger shape, row caps, the two-tab take and the take after a ledger restore
+npm run test:packet   # 55 checks on the episode packet, ledger shape, row caps, the two-tab take, the take after a ledger restore and the reconnect record
 npm run test:contest  # 68 checks on the Contest Brief record, validator and the co-writer's fields
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
-npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text
+npm run test:briefcard # 60 checks on the Contest brief card (dashboard and series map) and the contest page's form text
 npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
 npm run test:prompts  # 31 checks on fillPrompt and prompts/premise.md
 npm run build         # must exit 0

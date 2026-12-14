@@ -2,9 +2,11 @@
 title: Contest Brief and the 100K scheduler
 type: concept
 created: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-14
 sources:
   - code: app/lib/contest.mjs
+  - code: app/create/map/page.jsx
+  - code: app/lib/brief-card.mjs
   - code: app/lib/contest.test.mjs
   - code: app/lib/schedule.mjs
   - code: app/lib/schedule.test.mjs
@@ -22,7 +24,7 @@ sources:
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: 6516812
+verified_at: 365776e
 ---
 
 # Contest Brief and the 100K scheduler
@@ -113,6 +115,13 @@ before the contest opened starts the line on the opening date; with no opening d
 > null in both. Otherwise a writer who has not started would read "Behind by ..." against a line from the opening date.
 > With published words but no opening date and no `publishedAt` on any published episode the line says pace shows once
 > the brief has an opening date or a published episode carries its publish date.
+
+## The card on the dashboard and the series map
+
+`briefCard` is called with the same three inputs on both pages (`app/create/dashboard/page.jsx` and
+`app/create/map/page.jsx`): the saved `storyline-contest` brief, the episodes document and `localDate(new Date())`.
+The dashboard shows it after Series map; the map shows the same card above the map, with a link to the contest page.
+Both render the strings the function returns, so the summary, the words to go, the join rates and the pace agree.
 
 ## The brief and the co-writer (step 2)
 

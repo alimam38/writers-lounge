@@ -217,6 +217,14 @@ export function ledgerUnsent({ mine, had, theirs }) {
   return mine !== had;
 }
 
+// What a reconnect does to the ledger's record (had in ledgerUnsent). The record drops only when the connector's
+// file went back or starts blank, so a browser with no unsent rows takes that other ledger. A reconnect because the
+// open episode is missing (a 409, or the read that finds it gone) keeps it: the ledger is still the connector's
+// own, and rows this browser removed or has not sent yet must not come back as differences.
+export function ledgerHadOnConnect({ version, wentBack = false } = {}) {
+  return version === 0 || wentBack === true ? undefined : "keep"; // "keep" is a marker, not JSON: the record is left as it is
+}
+
 // The episodes a ledger row may name in a PUT: the browser's episodes the connector has (remoteIds, null when not
 // read yet), plus add (episodes this PUT sends), minus drop (episodes this PUT removes). A row naming any other episode
 // is held back, so a PUT is never refused whole (400) for a ledger row, which would also hold back the writer's words.

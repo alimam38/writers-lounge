@@ -11,6 +11,8 @@ export function countWords(text) {
 
 // The map's rows from the episodes document (lib/series-doc.mjs), in its order: the number is the position, the status
 // the one the map shows (effectiveStatus), hasText says whether the episode has any words (its status then follows them).
+// The map's Contest brief card is briefCard (lib/brief-card.mjs) with this same document, so its published totals and
+// pace match the dashboard's; the page reads the saved brief and passes the local calendar day.
 export function episodesFromDoc(doc) {
   const eps = doc && Array.isArray(doc.episodes) ? doc.episodes : [];
   return eps.map((e, i) => {

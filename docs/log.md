@@ -295,3 +295,22 @@ Append-only. Newest entries at the bottom.
   [[0003-ledger-row-cap]] (the history entry's `prev`) moved to `:217`, which the earlier pass had missed.
 - Open (HANDOFF item 10): the STATE ledger's record (`ledgerJ`) still drops on an open-episode-missing reconnect, the
   flaw fixed for the brief; a removed row could come back that way. Plan, Known limits.
+
+## [2026-12-14] build | ledger reconnect record and the Contest brief pace card on the series map
+
+- Owner chose both open pieces after PR #27 merged into `main` at 365776e. Plan:
+  `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`. Branch `feat/ledger-reconnect-map-pace`.
+- Ledger: new `ledgerHadOnConnect({ version, wentBack })` in `app/lib/packet.mjs`; `connect()` in
+  `app/assistant-link.js` now clears the ledger's record only when the connector's file starts blank or went back,
+  not on every reconnect that is handed a series. A row removed in this browser is sent again after a reconnect for
+  a missing open episode instead of being adopted back. Three checks in `app/lib/packet.test.mjs` (52 to 55).
+- Map: `/create/map/` renders the dashboard's Contest brief card above the map, from the same `briefCard` call with
+  the saved brief, the episodes document and the local day, with a link to the contest page. `.smap-contest` in
+  `app/seriesmap.css` adds spacing and the small-screen button alignment only; no new colours or font values.
+- Gates on 2026-12-14, Node v24.22.1: all sixteen `test:*` scripts, 1,081 checks, 0 failed (1,078 before);
+  `npm run build` exit 0; `npm run lint:prose` exit 0 (no manuscript folders). `test:packet` 55, `test:map` 56,
+  `test:briefcard` 60, `test:series` 103. No browser rehearsal of the map card (not verified).
+- Docs: [[running]] (the map card, the reconnect rule, counts), [[contest-brief]] (the card on both pages),
+  [[0002-publish-gate-ledger]] (a dated note on the reconnect record), `HANDOFF.md` (PRs 22 to 27 from `gh pr list`,
+  counts, open items 4, 10 and 11) and this plan. Known limit: the map builds the card on mount, so a brief saved in
+  another tab shows there on the next open.

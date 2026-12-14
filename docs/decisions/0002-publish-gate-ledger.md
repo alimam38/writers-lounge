@@ -2,11 +2,12 @@
 title: "0002: The episode ledger is an additive series field outside restore"
 type: decision
 created: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-14
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
   - code: app/lib/packet.mjs
+  - code: app/lib/packet.test.mjs
   - code: app/assistant-link.js
   - code: app/lib/store-core.mjs
   - code: app/create/episode/page.jsx
@@ -23,6 +24,11 @@ Note added 2026-12-13: the ledger's row cap is decided in [[0003-ledger-row-cap]
 episode, 400 and 200 for the series; the connector refuses, the browser holds). This record is otherwise unchanged.
 
 Note added 2026-12-13: the ledger is now a restore part, restored only when named; see [[0005-ledger-restore-part]].
+
+Note added 2026-12-14: the ledger's record of what the connector had now survives an open-episode-missing reconnect,
+so a row this browser removed is sent again rather than adopted back. It drops only when the connector's file went
+back or starts blank (`ledgerHadOnConnect`, `app/lib/packet.mjs`; plan
+`docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`).
 
 ## Context
 
