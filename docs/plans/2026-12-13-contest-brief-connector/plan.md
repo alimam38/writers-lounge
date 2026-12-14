@@ -14,7 +14,7 @@ sources:
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: 1ef259f
+verified_at: c90945f
 ---
 
 # Contest Brief through the connector (contest pipeline, step 2)
