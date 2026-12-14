@@ -1884,12 +1884,14 @@ try {
     check(!!r1 && !Object.prototype.hasOwnProperty.call(r1.brief, "prizes") && noPrize(r1) && r1.brief.name === BRIEF.name && isDeepStrictEqual(r1.brief.premises, BRIEF.premises),
       "contest: get_contest_brief returns the brief with no prizes key at all, and no prize text anywhere in its payload", JSON.stringify(r1 && Object.keys(r1.brief)));
     check(Array.isArray(r1.summary) && r1.summary[0] === "The Billionaire Next Door is a Drama contest." && r1.summary.includes("Required: the Secret Billionaire trope.")
-      && r1.publishedWords === 0 && r1.publishedEpisodes === 0 && /Publish status stays in the studio/.test(r1.note || ""),
-      "contest: it returns the summary lines, published words and episodes (0: the connector holds no publish status, and its note says so)", JSON.stringify({ summary: r1.summary, pw: r1.publishedWords, note: r1.note }));
+      && !("publishedWords" in r1) && !("publishedEpisodes" in r1) && !("note" in r1),
+      "contest: it returns the summary lines and no published counts and no note (the connector never learns publish status)", JSON.stringify(Object.keys(r1)));
     check(!("schedule" in r1), "contest: without today there is no schedule (the clock is never read)", JSON.stringify(Object.keys(r1)));
     const r2 = (await call6("get_contest_brief", { today: "2026-12-04" }))?.structuredContent;
-    check(r2?.schedule?.ok === true && r2.schedule.daysLeft === 56 && r2.schedule.episodesNeeded === 61 && r2.schedule.joinToday.wordsPerDay === 1786 && r2.schedule.joinOnJoinBy.days === 31 && noPrize(r2),
-      "contest: with today it adds the schedule (the roadmap's worked example: 56 days, 61 episodes, 1,786 words a day; 31 days joining on the last day), still with no prize", JSON.stringify(r2?.schedule && { d: r2.schedule.daysLeft, e: r2.schedule.episodesNeeded }));
+    check(r2?.schedule?.ok === true && r2.schedule.daysLeft === 56 && r2.schedule.episodesNeeded === 61 && r2.schedule.joinToday.wordsPerDay === 1786 && r2.schedule.joinOnJoinBy.days === 31 && noPrize(r2)
+      && r2.schedule.publishedWords === 0 && r2.schedule.publishedEpisodes === 0 && !("publishedWords" in r2) && !("publishedEpisodes" in r2)
+      && r2.note === "Schedule from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card.",
+      "contest: with today it adds the schedule (the roadmap's worked example: 56 days, 61 episodes, 1,786 words a day; 31 days joining on the last day) from a standing start (0 words, 0 episodes) with the fixed note, no published counts of its own, still no prize", JSON.stringify(r2 && { keys: Object.keys(r2), d: r2.schedule?.daysLeft, e: r2.schedule?.episodesNeeded, note: r2.note }));
     const badDay = await call6("get_contest_brief", { today: "2027-02-30" });
     check(badDay?.isError === true && /today must be a real date written YYYY-MM-DD/.test(badDay.content?.[0]?.text || ""), "contest: a today that is not a real date is refused", JSON.stringify(badDay?.content));
 

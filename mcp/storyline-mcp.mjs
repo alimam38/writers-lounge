@@ -475,7 +475,7 @@ export const TOOLS = [
   {
     name: "get_contest_brief",
     title: "Read the contest brief",
-    description: "Read the writer's Contest Brief, the writing contest they mean to enter, as they filled it in at /create/contest/ in the studio: brief holds the contest's name, genre, required and forbidden elements, disqualifiers, content rating, word target, episode length band, dates, judging notes, rubric checklist and supplied premises (prizes are never included); summary is a few plain sentences; publishedWords and publishedEpisodes count the episodes the connector holds marked published. Pass today, the writer's local date as YYYY-MM-DD, to get schedule: the 100,000-word plan (episodes still needed, days left, the pace for joining today and on the join-by day, and milestones by episode and date); without today there is no schedule. brief is null when the writer has none yet. Reading only: you cannot change the brief. Call it when the writer asks for premises for a contest.",
+    description: "Read the writer's Contest Brief, the writing contest they mean to enter, as they filled it in at /create/contest/ in the studio: brief holds the contest's name, genre, required and forbidden elements, disqualifiers, content rating, word target, episode length band, dates, judging notes, rubric checklist and supplied premises (prizes are never included); summary is a few plain sentences. Pass today, the writer's local date as YYYY-MM-DD, to get schedule: the 100,000-word plan (episodes still needed, days left, the pace for joining today and on the join-by day, and milestones by episode and date), worked out from a standing start because the connector does not track published words (a note says so; ask the writer where they are before you speak about pace); without today there is no schedule. brief is null when the writer has none yet. Reading only: you cannot change the brief. Call it when the writer asks for premises for a contest.",
     inputSchema: { type: "object", properties: { today: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The writer's local date, YYYY-MM-DD. Optional; without it no schedule is returned." } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -738,17 +738,18 @@ function restoreSeries(s, args) {
 
 // get_contest_brief. The brief is read through briefForCoWriter (every field but prizes, by a list), so prizes never
 // enter the payload; summary and schedule are worked out from the stored brief and name no prize. The clock is never
-// read: the schedule needs today from the caller.
+// read: the schedule needs today from the caller. The connector never learns publish status, so the schedule is worked
+// out from a standing start (nothing published) and says so; no published count is returned (decision 0004).
 const NO_BRIEF = "No contest brief yet. The writer fills one in at /create/contest/ in the studio.";
-const isPublished = (e) => (isObject(e.status) ? e.status.status : e.status) === "published";
+const STANDING_START = "Schedule from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card.";
 function contestBrief(s, args) {
   if (args.today != null && !isIsoDate(args.today)) throw new ToolError(`today must be a real date written YYYY-MM-DD (got ${JSON.stringify(args.today)}).`);
   if (!isObject(s.contest)) return { brief: null, note: NO_BRIEF };
-  const published = s.episodes.filter(isPublished);
-  const publishedWords = published.reduce((t, e) => t + wc(e.text), 0);
-  const out = { brief: briefForCoWriter(s.contest), summary: briefSummary(s.contest), publishedWords, publishedEpisodes: published.length };
-  if (args.today != null) out.schedule = planSchedule({ brief: s.contest, today: args.today, publishedWords, publishedEpisodes: published.length });
-  if (!s.episodes.some((e) => e.status != null && e.status !== "unknown")) out.note = "Publish status stays in the studio and the connector holds none, so publishedWords and publishedEpisodes read 0 and any schedule plans from nothing published. Ask the writer how much is published before you speak about their pace.";
+  const out = { brief: briefForCoWriter(s.contest), summary: briefSummary(s.contest) };
+  if (args.today != null) {
+    out.schedule = planSchedule({ brief: s.contest, today: args.today, publishedWords: 0, publishedEpisodes: 0 });
+    out.note = STANDING_START;
+  }
   return out;
 }
 
