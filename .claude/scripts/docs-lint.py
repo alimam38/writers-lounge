@@ -138,18 +138,22 @@ def main() -> int:
     skip_dirs = {d.strip() for d in args.exclude.split(",") if d.strip()}
 
     pages: dict[str, Path] = {}
+    dupes: list[str] = []
     for p in docs.rglob("*.md"):
         rel = p.relative_to(docs)
-        if rel.parts and rel.parts[0] in skip_dirs:
+        if any(part in skip_dirs for part in rel.parts[:-1]):
             continue
         if p.stem in META_PAGES and len(rel.parts) == 1:
+            continue
+        if p.stem in pages:
+            dupes.append(f"duplicate page stem: {pages[p.stem].relative_to(docs)} and {rel}")
             continue
         pages[p.stem] = p
 
     meta = [docs / f"{n}.md" for n in ("index", "log") if (docs / f"{n}.md").exists()]
     allmd = list(pages.values()) + meta
 
-    problems: list[str] = []
+    problems: list[str] = list(dupes)
     notes: list[str] = []
 
     # (1) broken links / (2) orphans

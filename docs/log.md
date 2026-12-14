@@ -171,3 +171,7 @@ Append-only. Newest entries at the bottom.
 
 - `HANDOFF.md` updated from `main` at 5e014af: PRs 1 to 21 merged (#19 closed, superseded by #21), list extended with #17 to #21, open item 4 says the Brief card and page are merged (connector tool and prompts next), open item 10 says the row cap is merged and only the restore part is open, new open item 13 (merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge), counts re-run on `main` (fourteen suites, 983 checks: `test:mcp` 157, `test:packet` 51, `test:store` 68, `test:backup` 60, `test:briefcard` 60).
 - `engineering-brief-2026-12-07.md`: "Later on 13 December" paragraph (PRs 18, 20, 21, counts, docs-lint at 0 problems and 0 stale); sentences that named merged branches now name the PRs; verified at 5e014af. `reference/audio-style-rules.md` re-verified at 5e014af (its cited files `.vale.ini`, `review.mjs`, `serial.mjs`, `gate.mjs` have no commits since 47a988b; body unchanged).
+
+## [2026-12-13] fix | docs-lint skips excluded folders at any depth (branch `fix/docs-lint-superseded-anywhere`)
+
+- `.claude/scripts/docs-lint.py`: `--exclude` folders (default `raw`, `_superseded`, `plans`) now skip a page when any parent folder matches, not only the top-level one under `docs/`, so `docs/reference/_superseded/audio-style-rules.md` no longer shadows the live page and makes it look 5 commits stale. Two pages with the same file stem are now reported as `duplicate page stem: <a> and <b>` instead of the last one winning silently.
