@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: 4655378
+verified_at: 4e5ee85
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
