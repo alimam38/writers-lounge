@@ -476,14 +476,14 @@ export const TOOLS = [
   {
     name: "restore_series",
     title: "Restore the series from a restore point",
-    description: `Put the series back to an earlier state, only when the writer asks for it. source is an id from list_restore_points: bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time>, or file:<absolute local path, not a network path> (a connector series file, or a studio browser backup .json, schema 1 or 2, of which only the episodes (id, title, text, plan), storyboard and story bible are used; the rest is listed as ignored). parts picks some of ${PARTS.join(", ")} or episode:<id>: text, title and plan change the current episode (from the source's episode with the same id, or its only one); board and bible are the series'; episodes puts back every episode (the whole list); episode:<id> puts back that one episode, in its place or at the end. Default: text, title, board, bible and plan, those the source has (never the other episodes unless asked); everything else in the series stays as it is. A point saved before episodes is read as one episode with the id of the series' first episode. Always run it first with dry_run true and show the writer the summary (what changes, the words, title, bible entries and plan scenes before and after). Then the writer must type RESTORE, and you pass confirm "RESTORE" with the same expected_version. A real restore first writes series.pre-restore-<time>.json (a full copy of the series it replaces), then applies the parts, raises the version, records "restored from <source>" in the history and clears any open draft request (the summary says so; an undo does not bring the request back). It answers with the copy's name and the undo: restore_series source=pre-restore:<time>. Refused, with nothing written, when confirm is not exactly RESTORE, when expected_version is not the current version, when a part name is unknown or the source can't be read, and nothing is written when the restore would change nothing. With the editor linked, the studio shows the restored version at its next check; the writer's own differing text and title go to Notes then.`,
+    description: `Put the series back to an earlier state, only when the writer asks for it. source is an id from list_restore_points: bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time>, or file:<absolute local path, not a network path> (a connector series file, or a studio browser backup .json, schema 1 or 2, of which only the episodes (id, title, text, plan), storyboard, story bible and ledger are used; the rest is listed as ignored). parts picks some of ${PARTS.join(", ")} or episode:<id>: text, title and plan change the current episode (from the source's episode with the same id, or its only one); board and bible are the series'; episodes puts back every episode (the whole list); episode:<id> puts back that one episode, in its place or at the end; ledger puts back the series' STATE ledger (character and power state, open threads), checked against the episodes the restore leaves: rows naming an episode that will not exist, unfinished cards (a state with no name or text, a thread with no description) and rows over the row caps are left out and the summary counts them; every source has a ledger part: one without a ledger (a series that never had one, saved before ledgers existed, or empty) has an empty one, so naming ledger from it clears the series' ledger (the summary reads "... now, none after."), and a ledger whose rows still fail the checks (a repeated id, text over its limit) refuses a real restore that names ledger (the dry run says so). Default: text, title, board, bible and plan, those the source has (never the other episodes and never the ledger unless asked); everything else in the series stays as it is. A point saved before episodes is read as one episode with the id of the series' first episode. Always run it first with dry_run true and show the writer the summary (what changes, the words, title, bible entries and plan scenes before and after). Then the writer must type RESTORE, and you pass confirm "RESTORE" with the same expected_version. A real restore first writes series.pre-restore-<time>.json (a full copy of the series it replaces), then applies the parts, raises the version, records "restored from <source>" in the history and clears any open draft request (the summary says so; an undo does not bring the request back). It answers with the copy's name and the undo: restore_series source=pre-restore:<time>, with the parts you named (an undo of a restore of episodes, episode:<id> or ledger needs the same parts; the undo of a ledger restore works on every series, including one that had no ledger before). Refused, with nothing written, when confirm is not exactly RESTORE, when expected_version is not the current version, when a part name is unknown or the source can't be read, and nothing is written when the restore would change nothing. With the editor linked, the studio shows the restored version at its next check; the writer's own differing text and title go to Notes then.`,
     inputSchema: {
       type: "object",
       properties: {
         source: { type: "string", minLength: 1, description: "bak, snapshot:YYYY-MM-DD, history:<version>, pre-restore:<time> or file:<absolute path>, as list_restore_points shows." },
         expected_version: { type: "integer", minimum: 0, description: "The current version (list_restore_points or get_series shows it). If the series has changed since, the restore is refused and the current state is returned." },
         confirm: { type: "string", description: 'Exactly "RESTORE", typed by the writer. Not needed for a dry run.' },
-        parts: { type: "array", items: { type: "string", pattern: `^(${PARTS.join("|")}|episode:.+)$` }, minItems: 1, uniqueItems: true, description: `Which parts to restore: ${PARTS.join(", ")} or episode:<id> (default: text, title, board, bible and plan, those the source has).` },
+        parts: { type: "array", items: { type: "string", pattern: `^(${PARTS.join("|")}|episode:.+)$` }, minItems: 1, uniqueItems: true, description: `Which parts to restore: ${PARTS.join(", ")} or episode:<id> (default: text, title, board, bible and plan, those the source has; ledger only when named).` },
         dry_run: { type: "boolean", description: "true: only report what would change, write nothing (default false)." },
       },
       required: ["source", "expected_version"], additionalProperties: false,
@@ -693,14 +693,17 @@ function restoreSeries(s, args) {
   const src = sourceParts(args.source, s);
   const plan = planRestore(s, src.parts, pp.parts);
   if (!plan.ok) throw new ToolError(plan.error);
+  // The part ledger named, from a source whose ledger rows can't be stored (a repeated id, text over its limit): refused whole, nothing written.
+  if (plan.refused && !dry) throw new ToolError(plan.refused);
   const result = {
     source: src.label, dry_run: dry, parts: plan.parts, changes: plan.changes, unchanged: plan.unchanged,
-    before: plan.before, after: plan.after, lines: plan.lines, noop: plan.noop,
+    before: plan.before, after: plan.after, lines: plan.lines, noop: plan.noop, ledger: plan.ledger,
     ...(src.version != null ? { source_version: src.version } : {}),
     ...(src.ignored.length ? { ignored: src.ignored } : {}),
     ...(src.warnings.length ? { warnings: src.warnings } : {}),
   };
   if (plan.noop) return { ...result, restored: false, note: "Nothing would change, so nothing was written." };
+  if (dry && plan.refused) return { ...result, restored: false, note: `A dry run: nothing was written. A real restore with these parts would be refused: ${plan.refused} Show the writer the lines; without the part ledger the rest can be restored.` };
   if (dry) return { ...result, restored: false, note: `A dry run: nothing was written. To restore, show the writer these lines, ask them to type ${CONFIRM}, then call restore_series again with confirm "${CONFIRM}" and expected_version ${s.version}.` };
   // A full copy of the series as it is now, written before anything changes. If it can't be written, nothing is restored.
   const first = preRestoreStamp();
@@ -715,7 +718,7 @@ function restoreSeries(s, args) {
     throw new ToolError(`The copy of the current series (${basename(pre)}) could not be written (${why(e)}), so nothing was restored.`);
   }
   const n = commit(s, { ...plan.apply, draftRequest: null }, "assistant", { note: `restored from ${src.label}`, preRestore: basename(pre) });
-  return { ...result, restored: true, version: n.version, hash: contentHash(n), pre_restore: basename(pre), undo: undoSentence(stamp) };
+  return { ...result, restored: true, version: n.version, hash: contentHash(n), pre_restore: basename(pre), undo: undoSentence(stamp, pp.parts) };
 }
 
 // The episode a tool names (mcp/series-file.mjs pickEpisode): a write with more than one episode and none named is

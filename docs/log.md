@@ -186,3 +186,59 @@ Append-only. Newest entries at the bottom.
 - `app/lib/clipboard.test.mjs` rewritten from `node:test` into the house `PASS`/`FAIL` format (8 checks) and wired as `npm run test:clipboard`; three literal CSS values in the dialog rules swapped for `:root` tokens.
 - Suites are now fifteen, 991 checks. Updated: `HANDOFF.md` (copy-button row, test row, counts), `CONTRIBUTING.md` rule 5, `.github/pull_request_template.md`, `operations/running.md` (script table, section 4, CI paragraph), `AGENTS.md`, `CLAUDE.md`.
 - Review fixes (same branch): Escape and arrow keys stay inside the copy dialog (capture phase), focus returns to the pressed button, the helper text box is always removed, the vertical cut uses the shared "Copy your text" and "Copied." wording, `.toast` raised to z-index 110. `test:clipboard` is now 14 checks (suites still fifteen, 997 checks).
+
+## [2026-12-13] grow | ledger as a seventh restore part (branch `feat/ledger-restore-part`, code at ce6468d, rebased from ab67abc onto `main` at 6a089e8)
+
+- `mcp/restore.mjs`: `PARTS` gains `ledger`, never a default part; it combines with `episodes` and the named parts. A
+  restore point or series file gives its `ledger` (missing or `null`: none); a browser backup gives `storyline-ledger`,
+  no longer listed as ignored. New `restoredLedger` checks it against the episodes after the restore: rows naming an
+  episode that will not exist, then rows over the 0003 caps, are dropped and counted ("2 state rows and 1 thread name
+  episodes that will not exist and are left out."); anything else `ledgerProblems` finds refuses the part. A blank
+  `due` or `closed` is none (the STATE tab saves `closed: ""`). A dry run lists the ledger as available or not; a real
+  restore that names it from a source without one is refused with a plain sentence, writing nothing.
+- `mcp/storyline-mcp.mjs`: `restoreSeries` refuses on that sentence before the pre-restore copy; the tool description
+  names the part and says to undo a restore of `episodes`, `episode:<id>` or `ledger` with the same parts.
+- Decision record [[0005-ledger-restore-part]] (0004 is the Contest Brief, on another branch); dated notes in 0001 and
+  0002. Plan and rehearsal record in `docs/plans/2026-12-13-ledger-restore-part/`. Runbook [[recovery]]: the banner,
+  the parts row, a "Restore the STATE ledger" row, scenario 5's undo, scenario 7a and new scenario 8, "Bring back the
+  STATE ledger". `mcp/README.md`, `HANDOFF.md` (connector paragraph, counts, open item 10), [[running]] and the
+  engineering brief updated. `test:mcp` 157 to 166, `test:packet` 51 to 52.
+- Open, flagged to the owner: an undo can't take a restored ledger away when there was none before (the pre-restore
+  copy holds `ledger: null`, which reads as "no ledger"); a browser backup whose ledger has a half-typed card refuses
+  the part. `AGENTS.md` and `CLAUDE.md` still say `test:mcp` 157 (agent instruction files, left to the owner).
+
+## [2026-12-13] grow | ledger restore part amended: a null or empty source ledger is an empty part; half-typed cards are left out (branch `feat/ledger-restore-part`, code at 1e2ddca)
+
+- The owner's two architect decisions, applied to [[0005-ledger-restore-part]]. (1) A source that HAS the `ledger` key,
+  null or an empty ledger, provides an empty ledger part: restorable, it clears the connector's ledger (stored as `null`),
+  and the summary reads "Ledger: 3 state rows and 2 threads now, none after." A source with no `ledger` key at all (saved
+  before the field existed) still has no part, with the same refusal. An undo of a ledger restore therefore works when
+  the series had none before. For a browser backup, `storyline-ledger` present with an empty ledger is an empty part,
+  the key absent is none. (2) A browser backup's half-typed cards (a state with no name or text, a thread with no
+  `what`) are dropped and counted ("1 state row is unfinished and is left out.") instead of refusing the part;
+  duplicates and too-long text still refuse it.
+- Code in `mcp/restore.mjs` (`partsFromSeries`, `planRestore`, `restoredLedger`) and the `restore_series` description;
+  `mcp/test.mjs` 5 new checks. `test:mcp` 166 to 171, fifteen suites 1007 to 1012 checks. `AGENTS.md` and `CLAUDE.md`
+  now say 171/170 (the owner asked for it). Updated: 0005, the plan, [[recovery]] scenario 8, `mcp/README.md`,
+  `HANDOFF.md`, [[running]], the engineering brief, and the rehearsal record (the undo re-run live, a dated addition).
+
+## [2026-12-13] grow | ledger restore part: every source has a ledger part; the undo sentence names the parts (branch `feat/ledger-restore-part`, code at bc27b2b)
+
+- The independent review (CONDITIONAL) found that the "ledger key decides" rule failed in practice (MEDIUM-1): the
+  connector's blank series has no `ledger` key and `commit()` adds it only when a write sets one, so `series.json`,
+  `series.bak`, snapshots and pre-restore copies of a series that never had a ledger are all keyless, and the undo of a
+  ledger restore on such a series was refused ("(it was saved without one)"). The owner's architect decision: a source
+  without a ledger (key absent, null or empty) provides an EMPTY ledger part. `partsFromSeries` always gives a ledger
+  part; `planRestore` reads a missing one as empty; the refusal path, its sentence and the result's `available` field
+  are gone (the refusal for rows that can't be stored stays). A ledger value that is not an object is read as empty with
+  a warning. `describePoint` lists `ledger` for every point and counts a point with nothing but an empty ledger as
+  unusable.
+- LOW-3: `undoSentence(stamp, parts)` names the parts a restore named (`... source=pre-restore:<time> parts=["ledger"].`);
+  a default restore says it without `parts`. The `restore_series` description and the part list say so. LOW-2: scenario
+  8 says an undo brings back only rows the connector can keep. LOW-4: the plan's new "Known limits" lists the four
+  places a restore reads a ledger differently from the link.
+- `test:mcp` 171 to 172 (the "no ledger key refuses" checks became "no key gives an empty part"; a new check undoes a
+  ledger restore on a keyless series), fifteen suites 1012 to 1013 checks. Updated: [[0005-ledger-restore-part]] (decision
+  2, "Why the key rule failed"), the plan, [[recovery]] (the parts list, scenario 8, the undo), `mcp/README.md`,
+  `HANDOFF.md`, [[running]], `AGENTS.md`, `CLAUDE.md`, the engineering brief, and the rehearsal record (the review's
+  keyless script re-run live, a dated addition).

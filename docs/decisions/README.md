@@ -16,3 +16,5 @@ Each file here is an architecture decision record (ADR): one decision that is ha
 | [0001: The rule of truth for series data](0001-rule-of-truth-for-series-data.md) | accepted, 2026-11-30 |
 | [0002: The episode ledger is an additive series field outside restore](0002-publish-gate-ledger.md) | accepted, 2026-12-13 |
 | [0003: The episode ledger has a row cap per episode and a stop for the series](0003-ledger-row-cap.md) | accepted, 2026-12-13 |
+| 0004: the Contest Brief (written on another branch, not here yet) | |
+| [0005: The episode ledger is a restore part, restored only when named](0005-ledger-restore-part.md) | accepted, 2026-12-13 |

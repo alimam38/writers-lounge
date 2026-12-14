@@ -141,6 +141,12 @@ try {
   const names = list.result.tools.map((t) => t.name).sort();
   check(JSON.stringify(names) === JSON.stringify(["check_continuity", "get_series", "list_episodes", "list_restore_points", "plan_vertical_cut", "post_review", "replace_passage", "restore_series", "review_episode", "set_current_episode", "set_episode_title", "set_plan", "update_storyboard", "write_episode"]), "fourteen actions listed", names.join(","));
   check(list.result.tools.every((t) => t.inputSchema?.type === "object" && t.description), "every action has a description and an input schema");
+  const rsTool = list.result.tools.find((t) => t.name === "restore_series");
+  const partRe = new RegExp(rsTool?.inputSchema?.properties?.parts?.items?.pattern || "^$");
+  check(["text", "title", "board", "bible", "plan", "episodes", "ledger", "episode:ep-2"].every((p) => partRe.test(p)) && !partRe.test("notes")
+    && /text, title, board, bible, plan, episodes, ledger or episode:<id>/.test(rsTool.description) && /ledger puts back the series' STATE ledger/.test(rsTool.description) && /never the ledger unless asked/.test(rsTool.description)
+    && /story bible and ledger are used/.test(rsTool.description) && /ledger only when named/.test(rsTool.inputSchema.properties.parts.description) && /with the parts you named/.test(rsTool.description) && /every source has a ledger part/.test(rsTool.description) && !/saved before ledgers existed, or a ledger that still fails/.test(rsTool.description) && /works on every series/.test(rsTool.description),
+  "restore_series: the parts pattern takes ledger, and the description says what ledger restores, that it is never a default, that a browser backup's ledger is used that every source has a ledger part (none is an empty one) and how to undo a ledger restore (the undo names the parts, and works on every series)", rsTool?.description);
 
   let r = await call("get_series");
   check(r.structuredContent.version === 0 && r.structuredContent.episode.words === 0, "get_series on a new series: version 0, no words");
@@ -876,18 +882,23 @@ try {
 
     // parseParts: every part by default, known names in a fixed order, unknown ones named.
     const pp = [parseParts(undefined), parseParts(["plan", "text"]), parseParts(["text", "notes", "voice"]), parseParts([]), parseParts("text")];
-    check(pp[0].ok && pp[0].parts === null && isDeepStrictEqual(pp[1].parts, ["text", "plan"]) && !pp[2].ok && /"notes", "voice"/.test(pp[2].error) && !pp[3].ok && !pp[4].ok && isDeepStrictEqual(PARTS, ["text", "title", "board", "bible", "plan", "episodes"]),
-      "parseParts: left out means every part, names come back in the order text, title, board, bible, plan, episodes, and unknown or empty lists are refused with the names", JSON.stringify(pp));
+    check(pp[0].ok && pp[0].parts === null && isDeepStrictEqual(pp[1].parts, ["text", "plan"]) && !pp[2].ok && /"notes", "voice"/.test(pp[2].error) && !pp[3].ok && !pp[4].ok && isDeepStrictEqual(PARTS, ["text", "title", "board", "bible", "plan", "episodes", "ledger"]),
+      "parseParts: left out means every part, names come back in the order text, title, board, bible, plan, episodes, ledger, and unknown or empty lists are refused with the names", JSON.stringify(pp));
+    // ledger (docs/decisions/0005-ledger-restore-part.md) combines with episodes and with the named parts; episodes still refuses text, title, plan and episode:<id>.
+    const ppL = [parseParts(["ledger"]), parseParts(["ledger", "episodes"]), parseParts(["ledger", "text", "board"]), parseParts(["episodes", "ledger", "text"]), parseParts(["ledger", "episode:ep-2"]), parseParts(["ledgers"])];
+    check(isDeepStrictEqual(ppL.slice(0, 3).map((r) => r.parts), [["ledger"], ["episodes", "ledger"], ["text", "board", "ledger"]]) && !ppL[3].ok && /episodes already restores every episode/.test(ppL[3].error)
+      && isDeepStrictEqual(ppL[4].parts, ["ledger", "episode:ep-2"]) && !ppL[5].ok && /Unknown part: "ledgers". The parts are text, title, board, bible, plan, episodes, ledger or episode:<id>/.test(ppL[5].error),
+      "parseParts: ledger alone, with episodes, with named parts or with episode:<id> is taken in the fixed order; episodes with text is still refused; a misspelt ledger is named", JSON.stringify(ppL));
 
     // partsFromSeries and normalizeBoard: what a connector-format file holds, with bad shapes left out and named.
     const goodPlan = { idea: { title: "T", setup: "", stakes: "", cliff: "" }, scenes: [{ n: 1, place: "P", beats: ["b"] }], range: "1,800-2,000 words", chosenAt: "2026-11-01T00:00:00.000Z" };
     const fromFull = partsFromSeries({ version: 3, text: "Hello there.", title: "  T1  ", board: { name: "N", answers: { idea: "i", extra: "x", tone: 5 }, more: 1 }, bible: [{ name: "Mara" }], plan: goodPlan });
     const fromBad = partsFromSeries({ version: 3, text: 7, title: 9, board: "x", bible: "x", plan: { idea: {}, scenes: [] } });
     const fromOld = partsFromSeries({ version: 2, text: "Old.", title: "Old", board: { name: "", answers: {} } });
-    check(isDeepStrictEqual(fromFull.parts, { text: "Hello there.", title: "T1", plan: goodPlan, episodes: [{ id: "ep-1", title: "T1", text: "Hello there.", plan: goodPlan, aiReview: null }], board: { name: "N", answers: { idea: "i" } }, bible: [{ name: "Mara" }] }) && fromFull.warnings.length === 0 && fromFull.currentEpisodeId === "ep-1"
-      && isDeepStrictEqual(fromBad.parts, {}) && fromBad.warnings.length === 5 && fromBad.warnings.some((w) => /plan is left out/.test(w))
-      && isDeepStrictEqual(Object.keys(fromOld.parts), ["text", "title", "episodes", "board"]) && normalizeBoard(null) === null && normalizeBoard({ name: "x" }) === null,
-    "partsFromSeries takes text, title (trimmed), board (six answers, text only), bible and a plan that passes shapes.mjs, and reads a flat file as one episode (ep-1); bad shapes are left out and named; an old file without bible or plan offers neither", JSON.stringify({ fromFull, fromBad, fromOld }));
+    check(isDeepStrictEqual(fromFull.parts, { text: "Hello there.", title: "T1", plan: goodPlan, episodes: [{ id: "ep-1", title: "T1", text: "Hello there.", plan: goodPlan, aiReview: null }], board: { name: "N", answers: { idea: "i" } }, bible: [{ name: "Mara" }], ledger: { states: [], threads: [] } }) && fromFull.warnings.length === 0 && fromFull.currentEpisodeId === "ep-1"
+      && isDeepStrictEqual(fromBad.parts, { ledger: { states: [], threads: [] } }) && fromBad.warnings.length === 5 && fromBad.warnings.some((w) => /plan is left out/.test(w))
+      && isDeepStrictEqual(Object.keys(fromOld.parts), ["text", "title", "episodes", "board", "ledger"]) && normalizeBoard(null) === null && normalizeBoard({ name: "x" }) === null,
+    "partsFromSeries takes text, title (trimmed), board (six answers, text only), bible and a plan that passes shapes.mjs, and reads a flat file as one episode (ep-1); bad shapes are left out and named; an old file without bible or plan offers neither; every source has a ledger part (empty when it has none)", JSON.stringify({ fromFull, fromBad, fromOld }));
 
     // partsFromBackupText: a studio browser backup maps its five keys onto the parts and lists the rest as ignored.
     const raw = (key, value) => serialize(key, value).raw;
@@ -936,6 +947,64 @@ try {
       && !prMissing.ok && /no board/.test(prMissing.error) && !prNothing.ok,
     "planRestore lists the parts that change, patches only those, counts words, bible entries and scenes before and after, says when nothing would change, and refuses a part the source lacks", JSON.stringify({ pr, prTitle, prSame, prMissing }));
 
+    // The ledger part (docs/decisions/0005-ledger-restore-part.md): checked against the episodes after the restore; rows
+    // naming an episode that will not exist, then rows over the caps, are dropped and counted; anything else refuses it.
+    const twoEps = { version: 3, episodes: [{ id: "ep-1", title: "One", text: "a b" }, { id: "ep-2", title: "Two", text: "c" }], currentEpisodeId: "ep-1", bible: [], board: { name: "", answers: {} }, ledger: null };
+    const srcL = { states: [{ name: "Sera", asOf: "ep-1", text: "A." }, { name: "Sera", asOf: "ep-2", text: "B." }, { name: "Theo", asOf: "ep-2", text: "C." }], threads: [{ id: "lamp", what: "Lamp.", opened: "ep-1", due: "ep-2", closed: null }, { id: "door", what: "Door.", opened: "ep-1", due: null, closed: null }] };
+    const oneEpSrc = { text: "a b", title: "One", episodes: [{ id: "ep-1", title: "One", text: "a b", plan: null, aiReview: null }], currentEpisodeId: "ep-1", ledger: srcL };
+    const lAlone = planRestore(twoEps, oneEpSrc, ["ledger"]);
+    const lWithEps = planRestore(twoEps, oneEpSrc, ["episodes", "ledger"]);
+    const lDefault = planRestore(twoEps, oneEpSrc, null);
+    const { ledger: _noKey, ...preField } = oneEpSrc; // a source saved before the field existed: no ledger key at all
+    const withRows = { ...twoEps, ledger: srcL };
+    const lNone = planRestore(withRows, preField, ["ledger"]); // no key: an empty ledger part, so naming it clears the rows
+    const lNoneEps = planRestore(twoEps, preField, ["episodes", "ledger"]);
+    const lBad = planRestore(twoEps, { ...oneEpSrc, ledger: { states: [{ name: "Sera", asOf: "ep-1", text: "x" }, { name: "Sera", asOf: "ep-1", text: "y" }], threads: [] } }, ["ledger"]);
+    const lCap = planRestore(twoEps, { ...oneEpSrc, ledger: { states: Array.from({ length: 8 }, (_, i) => ({ name: `s${i}`, asOf: "ep-1", text: "x" })), threads: [] } }, ["ledger"]);
+    check(lAlone.ok && isDeepStrictEqual(lAlone.changes, ["ledger"]) && isDeepStrictEqual(lAlone.apply, { ledger: srcL }) && lAlone.refused === null && lAlone.lines.includes("Ledger: no ledger now, 3 state rows and 2 threads after.") && lAlone.lines.includes("Not touched: text, title, board, bible, plan, episodes.")
+      && isDeepStrictEqual(lWithEps.changes, ["episodes", "ledger"]) && isDeepStrictEqual(lWithEps.apply.ledger, { states: [srcL.states[0]], threads: [srcL.threads[1]] }) && lWithEps.lines.includes("2 state rows and 1 thread name episodes that will not exist and are left out.") && isDeepStrictEqual(lWithEps.ledger.missing, { states: 2, threads: 1 })
+      && lDefault.noop && !("ledger" in lDefault.apply) && lDefault.lines.includes("The source also has a ledger (3 state rows and 2 threads); it is restored only when the part ledger is named."),
+    "planRestore: ledger alone is restored against the current episodes; with episodes, rows naming an episode the restored list lacks (a thread through its due) are dropped and counted; by default the ledger is left alone and the summary says the source has one", JSON.stringify({ lAlone: lAlone.lines, lWithEps: lWithEps.lines, lDefault: lDefault.lines }));
+    check(lNone.ok && lNone.refused === null && !("available" in lNone.ledger) && isDeepStrictEqual(lNone.changes, ["ledger"]) && lNone.apply.ledger === null && lNone.lines.includes("Ledger: 3 state rows and 2 threads now, none after.")
+      && !lNone.lines.some((l) => /no ledger, so|saved without one/.test(l)) && lNoneEps.ok && lNoneEps.refused === null && isDeepStrictEqual(lNoneEps.changes, ["episodes"])
+      && /^The source's ledger can't be restored: ledger\.states\[1\] repeats a state for Sera at that episode\. Nothing was restored\.$/.test(lBad.refused) && !("ledger" in lBad.apply)
+      && isDeepStrictEqual(lCap.apply.ledger.states.map((r) => r.name), ["s0", "s1", "s2", "s3", "s4", "s5"]) && lCap.lines.includes("2 state rows are over the row caps (6 state rows and 3 threads per episode, 400 and 200 in all) and are left out."),
+    "planRestore: a source with no ledger key gives an empty ledger part (naming it clears the rows, nothing is refused); a ledger that still fails ledgerProblems (a repeat) gives the refusal sentence; rows over a cap are dropped in array order and counted", JSON.stringify({ lNone: lNone.lines, lBad: lBad.refused, lCap: lCap.lines }));
+    // A source that HAS the ledger key provides the part, even null or empty: it clears the series' ledger (stored as null).
+    const lNull = planRestore(withRows, { ...oneEpSrc, ledger: null }, ["ledger"]);
+    const lEmpty = planRestore(withRows, { ...oneEpSrc, ledger: { states: [], threads: [] } }, ["ledger"]);
+    const lNullNow = planRestore(twoEps, { ...oneEpSrc, ledger: null }, ["ledger"]);
+    const lNullDef = planRestore(withRows, { ...oneEpSrc, ledger: null }, null);
+    check(lNull.ok && lNull.refused === null && isDeepStrictEqual(lNull.changes, ["ledger"]) && lNull.apply.ledger === null && lNull.lines.includes("Ledger: 3 state rows and 2 threads now, none after.")
+      && lEmpty.refused === null && isDeepStrictEqual(lEmpty.changes, ["ledger"]) && lEmpty.apply.ledger === null && lEmpty.lines.includes("Ledger: 3 state rows and 2 threads now, none after.")
+      && lNullNow.noop === true && lNullNow.refused === null && lNullNow.lines.includes("Nothing would change: the source's ledger already matches what is saved now.")
+      && lNullDef.noop === true && !lNullDef.lines.some((l) => /also has a ledger/.test(l)),
+    "planRestore: a source whose ledger is null or empty provides an empty ledger part (restorable, clears the ledger, stored as null; nothing changes when there is none now); left unnamed it adds no 'also has a ledger' line", JSON.stringify({ lNull: lNull.lines, lNullNow: lNullNow.lines }));
+    // Half-typed cards (a state with no name or text, a thread with no what) are dropped and counted, as the link leaves them out; the rest still refuses.
+    const halfL = { states: [{ name: "Sera", asOf: "ep-1", text: "A." }, { name: "Theo", asOf: "ep-1", text: "" }], threads: [{ id: "lamp", what: "Lamp.", opened: "ep-1", due: null, closed: "" }] };
+    const lHalf = planRestore(twoEps, { ...oneEpSrc, ledger: halfL }, ["ledger"]);
+    const lHalf2 = planRestore(withRows, { ...oneEpSrc, ledger: { states: [{ name: " ", asOf: "ep-1", text: "x" }], threads: [{ id: "t1", what: "", opened: "ep-1", due: null, closed: null }, { id: "t2", what: " ", opened: "ep-1", due: null, closed: null }] } }, ["ledger"]);
+    const lDup = planRestore(twoEps, { ...oneEpSrc, ledger: { ...halfL, threads: [{ id: "t", what: "A.", opened: "ep-1" }, { id: "t", what: "B.", opened: "ep-1" }] } }, ["ledger"]);
+    check(lHalf.refused === null && isDeepStrictEqual(lHalf.apply.ledger, { states: [halfL.states[0]], threads: [{ ...halfL.threads[0], closed: null }] }) && isDeepStrictEqual(lHalf.ledger.unfinished, { states: 1, threads: 0 })
+      && lHalf.lines.includes("1 state row is unfinished and is left out.") && lHalf.lines.includes("Ledger: no ledger now, 1 state row and 1 thread after.")
+      && lHalf2.refused === null && lHalf2.apply.ledger === null && lHalf2.lines.includes("1 state row and 2 threads are unfinished and are left out.")
+      && /repeats an earlier thread/.test(lDup.refused),
+    "planRestore: half-typed cards are left out and counted ('1 state row is unfinished and is left out.', plural for several), and only the remaining problems (a repeated thread id) still refuse the part", JSON.stringify({ lHalf: lHalf.lines, lHalf2: lHalf2.lines, lDup: lDup.refused }));
+    const ledgerBackup = buildBackup({ [KEYS.episode]: "Backup words.", [KEYS.ledger]: raw(KEYS.ledger, { states: [{ name: "Ines", asOf: "ep-1", text: "From the backup." }], threads: [] }) }, { exportedAt: "2026-12-13T09:00:00.000Z" });
+    const fbL = partsFromBackupText(ledgerBackup.text);
+    check(fbL.ok && isDeepStrictEqual(fbL.parts.ledger, { states: [{ name: "Ines", asOf: "ep-1", text: "From the backup." }], threads: [] }) && !fbL.ignored.includes(KEYS.ledger) && isDeepStrictEqual(fb.parts.ledger, { states: [], threads: [] }),
+      "partsFromBackupText reads storyline-ledger as the part ledger and no longer lists it as ignored; a backup without it gives an empty ledger part", JSON.stringify({ parts: Object.keys(fbL.parts), ignored: fbL.ignored }));
+    // Every source has a ledger part: one without a ledger (no key, null or empty) has an empty one.
+    const emptyBackup = buildBackup({ [KEYS.episode]: "Backup words.", [KEYS.ledger]: raw(KEYS.ledger, { states: [], threads: [] }) }, { exportedAt: "2026-12-13T09:00:00.000Z" });
+    const fbE = partsFromBackupText(emptyBackup.text);
+    const sNull = partsFromSeries({ text: "a", title: "T", ledger: null });
+    const sEmpty = partsFromSeries({ text: "a", title: "T", ledger: { states: [], threads: [] } });
+    const sNoKey = partsFromSeries({ text: "a", title: "T" });
+    const sBad = partsFromSeries({ text: "a", title: "T", ledger: "rows" });
+    check(isDeepStrictEqual(fbE.parts.ledger, { states: [], threads: [] }) && isDeepStrictEqual(sNull.parts.ledger, { states: [], threads: [] }) && isDeepStrictEqual(sEmpty.parts.ledger, { states: [], threads: [] })
+      && isDeepStrictEqual(sNoKey.parts.ledger, { states: [], threads: [] }) && sNoKey.warnings.length === 0 && isDeepStrictEqual(sBad.parts.ledger, { states: [], threads: [] }) && sBad.warnings.some((w) => /ledger is not an object.*read as an empty ledger/.test(w)),
+    "partsFromSeries and partsFromBackupText: a source without a ledger (null, empty, no key at all, or a backup's empty or missing storyline-ledger) gives an empty ledger part; a ledger that is not an object is read as empty with a warning", JSON.stringify({ fbE: fbE.parts.ledger, sNull: sNull.parts.ledger, sNoKey: sNoKey.parts }));
+
     // describePoint, sortPoints and the pre-restore name.
     const dp = describePoint({ id: "snapshot:2026-11-02", kind: "snapshot", file: "x.json", problem: "the file is not valid JSON" });
     const ok1 = describePoint({ id: "bak", kind: "bak", when: "2026-11-29T00:00:00.000Z", version: 3, parts: { text: "a b", title: "T" } });
@@ -945,10 +1014,13 @@ try {
     ]).map((p) => p.id);
     const stamp = preRestoreStamp(new Date("2026-11-30T10:15:30.123Z"));
     check(dp.usable === false && dp.unreadable === true && dp.problem === "the file is not valid JSON" && dp.title === null && ok1.usable === true && ok1.words === 2 && isDeepStrictEqual(ok1.parts, ["text", "title"])
+      && describePoint({ id: "e", kind: "bak", parts: { ledger: { states: [], threads: [] } } }).usable === false && describePoint({ id: "r", kind: "bak", parts: { ledger: { states: [{ name: "A", asOf: "ep-1", text: "x" }], threads: [] } } }).usable === true
       && isDeepStrictEqual(sorted, ["current", "c", "a", "b"])
       && stamp === "2026-11-30T10-15-30.123Z" && preRestoreName(stamp) === "series.pre-restore-2026-11-30T10-15-30.123Z.json" && PRE_RESTORE_NAME.test(preRestoreName(stamp))
-      && undoSentence(stamp) === "The writer can undo this with restore_series source=pre-restore:2026-11-30T10-15-30.123Z." && CONFIRM === "RESTORE",
-    "describePoint marks an unreadable point unusable with its reason; sortPoints puts the series now first, then newest first, then points with no time; the pre-restore name has no ':' and the undo sentence names it", JSON.stringify({ dp, sorted, stamp }));
+      && undoSentence(stamp) === "The writer can undo this with restore_series source=pre-restore:2026-11-30T10-15-30.123Z." && CONFIRM === "RESTORE"
+      && undoSentence(stamp, null) === undoSentence(stamp) && undoSentence(stamp, ["ledger"]) === 'The writer can undo this with restore_series source=pre-restore:2026-11-30T10-15-30.123Z parts=["ledger"].'
+      && undoSentence(stamp, ["episodes", "ledger"]) === 'The writer can undo this with restore_series source=pre-restore:2026-11-30T10-15-30.123Z parts=["episodes","ledger"].',
+    "describePoint marks an unreadable point unusable with its reason; sortPoints puts the series now first, then newest first, then points with no time; the pre-restore name has no ':' and the undo sentence names it and, when the restore named parts, the same parts", JSON.stringify({ dp, sorted, stamp }));
 
     // The co-writer's instructions carry the restore discipline.
     check(/offer a restore only when the writer asks/.test(told) && /never restore on your own initiative/.test(told) && /list_restore_points/.test(told) && /dry_run/.test(told) && /type RESTORE/.test(told),
@@ -1622,6 +1694,112 @@ try {
     const g201 = (await link5("GET")).body;
     check(put201.status === 400 && put201.body?.error === "The ledger was not saved. More than 200 threads." && g201.version === g7.version && g201.episodes.length === g7.episodes.length && isDeepStrictEqual(g201.ledger, six),
       "ledger caps: a 201st thread across the series refuses the whole PUT (400, named), its episodes with it, and nothing changes", JSON.stringify({ put201, v: g201.version, eps: g201.episodes.length }));
+
+    // The part ledger (docs/decisions/0005-ledger-restore-part.md). Store the ledger L (version vL), remove ep-2 (vG: one
+    // episode, L still naming ep-2), add ep-2 back, then clear the ledger (PUT null, vC). history:vL holds L with both
+    // episodes, history:vG holds L with ep-1 only, history:1 holds no ledger at all.
+    const pre5 = () => readdirSync(data5).filter((n) => PRE_RESTORE_NAME.test(n)).sort();
+    const gA = (await link5("GET")).body;
+    const putL2 = await link5("PUT", { base_version: gA.version, ledger: L });
+    const vL = putL2.body?.version;
+    const vG = (await link5("PUT", { base_version: vL, remove: ["ep-2"] })).body?.version;
+    const putBack = await link5("PUT", { base_version: vG, episodes: [{ id: "ep-2", title: "Two", text: "Mara finds the lamp." }] });
+    const cleared = await link5("PUT", { base_version: putBack.body?.version, ledger: null });
+    const vC = cleared.body?.version;
+    const fileC = readFileSync(file5, "utf8");
+    const preBefore = pre5(); // the episodes restore above kept one
+    const lDry = (await call5("restore_series", { source: `history:${vL}`, parts: ["ledger"], expected_version: vC, dry_run: true }))?.structuredContent;
+    const lDef = (await call5("restore_series", { source: `history:${vL}`, expected_version: vC, dry_run: true }))?.structuredContent;
+    // A source saved before the ledger field existed: a series file with no ledger key at all (history:1 has the key, null).
+    const preFieldPath = join(data5, "pre-field-series.json");
+    const { ledger: _dropped, history: _h, ...preFieldSeries } = JSON.parse(fileC);
+    writeFileSync(preFieldPath, JSON.stringify(preFieldSeries));
+    const nDry = await call5("restore_series", { source: `file:${preFieldPath}`, parts: ["ledger"], expected_version: vC, dry_run: true });
+    const nReal = await call5("restore_series", { source: `file:${preFieldPath}`, parts: ["ledger"], expected_version: vC, confirm: "RESTORE" });
+    check(putL2.status === 200 && putBack.status === 200 && cleared.status === 200 && read5().ledger === null && lDry?.ledger?.refused === null && lDry.restored === false && isDeepStrictEqual(lDry.changes, ["ledger"])
+      && lDry.lines.includes("Ledger: no ledger now, 2 state rows and 1 thread after.") && lDry.lines.includes("Not touched: text, title, board, bible, plan, episodes.")
+      && lDef?.noop === true && lDef.lines.includes("The source also has a ledger (2 state rows and 1 thread); it is restored only when the part ledger is named.")
+      && !nDry?.isError && nDry.structuredContent.noop === true && nDry.structuredContent.ledger.refused === null && !("available" in nDry.structuredContent.ledger) && nDry.structuredContent.lines.includes("Ledger: no ledger now, none after.") && nDry.structuredContent.lines.includes("Nothing would change: the source's ledger already matches what is saved now.")
+      && !nReal?.isError && nReal.structuredContent.restored === false && nReal.structuredContent.noop === true
+      && readFileSync(file5, "utf8") === fileC && pre5().length === preBefore.length,
+    "ledger restore: a dry run lists the ledger from a point that has one (and the default dry run says the source has one); a file with no ledger key (a series that never had one) gives an empty part, so naming ledger from it changes nothing when the series has none, and is never refused; nothing is written", JSON.stringify({ lDry: lDry?.lines, nDry: nDry?.structuredContent?.lines, nReal: nReal?.structuredContent?.note }));
+
+    const lReal = (await call5("restore_series", { source: `history:${vL}`, parts: ["ledger"], expected_version: vC, confirm: "RESTORE" }))?.structuredContent;
+    const afterL = read5();
+    const gL = (await link5("GET")).body;
+    const preL = pre5().filter((n) => !preBefore.includes(n));
+    check(lReal?.restored === true && afterL.version === vC + 1 && isDeepStrictEqual(afterL.ledger, L) && isDeepStrictEqual(gL.ledger, L) && gL.hash !== cleared.body.hash
+      && afterL.episodes.length === 2 && preL.length === 1 && JSON.parse(readFileSync(join(data5, preL[0]), "utf8")).ledger === null && afterL.history[0].note === `restored from history:${vL}`
+      && lReal.undo === `The writer can undo this with restore_series source=pre-restore:${preL[0].match(PRE_RESTORE_NAME)[1]} parts=["ledger"].`,
+    "ledger restore: a real restore of ledger alone replaces it and raises the version; GET serves it; the pre-restore copy holds the ledger it replaced (null here) and the undo names that copy and the part ledger", JSON.stringify({ v: [vC, afterL.version], ledger: afterL.ledger, undo: lReal?.undo }));
+
+    // The undo of that restore: the pre-restore copy has ledger null, an empty ledger part, so naming ledger in the undo
+    // is not refused and brings back "none". Then L goes back for the checks below.
+    const undoStamp = preL[0].match(PRE_RESTORE_NAME)[1];
+    const kDry = (await call5("restore_series", { source: `file:${preFieldPath}`, parts: ["ledger"], expected_version: afterL.version, dry_run: true }))?.structuredContent; // the keyless file, with the ledger stored
+    const uDry = (await call5("restore_series", { source: `pre-restore:${undoStamp}`, parts: ["ledger"], expected_version: afterL.version, dry_run: true }))?.structuredContent;
+    const uReal = await call5("restore_series", { source: `pre-restore:${undoStamp}`, parts: ["ledger"], expected_version: afterL.version, confirm: "RESTORE" });
+    const afterU = read5();
+    const gU = (await link5("GET")).body;
+    check(kDry?.ledger?.refused === null && isDeepStrictEqual(kDry.changes, ["ledger"]) && kDry.lines.includes("Ledger: 2 state rows and 1 thread now, none after.") && !kDry.lines.some((l) => /saved without one|no ledger, so/.test(l)) && kDry.restored === false
+      && uDry?.ledger?.refused === null && uDry.lines.includes("Ledger: 2 state rows and 1 thread now, none after.")
+      && !uReal?.isError && uReal.structuredContent.restored === true && afterU.version === afterL.version + 1 && afterU.ledger === null && gU.ledger === null && afterU.episodes.length === 2,
+    "ledger restore: undoing a ledger restore on a series that had no ledger before works (the dry run reads \"Ledger: 2 state rows and 1 thread now, none after.\") and brings back none", JSON.stringify({ uDry: uDry?.lines, ledger: afterU.ledger, v: afterU.version }));
+    const vBack = (await call5("restore_series", { source: `history:${vL}`, parts: ["ledger"], expected_version: afterU.version, confirm: "RESTORE" }))?.structuredContent?.version;
+
+    // episodes + ledger from history:vG: one episode (ep-1), with the ledger L, which names ep-2.
+    const vE = vBack;
+    const eReal = (await call5("restore_series", { source: `history:${vG}`, parts: ["episodes", "ledger"], expected_version: vE, confirm: "RESTORE" }))?.structuredContent;
+    const gE = (await link5("GET")).body;
+    const named = (l) => JSON.stringify(l).includes("ep-2");
+    check(eReal?.restored === true && isDeepStrictEqual(eReal.changes, ["episodes", "ledger"]) && eReal.lines.includes("1 state row and 1 thread name episodes that will not exist and are left out.")
+      && gE.version === vE + 1 && isDeepStrictEqual(gE.episodes.map((e) => e.id), ["ep-1"]) && isDeepStrictEqual(gE.ledger, { states: [L.states[0]], threads: [] }) && !named(gE.ledger),
+    "ledger restore: episodes and ledger from a point whose episode list lacks ep-2 drop the rows naming ep-2, say how many in the summary, and GET shows no ep-2 rows", JSON.stringify({ lines: eReal?.lines, ledger: gE.ledger }));
+
+    // A studio browser backup's storyline-ledger restores as the part ledger. Its threads hold closed "" (the STATE tab's
+    // "none"), stored as null, as cleanLedger stores it.
+    const bPath = join(data5, "storyline-backup-ledger.json");
+    const bLedger = { states: [{ name: "Ines", asOf: "ep-1", text: "From the backup." }], threads: [{ id: "bell", what: "The bell rang once.", opened: "ep-1", due: "ep-1", closed: "" }] };
+    writeFileSync(bPath, buildBackup({ [KEYS.episode]: "Backup words.", [KEYS.notes]: "A note.", [KEYS.ledger]: serialize(KEYS.ledger, bLedger).raw }).text);
+    const bReal = (await call5("restore_series", { source: `file:${bPath}`, parts: ["ledger"], expected_version: gE.version, confirm: "RESTORE" }))?.structuredContent;
+    const gB = (await link5("GET")).body;
+    check(bReal?.restored === true && isDeepStrictEqual(gB.ledger, { ...bLedger, threads: [{ ...bLedger.threads[0], closed: null }] }) && gB.version === gE.version + 1 && isDeepStrictEqual(bReal.ignored, ["storyline-notes"]) && isDeepStrictEqual(gB.episodes.map((e) => e.id), ["ep-1"]),
+      "ledger restore: a browser backup with storyline-ledger restores it (not listed as ignored; a blank closed is stored as null), and the episodes stay as they are", JSON.stringify({ bReal: bReal?.lines, ignored: bReal?.ignored, ledger: gB.ledger }));
+
+    // A browser backup with half-typed cards (a state with no text, a thread with no what): the finished rows come back
+    // and the summary counts the rest, instead of the whole part being refused.
+    const hPath = join(data5, "storyline-backup-halfledger.json");
+    const hLedger = { states: [{ name: "Ines", asOf: "ep-1", text: "Done." }, { name: "Half", asOf: "ep-1", text: "" }], threads: [{ id: "bell", what: "The bell rang once.", opened: "ep-1", due: null, closed: "" }, { id: "t2", what: "", opened: "ep-1", due: null, closed: "" }] };
+    writeFileSync(hPath, buildBackup({ [KEYS.episode]: "Backup words.", [KEYS.ledger]: serialize(KEYS.ledger, hLedger).raw }).text);
+    const hDry = (await call5("restore_series", { source: `file:${hPath}`, parts: ["ledger"], expected_version: gB.version, dry_run: true }))?.structuredContent;
+    const hReal = (await call5("restore_series", { source: `file:${hPath}`, parts: ["ledger"], expected_version: gB.version, confirm: "RESTORE" }))?.structuredContent;
+    const gH = (await link5("GET")).body;
+    check(hDry?.ledger?.refused === null && hDry.lines.includes("1 state row and 1 thread are unfinished and are left out.") && hReal?.restored === true && hReal.lines.includes("Ledger: 1 state row and 1 thread now, 1 state row and 1 thread after.")
+      && isDeepStrictEqual(gH.ledger, { states: [hLedger.states[0]], threads: [{ id: "bell", what: "The bell rang once.", opened: "ep-1", due: null, closed: null }] }) && gH.version === gB.version + 1,
+      "ledger restore: a browser backup with a half-typed state and a half-typed thread restores the finished rows and says \"1 state row and 1 thread are unfinished and are left out.\"", JSON.stringify({ lines: hReal?.lines, ledger: gH.ledger }));
+
+    // A series that never had a ledger: series.json has no ledger key (the connector adds it only when something sets one),
+    // so its pre-restore copy has none either. Restore the ledger from a browser backup, then undo from the copy, naming
+    // the parts the undo sentence names: the ledger goes back to none, and nothing is refused.
+    const keyless = read5();
+    delete keyless.ledger;
+    writeFileSync(file5, JSON.stringify(keyless, null, 2));
+    const gK = (await link5("GET")).body;
+    const kPre = pre5();
+    const kDryB = (await call5("restore_series", { source: `file:${bPath}`, parts: ["ledger"], expected_version: gK.version, dry_run: true }))?.structuredContent;
+    const kRestore = (await call5("restore_series", { source: `file:${bPath}`, parts: ["ledger"], expected_version: gK.version, confirm: "RESTORE" }))?.structuredContent;
+    const kNew = pre5().filter((n) => !kPre.includes(n));
+    const kStamp = kNew[0]?.match(PRE_RESTORE_NAME)[1];
+    const gR = (await link5("GET")).body;
+    const kUndoSentence = `The writer can undo this with restore_series source=pre-restore:${kStamp} parts=["ledger"].`;
+    const kUDry = (await call5("restore_series", { source: `pre-restore:${kStamp}`, parts: ["ledger"], expected_version: gR.version, dry_run: true }))?.structuredContent;
+    const kUReal = await call5("restore_series", { source: `pre-restore:${kStamp}`, parts: ["ledger"], expected_version: gR.version, confirm: "RESTORE" });
+    const gU2 = (await link5("GET")).body;
+    check(gK.ledger === null && kDryB?.lines.includes("Ledger: no ledger now, 1 state row and 1 thread after.") && kRestore?.restored === true && kNew.length === 1 && !("ledger" in JSON.parse(readFileSync(join(data5, kNew[0]), "utf8")))
+      && isDeepStrictEqual(gR.ledger?.states?.map((r) => r.name), ["Ines"]) && kRestore.undo === kUndoSentence
+      && kUDry?.ledger?.refused === null && kUDry.lines.includes("Ledger: 1 state row and 1 thread now, none after.")
+      && !kUReal?.isError && kUReal.structuredContent.restored === true && gU2.ledger === null && gU2.version === gR.version + 1,
+    "ledger restore: on a series that never had a ledger (series.json and its pre-restore copy have no ledger key), restoring the ledger from a browser backup and then undoing from the copy with the parts the undo sentence names is not refused, reads \"... now, none after.\" and leaves GET ledger null", JSON.stringify({ kUDry: kUDry?.lines, undo: kRestore?.undo, ledger: gU2.ledger }));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
