@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: 4e5ee85
+verified_at: ce6468d
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -104,6 +104,10 @@ PRs #18, #20 and #21 merged after the figures above were read (`main` at 5e014af
 the `storyline-contest` key. Suites are now fourteen, 983 checks, re-run on `main` at 5e014af: `test:mcp` 157 (was 151),
 `test:packet` 51 (was 25), `test:store` 68, `test:backup` 60, `test:briefcard` 60; the other nine are unchanged from the
 table. docs-lint reports 0 problems and 0 stale on `main` after this docs refresh.
+
+On branch `feat/ledger-restore-part` (code at ce6468d): the ledger becomes a seventh restore part, restored only when
+named ([[0005-ledger-restore-part]]); the "not a restore part" debt above is paid there. `test:mcp` 166, `test:packet`
+52; with `test:clipboard` (PR #25), fifteen suites, 1007 checks.
 
 ## 7 December snapshot (state at 50dfd6c)
 

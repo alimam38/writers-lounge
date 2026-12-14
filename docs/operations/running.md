@@ -24,7 +24,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 5e758b2
+verified_at: ce6468d
 ---
 
 # Running Storyline
@@ -141,7 +141,9 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   merges the ledger saved in this browser as well as the tab's own, so a row another tab holds is not deleted.
   `get_series` also returns `packet` for the episode being read (`app/lib/packet.mjs`, `npm run test:packet`):
   that episode's plan, the previous episode's last 150 words, state as of this episode or earlier, and threads
-  still open. `restore_series` has no `ledger` part; a restore leaves the connector ledger as it is.
+  still open. `restore_series` restores the connector ledger only when the part `ledger` is named
+  ([[0005-ledger-restore-part]]): rows naming an episode the restore leaves out, and rows over the caps, are dropped
+  and counted in the summary; a linked tab takes the restored ledger through the same merge (held rows stay).
 
   > ⚠️ The link's hold rule (`partitionLedger`) and the connector's check (`ledgerProblems`) must agree on every cap,
   > both in `app/lib/packet.mjs`. If the rows the link sends can still fail the check, `sendableLedger` falls back to an
@@ -392,7 +394,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 157 checks (quoted from the 2026-12-13 run on this branch; one SKIP with no network is possible)
+npm run test:mcp      # 166 checks (quoted from the 2026-12-13 run on branch feat/ledger-restore-part; one SKIP with no network is possible)
 npm run test:series   # 87 checks on the episodes document, its migration and the link merge
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
@@ -402,7 +404,7 @@ npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
-npm run test:packet   # 51 checks on the episode packet, ledger shape, row caps and the two-tab take
+npm run test:packet   # 52 checks on the episode packet, ledger shape, row caps, the two-tab take and the take after a ledger restore
 npm run test:contest  # 64 checks on the Contest Brief record and validator
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text

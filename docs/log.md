@@ -186,3 +186,23 @@ Append-only. Newest entries at the bottom.
 - `app/lib/clipboard.test.mjs` rewritten from `node:test` into the house `PASS`/`FAIL` format (8 checks) and wired as `npm run test:clipboard`; three literal CSS values in the dialog rules swapped for `:root` tokens.
 - Suites are now fifteen, 991 checks. Updated: `HANDOFF.md` (copy-button row, test row, counts), `CONTRIBUTING.md` rule 5, `.github/pull_request_template.md`, `operations/running.md` (script table, section 4, CI paragraph), `AGENTS.md`, `CLAUDE.md`.
 - Review fixes (same branch): Escape and arrow keys stay inside the copy dialog (capture phase), focus returns to the pressed button, the helper text box is always removed, the vertical cut uses the shared "Copy your text" and "Copied." wording, `.toast` raised to z-index 110. `test:clipboard` is now 14 checks (suites still fifteen, 997 checks).
+
+## [2026-12-13] grow | ledger as a seventh restore part (branch `feat/ledger-restore-part`, code at ce6468d, rebased from ab67abc onto `main` at 6a089e8)
+
+- `mcp/restore.mjs`: `PARTS` gains `ledger`, never a default part; it combines with `episodes` and the named parts. A
+  restore point or series file gives its `ledger` (missing or `null`: none); a browser backup gives `storyline-ledger`,
+  no longer listed as ignored. New `restoredLedger` checks it against the episodes after the restore: rows naming an
+  episode that will not exist, then rows over the 0003 caps, are dropped and counted ("2 state rows and 1 thread name
+  episodes that will not exist and are left out."); anything else `ledgerProblems` finds refuses the part. A blank
+  `due` or `closed` is none (the STATE tab saves `closed: ""`). A dry run lists the ledger as available or not; a real
+  restore that names it from a source without one is refused with a plain sentence, writing nothing.
+- `mcp/storyline-mcp.mjs`: `restoreSeries` refuses on that sentence before the pre-restore copy; the tool description
+  names the part and says to undo a restore of `episodes`, `episode:<id>` or `ledger` with the same parts.
+- Decision record [[0005-ledger-restore-part]] (0004 is the Contest Brief, on another branch); dated notes in 0001 and
+  0002. Plan and rehearsal record in `docs/plans/2026-12-13-ledger-restore-part/`. Runbook [[recovery]]: the banner,
+  the parts row, a "Restore the STATE ledger" row, scenario 5's undo, scenario 7a and new scenario 8, "Bring back the
+  STATE ledger". `mcp/README.md`, `HANDOFF.md` (connector paragraph, counts, open item 10), [[running]] and the
+  engineering brief updated. `test:mcp` 157 to 166, `test:packet` 51 to 52.
+- Open, flagged to the owner: an undo can't take a restored ledger away when there was none before (the pre-restore
+  copy holds `ledger: null`, which reads as "no ledger"); a browser backup whose ledger has a half-typed card refuses
+  the part. `AGENTS.md` and `CLAUDE.md` still say `test:mcp` 157 (agent instruction files, left to the owner).

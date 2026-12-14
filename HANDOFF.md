@@ -16,7 +16,7 @@ Updated 13 December 2026, from `main` at 5e014af. It says where the project stan
 | Where the copy buttons are | Chat: **Copy reply** under each reply. Episode editor: **Copy episode text** (menu), Copy idea, Copy outline, Copy reply, the assistant dialog's copy buttons, and **Copy shot list** in the vertical cut. All use one copy path (`app/clipboard.js`): the clipboard, then the older copy command, then a dialog (`app/copy-dialog.jsx`) with the text selected for Ctrl+C or Cmd+C. Plan: `docs/plans/2026-12-13-clipboard-copy/plan.md` |
 
 - **Many episodes per series** live in one browser document (`storyline-series`). The map adds, orders and removes them; any episode can be moved, Episode 1 included.
-- **The connector** (`mcp/storyline-mcp.mjs`, guide `mcp/README.md`) lets Claude read and edit your story with the editor in step. It has 14 actions: read the series, list the episodes, choose the current one, update the storyboard, rename an episode, write or append, replace one passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the plan, list restore points, and restore (only when you ask, after a dry run and your typed RESTORE). `get_series` also returns `packet` for the episode being read and the series `ledger`. Restore does not have a `ledger` part. It holds every episode (`series.json` migrated once, keeping `series.pre-migration-<time>.json`; words an older connector left outside the episodes are recovered into an episode of their own, keeping `series.pre-recovery-<time>.json`), and with more than one episode its write actions need the episode named. It runs on this computer only (127.0.0.1, port 4723).
+- **The connector** (`mcp/storyline-mcp.mjs`, guide `mcp/README.md`) lets Claude read and edit your story with the editor in step. It has 14 actions: read the series, list the episodes, choose the current one, update the storyboard, rename an episode, write or append, replace one passage, run the feedback review, check continuity against the story bible, post a co-writer review, plan the vertical cut, revise the plan, list restore points, and restore (only when you ask, after a dry run and your typed RESTORE). `get_series` also returns `packet` for the episode being read and the series `ledger`. Restore brings the ledger back only when the part `ledger` is named (decision record 0005), leaving out rows that name episodes the restore removes or that pass the row caps. It holds every episode (`series.json` migrated once, keeping `series.pre-migration-<time>.json`; words an older connector left outside the episodes are recovered into an episode of their own, keeping `series.pre-recovery-<time>.json`), and with more than one episode its write actions need the episode named. It runs on this computer only (127.0.0.1, port 4723).
 - **The rule of truth** (`docs/decisions/0001-rule-of-truth-for-series-data.md`): with the assistant link off, the browser is the record; with it on, the connector's file is the record for what it syncs and version numbers decide. A differing episode text or title is copied into Notes, never lost.
 - **Backups and recovery:** the dashboard Backup, and the connector's `series.bak`, daily snapshots and 20-version history in `%USERPROFILE%\.storyline\`. Every loss case, with the exact sentences to type to Claude, is in `docs/operations/recovery.md`.
 - The co-writer link syncs **every episode by id**: the open episode as you type, a closed one changed in another tab at the next check (Phase 2, `docs/plans/2026-12-07-multi-episode-phase2/plan.md`).
@@ -33,14 +33,14 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
-| `test:mcp` | Connector, episodes, restore and the ledger: 157 checks (156 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
+| `test:mcp` | Connector, episodes, restore and the ledger: 166 checks (165 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
 | `test:eval` | Eval scorer: 158 |
 | `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
-| `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps and the two-tab take: 51 |
+| `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take and the take after a ledger restore: 52 |
 | `test:store` | Browser storage registry: 68 |
 | `test:backup` | Backup files and restore diff: 60 |
 | `test:series` | Episodes document, its migration and the link merge: 87 |
@@ -49,7 +49,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:briefcard` | Dashboard Contest brief card and the contest page's form text: 60 |
 | `test:clipboard` | Copy path (`copyText`): clipboard, old copy command, manual fallback, focus return: 14 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fifteen); the counts above are from the 2026-12-13 run on branch `feat/clipboard-copy` (fifteen suites, 997 checks; the other fourteen unchanged from `main` at 5e014af). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fifteen); the counts above are from the 2026-12-13 run on branch `feat/ledger-restore-part` at ce6468d (fifteen suites, 1007 checks; `main` at 6a089e8 had 997). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.github/workflows/checks.yml`) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
 
@@ -58,7 +58,7 @@ On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.gith
 `app/` source, `out/` the built site, `mcp/` the connector, `scripts/` the server and `lint-prose.mjs`, `public/` artwork, `docs/` the wiki. Docs map (start at `docs/index.md`; the wiki rules are in `docs/CLAUDE.md`):
 
 - `operations/`: `running.md` (run, test, hosting, Vale) and `recovery.md` (the owner's runbook)
-- `decisions/`: numbered decision records (0001 to 0003); `plans/`: one folder per piece of work, with its decisions and files
+- `decisions/`: numbered decision records (0001 to 0003 and 0005; 0004 is on another branch); `plans/`: one folder per piece of work, with its decisions and files
 - `concepts/` and `reference/`: the serialized-audio rules (episode architecture, cliffhanger ledger, style rules); `raw/` source material; `log.md` the work log
 - `a6-route-a-design.md`, `co-writer-governance.md`, `co-writer-eval.md`, `site-comparison.md`: earlier design notes
 - Other copies of this project (in Dropbox, `Projects`) are not the project; this folder is.
@@ -107,7 +107,7 @@ On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.gith
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
 8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
-10. **Ledger: the row cap is merged (PR #20, decision record 0003); only the restore part is open.** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore still leaves the ledger as it is (decision record 0002).
+10. **Ledger: the row cap is merged (PR #20, decision record 0003); the restore part is built on branch `feat/ledger-restore-part` (decision record 0005, not merged yet).** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore brings the ledger back only when the part `ledger` is named (decision record 0005, `docs/plans/2026-12-13-ledger-restore-part/plan.md`); a restore of `episodes` alone still leaves rows naming removed episodes, which the browser holds. Open: an undo can't take a restored ledger away when the series had none before (its pre-restore copy holds `ledger: null`), and a browser backup whose ledger has a half-typed card refuses the part.
 11. **CI workflow and PR template are in PR #24** (branch `chore/ci-and-pr-template`, `.github/workflows/checks.yml` and `.github/pull_request_template.md`). Until it merges there is no CI on `main` and the template is not on `main`; once merged, every PR runs every `test:*` script, the build and an advisory docs-lint.
 12. **Dropbox copy to delete.**
 13. **Docs drift:** merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`).

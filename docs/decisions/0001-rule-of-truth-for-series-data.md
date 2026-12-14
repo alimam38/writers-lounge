@@ -10,7 +10,7 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/lib/backup.mjs
   - code: app/assistant-link.js
-verified_at: 1ecc530
+verified_at: ce6468d
 ---
 
 # 0001: The rule of truth for series data
@@ -106,3 +106,6 @@ has since gained one more thing the link never syncs:
   `docs/plans/2026-12-13-contest-brief-card/plan.md`, decision 1). It is durable, so a backup carries it, and the link
   never syncs it. A browser restore of a backup made before the brief existed leaves a saved brief as it is
   (`KEEP_IF_ABSENT`, `app/lib/backup.mjs`); a backup that holds one replaces it.
+
+Note added 2026-12-13: `PARTS` gains a seventh part, `ledger`, restored only when named; see
+[[0005-ledger-restore-part]].

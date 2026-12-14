@@ -1,0 +1,214 @@
+---
+title: Ledger restore part rehearsals (live connector and browser)
+type: operation
+created: 2026-12-13
+updated: 2026-12-13
+sources:
+  - code: mcp/restore.mjs
+  - code: mcp/storyline-mcp.mjs
+  - code: app/lib/packet.mjs
+  - code: app/assistant-link.js
+  - code: app/create/episode/page.jsx
+verified_at: ab67abc
+---
+
+# Ledger restore part rehearsals (2026-12-13, America/New_York)
+
+Rule 10 in `CONTRIBUTING.md`: a change on the connector or the restore path needs a live rehearsal and a browser
+rehearsal, with the outputs saved. Plan: [plan.md](plan.md); decision record: [[0005-ledger-restore-part]].
+
+Both ran on 2026-12-13 at about 21:30 EST (the connector stamps times in UTC, 2026-12-14T02:3x), Windows 11, Node
+v24.22.1, against the worktree `C:\Users\alima\Code\wl-restore` at ab67abc (branch `feat/ledger-restore-part`), after
+`npm run build`. The scripts live outside the repository, in `C:\Users\alima\AppData\Local\Temp\wl-rehearsal\`
+(`ledgerrestore-live.mjs`, `ledgerrestore-browser.mjs`), and were run from there with the worktree path as the
+argument. Each starts its own connector with `STORYLINE_DATA` set to a fresh temp folder and `STORYLINE_PORT` set to a
+port other than 4723 (4792 and 4793), and removes the folder at the end. The owner's `~/.storyline` and port 4723 were
+not touched.
+
+## Live rehearsal: the connector over HTTP and MCP
+
+`node ledgerrestore-live.mjs C:/Users/alima/Code/wl-restore`. The `>` lines are the requests as sent (HTTP to the link,
+with the `x-storyline: 1` header, or MCP `tools/call` over stdio); the other lines are the responses, the summary lines
+of each `restore_series` answer indented. The first GET fails while the connector starts and is retried.
+
+Part A: two episodes, a ledger with rows on ep-1 and ep-2 (version 2), the ledger cleared with `PUT ledger: null`
+(version 3; `history:2` is the restore point). Dry run, then RESTORE at version 3; GET shows the ledger back. The
+pre-restore copy holds the ledger it replaced (`null`), so an undo that names `ledger` is refused (shown as a dry run).
+Part B: ep-2 removed (version 5, the ledger still naming ep-2) and added back (version 6), so `history:5` holds one
+episode and the ledger. `["episodes", "ledger"]` from it: the summary says the rows left out; GET shows no ep-2 rows.
+Then the undo, naming the same parts, brings both back.
+
+```
+STORYLINE_DATA=C:\Users\alima\AppData\Local\Temp\storyline-ledgerrestore-live-4FE1sg
+STORYLINE_PORT=4792
+> GET http://127.0.0.1:4792/series x-storyline: 1
+[connector] [storyline] Editor link on http://127.0.0.1:4792/series; series file C:\Users\alima\AppData\Local\Temp\storyline-ledgerrestore-live-4FE1sg\series.json
+> GET http://127.0.0.1:4792/series x-storyline: 1
+
+## Part A: ledger alone
+> PUT http://127.0.0.1:4792/series x-storyline: 1 {"base_version":0,"episodes":[{"id":"ep-1","title":"One","text":"Mara walks the pier."},{"id":"ep-2","title":"Two","text":"Mara finds the lamp."}],"currentEpisodeId":"ep-1"}
+PUT seed (two episodes, base_version 0) -> 200 {"version":1,"hash":"9a71f75b"}
+> PUT http://127.0.0.1:4792/series x-storyline: 1 {"base_version":1,"ledger":{"states":[{"name":"Sera Voss","asOf":"ep-1","text":"Kinetic Pulse fired. Ten minutes to recharge."},{"name":"Sera Voss","asOf":"ep-2","text":"Ready again."},{"name":"Theo","asOf":"ep-2","text":"Holds the harbour key."}],"threads":[{"id":"lamp","what":"The lamp on pier six is dark.","opened":"ep-1","due":"ep-2","closed":null},{"id":"letter","what":"Who sent the letter?","opened":"ep-1","due":null,"closed":null}]}}
+PUT ledger with rows on ep-1 and ep-2 (base_version 1) -> 200 {"version":2,"hash":"dfe670aa"}
+> PUT http://127.0.0.1:4792/series x-storyline: 1 {"base_version":2,"ledger":null}
+PUT ledger null, clearing it (base_version 2); history:2 now holds the ledger -> 200 {"version":3,"hash":"9a71f75b"}
+> GET http://127.0.0.1:4792/series x-storyline: 1
+GET: version=3 ledger=null
+> MCP tools/call list_restore_points {}
+< points: current v3 parts=text,title,board,bible,plan,episodes | bak v2 parts=text,title,board,bible,plan,episodes,ledger | history:2 v2 parts=text,title,board,bible,plan,episodes,ledger | history:1 v1 parts=text,title,board,bible,plan,episodes | snapshot:2026-12-13 v1 parts=text,title,board,bible,plan,episodes | history:0 v0 parts=text,title,board,bible,plan,episodes
+> MCP tools/call restore_series {"source":"history:2","parts":["ledger"],"expected_version":3,"dry_run":true}
+< dry run: restored=false dry_run=true changes=["ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: no ledger now, 3 state rows and 2 threads after.
+    Replaced: ledger.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    The version goes from 3 to 4.
+  note: A dry run: nothing was written. To restore, show the writer these lines, ask them to type RESTORE, then call restore_series again with confirm "RESTORE" and expected_version 3.
+> MCP tools/call restore_series {"source":"history:2","parts":["ledger"],"expected_version":3,"confirm":"RESTORE"}
+< restore: restored=true dry_run=false changes=["ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: no ledger now, 3 state rows and 2 threads after.
+    Replaced: ledger.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    The version goes from 3 to 4.
+  version: 4  pre_restore: series.pre-restore-2026-12-14T02-32-35.045Z.json
+  undo: The writer can undo this with restore_series source=pre-restore:2026-12-14T02-32-35.045Z.
+> GET http://127.0.0.1:4792/series x-storyline: 1
+GET: version=4 ledger={"states":[{"name":"Sera Voss","asOf":"ep-1","text":"Kinetic Pulse fired. Ten minutes to recharge."},{"name":"Sera Voss","asOf":"ep-2","text":"Ready again."},{"name":"Theo","asOf":"ep-2","text":"Holds the harbour key."}],"threads":[{"id":"lamp","what":"The lamp on pier six is dark.","opened":"ep-1","due":"ep-2","closed":null},{"id":"letter","what":"Who sent the letter?","opened":"ep-1","due":null,"closed":null}]}
+pre-restore copy series.pre-restore-2026-12-14T02-32-35.045Z.json holds ledger=null
+ledger back as it was: true
+> MCP tools/call restore_series {"source":"pre-restore:2026-12-14T02-32-35.045Z","parts":["ledger"],"expected_version":4,"dry_run":true}
+< undo dry run (the copy holds no ledger): restored=false dry_run=true changes=[]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: 3 state rows and 2 threads now, 3 state rows and 2 threads after.
+    The source has no ledger, so a real restore that names ledger is refused.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    Nothing can be restored with the part ledger named; leave it out to restore the rest.
+  note: A dry run: nothing was written. A real restore with these parts would be refused: The source has no ledger (it was saved without one), so the part ledger can't be restored from it. Leave ledger out, or pick a restore point whose parts list ledger. Nothing was restored. Show the writer the lines; without the part ledger the rest can be restored.
+
+## Part B: episodes and ledger from a point whose episode list lacks ep-2
+> PUT http://127.0.0.1:4792/series x-storyline: 1 {"base_version":4,"remove":["ep-2"]}
+PUT remove ep-2 (base_version 4); the ledger still names ep-2 -> 200 {"version":5,"hash":"89f253ba"}
+> PUT http://127.0.0.1:4792/series x-storyline: 1 {"base_version":5,"episodes":[{"id":"ep-2","title":"Two","text":"Mara finds the lamp."}]}
+PUT ep-2 back (base_version 5); history:5 now holds one episode and the ledger -> 200 {"version":6,"hash":"6b9b5d10"}
+> MCP tools/call restore_series {"source":"history:5","parts":["episodes","ledger"],"expected_version":6,"dry_run":true}
+< dry run: restored=false dry_run=true changes=["episodes","ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 1 after; 8 words in all now, 4 after.
+    Ledger: 3 state rows and 2 threads now, 1 state row and 1 thread after.
+    2 state rows and 1 thread name episodes that will not exist and are left out.
+    Replaced: episodes, ledger.
+    Not touched: text, title, board, bible, plan.
+    The version goes from 6 to 7.
+  note: A dry run: nothing was written. To restore, show the writer these lines, ask them to type RESTORE, then call restore_series again with confirm "RESTORE" and expected_version 6.
+> MCP tools/call restore_series {"source":"history:5","parts":["episodes","ledger"],"expected_version":6,"confirm":"RESTORE"}
+< restore: restored=true dry_run=false changes=["episodes","ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 1 after; 8 words in all now, 4 after.
+    Ledger: 3 state rows and 2 threads now, 1 state row and 1 thread after.
+    2 state rows and 1 thread name episodes that will not exist and are left out.
+    Replaced: episodes, ledger.
+    Not touched: text, title, board, bible, plan.
+    The version goes from 6 to 7.
+  version: 7  pre_restore: series.pre-restore-2026-12-14T02-32-35.059Z.json
+  undo: The writer can undo this with restore_series source=pre-restore:2026-12-14T02-32-35.059Z.
+> GET http://127.0.0.1:4792/series x-storyline: 1
+GET: version=7 episodes=["ep-1"] ledger={"states":[{"name":"Sera Voss","asOf":"ep-1","text":"Kinetic Pulse fired. Ten minutes to recharge."}],"threads":[{"id":"letter","what":"Who sent the letter?","opened":"ep-1","due":null,"closed":null}]}
+rows naming ep-2 in the GET: false
+> MCP tools/call restore_series {"source":"pre-restore:2026-12-14T02-32-35.059Z","parts":["episodes","ledger"],"expected_version":7,"confirm":"RESTORE"}
+< undo, naming the same parts: restored=true dry_run=false changes=["episodes","ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 1 now, 2 after; 4 words in all now, 8 after.
+    Ledger: 1 state row and 1 thread now, 3 state rows and 2 threads after.
+    Replaced: episodes, ledger.
+    Not touched: text, title, board, bible, plan.
+    The version goes from 7 to 8.
+  version: 8  pre_restore: series.pre-restore-2026-12-14T02-32-35.064Z.json
+  undo: The writer can undo this with restore_series source=pre-restore:2026-12-14T02-32-35.064Z.
+> GET http://127.0.0.1:4792/series x-storyline: 1
+GET: version=8 episodes=["ep-1","ep-2"] ledger back as before Part B: true
+connector stopped, temp folder removed
+```
+
+Result: a dry run of `["ledger"]` from `history:2` wrote nothing and said "Ledger: no ledger now, 3 state rows and 2
+threads after."; the real restore raised the version from 3 to 4, kept `series.pre-restore-<time>.json`, and GET served
+the ledger exactly as it was stored at version 2. The restore of `["episodes", "ledger"]` from `history:5` said "2 state
+rows and 1 thread name episodes that will not exist and are left out." and GET at version 7 shows one episode and a
+ledger with no ep-2 row (the thread `lamp`, due in ep-2, went too). The undo naming the same parts put both back
+(version 8).
+
+## Browser rehearsal: a linked editor takes the restored ledger
+
+`node ledgerrestore-browser.mjs C:/Users/alima/Code/wl-restore`: serves `out/` on 127.0.0.1:3191, starts a connector on
+4793, seeds two episodes, an older ledger (version 2, `history:2`) and the current ledger (version 3), points the
+editor's link at that connector (`storyline-link-url`) and drives the installed Chrome headless through playwright-core.
+The editor opens with the link on and the STATE tab shows the current ledger; a half-typed card (a name, no state) is
+added, which the link holds. The restore runs over the connector's MCP stdio. Screenshot after the reload:
+`C:\Users\alima\AppData\Local\Temp\wl-rehearsal\ledgerrestore-after.png` (not committed).
+
+```
+connector http://127.0.0.1:4793/series STORYLINE_DATA=C:\Users\alima\AppData\Local\Temp\storyline-ledgerrestore-browser-vQAgzu
+seed PUT episodes -> {"status":200,"body":{"version":1,"hash":"0bb95427"}}
+PUT the older ledger (becomes history:2) -> {"status":200,"body":{"version":2,"hash":"3bf78212"}}
+PUT the current ledger -> {"status":200,"body":{"version":3,"hash":"b78df272"}}
+STATE tab with the link on: {"states":["Sera Voss | Kinetic Pulse fired. Ten minutes to recharge.","Sera Voss | Ready again.","Ines | Keeps the ledger at the harbour office."],"threads":["The lamp on pier six is dark."]}
+OK   the STATE tab shows the connector's current ledger (3 state rows, 1 thread)
+storyline-ledger after the half-typed card: {"states":[{"name":"Sera Voss","asOf":"ep-1","text":"Kinetic Pulse fired. Ten minutes to recharge."},{"name":"Sera Voss","asOf":"ep-2","text":"Ready again."},{"name":"Ines","asOf":"ep-2","text":"Keeps the ledger at the harbour office."},{"name":"Held here","asOf":"ep-1","text":""}],"threads":[{"id":"lamp","what":"The lamp on pier six is dark.","opened":"ep-1","due":"ep-2","closed":null}]}
+connector GET before the restore: version=3 ledger={"states":[{"name":"Sera Voss","asOf":"ep-1","text":"Kinetic Pulse fired. Ten minutes to recharge."},{"name":"Sera Voss","asOf":"ep-2","text":"Ready again."},{"name":"Ines","asOf":"ep-2","text":"Keeps the ledger at the harbour office."}],"threads":[{"id":"lamp","what":"The lamp on pier six is dark.","opened":"ep-1","due":"ep-2","closed":null}]}
+OK   the half-typed card is saved in the browser and not on the connector
+> restore_series {"source":"history:2","parts":["ledger"],"expected_version":3,"dry_run":true}
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: 3 state rows and 1 thread now, 2 state rows and 1 thread after.
+    Replaced: ledger.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    The version goes from 3 to 4.
+> restore_series {"source":"history:2","parts":["ledger"],"expected_version":3,"confirm":"RESTORE"}
+< restored=true version=4 undo: The writer can undo this with restore_series source=pre-restore:2026-12-14T02-33-52.613Z.
+STATE tab after the restore: {"states":["Sera Voss | Kinetic Pulse fired. Ten minutes to recharge.","Theo | Holds the harbour key (restored).","Held here | "],"threads":["Who sent the letter? (restored)"]}
+OK   the tab took the restored ledger at its next check and shows the restored rows
+OK   rows the restore removed (sendable and on the tab's last base) are gone from the tab
+OK   the held half-typed card survives the take
+storyline-ledger after the take: {"states":[{"name":"Sera Voss","asOf":"ep-1","text":"Kinetic Pulse fired. Ten minutes to recharge."},{"name":"Theo","asOf":"ep-2","text":"Holds the harbour key (restored)."},{"name":"Held here","asOf":"ep-1","text":""}],"threads":[{"id":"letter","what":"Who sent the letter? (restored)","opened":"ep-1","due":null,"closed":null}]}
+connector GET after the take: version=4 ledger={"states":[{"name":"Sera Voss","asOf":"ep-1","text":"Kinetic Pulse fired. Ten minutes to recharge."},{"name":"Theo","asOf":"ep-2","text":"Holds the harbour key (restored)."}],"threads":[{"id":"letter","what":"Who sent the letter? (restored)","opened":"ep-1","due":null,"closed":null}]}
+OK   the connector still holds the restored ledger: the tab did not send the removed rows back
+STATE tab after a reload: {"states":["Sera Voss | Kinetic Pulse fired. Ten minutes to recharge.","Theo | Holds the harbour key (restored).","Held here | "],"threads":["Who sent the letter? (restored)"]}
+OK   after a reload the held card and the restored rows are still there
+link PUT requests made by the page: ["PUT {\"base_version\":4,\"episodes\":[{\"id\":\"ep-1\",\"title\":\"One\",\"text\":\"Mara walks the pier.\"}],\"currentEpisodeId\":\"ep-1\",\"bible\":[]}"]
+page errors: []
+server on 3191 and connector on 4793 stopped, temp folder removed
+ALL OK
+```
+
+Result: the tab took the restored ledger at its next check (within 3.5 s) and shows the restored rows ("Theo", the
+thread "Who sent the letter?"); the rows the restore removed, which were sendable and on the tab's last base, are gone
+from the tab and were not sent back (the connector's GET after the take still matches the restored ledger exactly); the
+held half-typed card survived the take and a reload. The page's only PUT after the restore carried no `ledger` field.
