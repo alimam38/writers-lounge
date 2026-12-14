@@ -175,3 +175,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-13] fix | docs-lint skips excluded folders at any depth (branch `fix/docs-lint-superseded-anywhere`)
 
 - `.claude/scripts/docs-lint.py`: `--exclude` folders (default `raw`, `_superseded`, `plans`) now skip a page when any parent folder matches, not only the top-level one under `docs/`, so `docs/reference/_superseded/audio-style-rules.md` no longer shadows the live page and makes it look 5 commits stale. Two pages with the same file stem are now reported as `duplicate page stem: <a> and <b>` instead of the last one winning silently.
+
+## [2026-12-13] grow | GitHub checks workflow and PR template (branch `chore/ci-and-pr-template`, PR #24)
+
+- Added `.github/workflows/checks.yml` and `.github/pull_request_template.md`; documented in `operations/running.md` (section 4, "Checks on GitHub") and `CONTRIBUTING.md`; engineering brief recommendations 1 and 2 marked done; `HANDOFF.md` open item 11 and the CONTRIBUTING rule 5 reason updated. One step runs every `test:*` script in `package.json` (fourteen today) on Node 22.

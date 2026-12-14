@@ -49,6 +49,8 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 
 Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on `main` at 5e014af (fourteen suites, 983 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
+On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.github/workflows/checks.yml`) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
+
 ## Where things live
 
 `app/` source, `out/` the built site, `mcp/` the connector, `scripts/` the server and `lint-prose.mjs`, `public/` artwork, `docs/` the wiki. Docs map (start at `docs/index.md`; the wiki rules are in `docs/CLAUDE.md`):
@@ -104,7 +106,7 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
 10. **Ledger: the row cap is merged (PR #20, decision record 0003); only the restore part is open.** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore still leaves the ledger as it is (decision record 0002).
-11. **CI workflow committed on branch `chore/ci-and-pr-template`, unpushed** until the GitHub token has the workflow scope. Until it lands there is no CI and the pull request template is not on `main`.
+11. **CI workflow and PR template are in PR #24** (branch `chore/ci-and-pr-template`, `.github/workflows/checks.yml` and `.github/pull_request_template.md`). Until it merges there is no CI on `main` and the template is not on `main`; once merged, every PR runs every `test:*` script, the build and an advisory docs-lint.
 12. **Dropbox copy to delete.**
 13. **Docs drift:** merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`).
 

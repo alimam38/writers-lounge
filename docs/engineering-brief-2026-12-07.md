@@ -60,8 +60,8 @@ manuscript folder exists, so the rules still have not been run on a real episode
 
 | # | Recommendation | Status at e0d698e |
 |---|---|---|
-| 1 | GitHub Actions workflow on every PR | Built on branch `chore/ci-and-pr-template`, not pushed: the GitHub token lacks the workflow scope |
-| 2 | PR template | Same branch, same block; not on `main`, so PRs still write the sections by hand |
+| 1 | GitHub Actions workflow on every PR | Done in PR #24 (`.github/workflows/checks.yml`: every `test:*` script on Node 22, the build, an advisory docs-lint, the em dash diff check); stays pending on `main` until PR #24 merges |
+| 2 | PR template | Done in PR #24 (`.github/pull_request_template.md`); not on `main` until PR #24 merges |
 | 3 | Clean the docs-lint problems | Done in PR #18: docs-lint now reports 0 problems, 0 stale, a handful of unverified pages (weak-verification notes, not failures) (see "docs-lint" under quality gates below). It had been 12 problems on six pages |
 | 4 | Stable migration id | Open |
 | 5 | Connector-side reorder tool | Open |
@@ -69,7 +69,7 @@ manuscript folder exists, so the rules still have not been run on a real episode
 | 7 | Browser rehearsal script in `scripts/` | Open |
 | 8 | Contest brief and scheduler modules | Step 1 done in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`); the Brief card and the contest page done in PR #21 (`app/lib/brief-card.mjs`); the connector tool and prompts are next |
 
-Because 1 and 2 are not on `main`, "No CI" in the snapshot below still holds today.
+Until PR #24 merges, 1 and 2 are not on `main`, so "No CI" in the snapshot below still holds on `main`; the workflow runs on PR #24 itself.
 
 ### New facts
 
@@ -232,13 +232,13 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 
 ## Recommendations, ranked by payoff over risk
 
-1. **A GitHub Actions workflow on every PR** running the nine `test:*` scripts, `npm run build` and docs-lint.
+1. **Done in PR #24.** **A GitHub Actions workflow on every PR** running every `test:*` script, `npm run build` and docs-lint.
    Highest payoff, lowest risk: it changes no product code. Use Node 22.7 or newer, since `test:scaffold` needs it.
    docs-lint needs a Python 3 interpreter (minimum version not verified) and exits 0 on `main` since PR #18 (0
-   problems, 0 stale, a handful of unverified pages (weak-verification notes, not failures)), so it can run as a blocking check. On a runner where the account can still create
+   problems, 0 stale, a handful of unverified pages (weak-verification notes, not failures)), so it could run as a blocking check; the workflow keeps it advisory (`continue-on-error`) for now. On a runner where the account can still create
    files in a denied folder (root, for example), the recovery check that denies file creation is skipped
    (`mcp/README.md`, "Check it works"), so expect fewer than 145 passes there (not verified).
-2. **A PR template** (`.github/pull_request_template.md`) with Summary, Checks, Rehearsals and Known limits, the
+2. **Done in PR #24.** **A PR template** (`.github/pull_request_template.md`) with Summary, Checks, Rehearsals and Known limits, the
    sections PRs 11 and 12 used by hand. No code risk.
 3. **Clean the 12 docs-lint problems**: done in PR #18 (frontmatter on the six pages, linked
    from `docs/index.md` with `[[links]]`, the eleven stale pages re-verified). Docs only.
