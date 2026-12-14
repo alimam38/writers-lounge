@@ -22,7 +22,7 @@ sources:
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: c90945f
+verified_at: 846e9da
 ---
 
 # Contest Brief and the 100K scheduler
@@ -124,7 +124,9 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
   clears it. The browser is the author: no connector tool writes the brief, and `restore_series` leaves it as it is.
   The rule (`contestAction`, `app/lib/link-merge.mjs`, tested in `npm run test:series`): the browser's copy wins when it
   changed since the link last had it; a browser with no brief and no record takes the connector's (a new profile); a
-  brief changed only on the connector, by another browser, is taken.
+  brief changed only on the connector, by another browser, is taken. Between two browsers the later link wins, not the
+  later save. The record survives a reconnect because the open episode is missing on the connector, so a cleared brief
+  stays cleared; it is dropped only when the connector's file went back or starts blank.
 - **`get_contest_brief`** (read only): the brief without prizes, `summary` (`briefSummary`), and `schedule`
   (`planSchedule`, from a standing start: 0 words, 0 episodes) with a fixed `note` only when the co-writer passes
   `today`; `{ brief: null, note }` with no brief. It returns no published counts.
@@ -138,7 +140,9 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
 > ⚠️ **The brief crosses only with an episode editor open and linked.** The link runs in the editor, not on
 > `/create/contest/`; a brief saved with no editor open goes across at the next link. A brief that fails
 > `validateBrief` in the browser is never sent (it would make the connector refuse the whole PUT, the writer's words
-> with it), and the connector's brief does not replace it either.
+> with it), and the connector's brief does not replace it either. A brief the connector refuses anyway (a connector
+> whose check is stricter) is reported once with the connector's message and not sent again until the writer changes
+> it; the words, the plan and the draft request still go.
 
 > ⚠️ **The connector holds no publish status**, so `get_contest_brief` returns no published counts and its schedule
 > is worked out from a standing start (0 words, 0 episodes); the `note` beside the schedule says so. The dashboard

@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: b6a2391
+verified_at: 846e9da
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -113,7 +113,8 @@ backup are left out and counted instead of refusing the part. `test:mcp` 172, `t
 
 Then, on branch `feat/contest-brief-connector` (1ef259f, not yet merged): the connector's fifteenth tool,
 `get_contest_brief` (no published counts: the connector holds no publish status), and the `contest` field over the link ([[0004-contest-brief-through-the-connector]]); a sixteenth
-suite, `test:prompts` (31). `test:mcp` 171, `test:series` 98, `test:contest` 68; the others unchanged.
+suite, `test:prompts` (31). `test:mcp` 171, `test:series` 98, `test:contest` 68; the others unchanged. After the
+branch's independent review (846e9da): `test:series` 103, for the two link fixes recorded in 0004's Consequences.
 
 ## 7 December snapshot (state at 50dfd6c)
 
@@ -156,7 +157,7 @@ Tests, one npm script per file:
 | `test:series` | `app/lib/series-doc.test.mjs` | episodes document, migration, link merge |
 
 **How the browser and the connector talk.** The studio calls `http://127.0.0.1:4723/series` with the header
-`x-storyline: 1` (`app/assistant-link.js:48`); the connector refuses a missing header or a non-local origin with 403.
+`x-storyline: 1` (`app/assistant-link.js:50`); the connector refuses a missing header or a non-local origin with 403.
 `GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:987`), so a
 file edited by hand at the same version still reaches the editor. The hash is FNV-1a over the board, bible, episodes
 and draft request. A PUT carries `base_version`; a mismatch is a 409 whose body is the whole series

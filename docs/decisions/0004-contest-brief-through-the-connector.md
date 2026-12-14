@@ -10,7 +10,7 @@ sources:
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: c90945f
+verified_at: 846e9da
 ---
 
 # 0004: The Contest Brief crosses to the connector over the link, without its prizes
@@ -19,6 +19,11 @@ verified_at: c90945f
 
 Accepted, 2026-12-13 (contest pipeline step 2, branch `feat/contest-brief-connector`). The owner took decisions 1 to
 5 in the plan before the build; this record writes down why.
+
+Correction, 2026-12-13 (after the independent review): the Consequences bullet on two browsers first said the later
+save is kept. That is not what the rule does: the later link wins. The rule compares each browser's brief with what its
+link last had, so a brief changed in one browser while its link was off is sent when that link comes back, over a brief
+another browser saved (and sent) in the meantime. The bullet below now says so; the Decision is unchanged.
 
 ## Context
 
@@ -62,6 +67,15 @@ Good:
 - The co-writer can read the brief and the schedule, and the payload holds no prize (tested in `npm run test:mcp`,
   "contest:" checks, and in the live rehearsal).
 - A new browser profile gets the brief from the connector on its first link.
+- A brief cleared here stays cleared when the link reconnects because the open episode is missing on the connector
+  (another client removed it, a restore): the link keeps its record then, and drops it only when the connector's file
+  went back or starts blank (`contestHadOnConnect`, `app/lib/link-merge.mjs`). Fixed after the review; before, the
+  reconnect dropped the record and took the connector's brief back.
+- A brief the connector refuses (its `validateBrief` stricter than the browser's, say a newer connector) no longer
+  blocks the link: the link records that exact brief as refused (`contestNo` in `storyline-link-sync`), shows the
+  connector's message once, and sends the words, plan and request without it; it is not sent again until the writer
+  changes it (`sendableContest(raw, { refused })`, `contestRefusal`). Fixed after the review; before, every send was
+  refused and nothing else reached the connector.
 
 Bad, accepted:
 
@@ -74,8 +88,9 @@ Bad, accepted:
   episodes) with a fixed note saying so. The owner took this over sending counts that would always read 0. The
   co-writer cannot see pace against what is published; the dashboard card is the place for that. Sending progress
   over the link is a later step (roadmap row 9).
-- **Last writer wins between browsers.** Two profiles editing the brief at once keep the later save; there is no
-  merge and no copy of the other.
+- **Between browsers, the later link wins, not the later save.** A brief changed in one profile while its link was off
+  goes across when that link comes back, over a brief another profile saved and sent meanwhile; there is no merge and
+  no copy of the other.
 - A connector file rebuilt, restored or edited by hand drops the link's record: a browser with a brief sends it again;
   a browser that had cleared its brief takes the file's brief back.
 

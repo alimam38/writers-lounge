@@ -6,7 +6,7 @@ updated: 2026-12-13
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
-verified_at: c90945f
+verified_at: 846e9da
 ---
 
 # Contest Brief through the connector, rehearsal record
@@ -125,3 +125,139 @@ Notes on what the browser run shows:
 - D: the fresh profile's only PUT carried `rekey` and `currentEpisodeId` (the link's usual first-link rename of the
   connector's provisional episode), no `contest`; its `storyline-contest` is the connector's brief byte for byte,
   prizes included (the browser is the author, so its copy keeps them); the dashboard card shows it without prizes.
+
+## Review re-run, M1, 2026-12-13: a cleared brief stays cleared
+
+After the independent review (plan, Review). Script: the reviewer's `resurrect.mjs`, copied outside the repository to
+`C:\Users\alima\AppData\Local\Temp\wl-fix-c3\resurrect.mjs` with only its ports changed (static server 3231, connector
+4841) and its temp-folder prefix; Node v24.22.1; `out/` built from the fix. Each run: a browser links with a brief, the
+connector then holds it; another client removes the open episode `ep-1` on the connector; this browser clears its brief.
+Three runs on one connector, which started on a fresh temp folder and was removed at the end. Never `~/.storyline`,
+never port 4723.
+
+Before the fix, at 4ec6638 (same script, same ports; the per-poll timeline lines are left out of this one, the rest is
+verbatim):
+
+```text
+seed PUT -> {"status":200,"body":{"version":1,"hash":"0b2e96f8"}}
+== R1
+connector has Cup 1: true
+other client removed ep-1 -> 200; then this browser cleared its brief
+R1 RESULT: storage BRIEF CAME BACK (Cup 1); connector Cup 1
+R1 link traffic: ["base_version+episodes+currentEpisodeId+contest:Cup 1",200,"base_version+episodes+currentEpisodeId+contest:NULL",409,"base_version+episodes+order+currentEpisodeId+bible:-",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200]
+reset -> 200
+== R2
+connector has Cup 2: true
+other client removed ep-1 -> 200; then this browser cleared its brief
+R2 RESULT: storage BRIEF CAME BACK (Cup 2); connector Cup 2
+R2 link traffic: ["base_version+episodes+currentEpisodeId+contest:Cup 2",200,"base_version+episodes+currentEpisodeId+contest:NULL",409,"base_version+episodes+order+currentEpisodeId+bible:-",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200]
+reset -> 200
+== R3
+connector has Cup 3: true
+other client removed ep-1 -> 200; then this browser cleared its brief
+R3 RESULT: storage BRIEF CAME BACK (Cup 3); connector Cup 3
+R3 link traffic: ["base_version+episodes+currentEpisodeId+contest:Cup 3",200,"base_version+episodes+currentEpisodeId+contest:NULL",409,"base_version+episodes+order+currentEpisodeId+bible:-",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200]
+reset -> 200
+done; temp folder removed C:\Users\alima\AppData\Local\Temp\wl-fix-c3-data-we4d7g
+```
+
+After the fix, at 846e9da (`node resurrect.mjs C:\Users\alima\Code\wl-contest3`), verbatim:
+
+```text
+seed PUT -> {"status":200,"body":{"version":1,"hash":"8300fd2a"}}
+== R1
+connector has Cup 1: true
+other client removed ep-1 -> 200; then this browser cleared its brief
+   3ms v3 conn=Cup 1 storage=null ep-1=false
+   307ms v3 conn=Cup 1 storage=null ep-1=false
+   620ms v4 conn=Cup 1 storage=null ep-1=true
+   932ms v4 conn=Cup 1 storage=null ep-1=true
+   1245ms v4 conn=Cup 1 storage=null ep-1=true
+   1552ms v5 conn=null storage=null ep-1=true
+   1855ms v5 conn=null storage=null ep-1=true
+   2167ms v5 conn=null storage=null ep-1=true
+   2482ms v5 conn=null storage=null ep-1=true
+   2793ms v6 conn=null storage=null ep-1=true
+   3104ms v6 conn=null storage=null ep-1=true
+   3422ms v6 conn=null storage=null ep-1=true
+   3728ms v7 conn=null storage=null ep-1=true
+   4042ms v7 conn=null storage=null ep-1=true
+R1 RESULT: storage null (clear held); connector null
+R1 link traffic: ["base_version+episodes+currentEpisodeId+contest:Cup 1",200,"base_version+episodes+currentEpisodeId+contest:NULL",409,"base_version+episodes+order+currentEpisodeId+bible:-",200,"base_version+episodes+order+currentEpisodeId+contest:NULL",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200]
+reset -> 200
+== R2
+connector has Cup 2: true
+other client removed ep-1 -> 200; then this browser cleared its brief
+   2ms v10 conn=Cup 2 storage=null ep-1=false
+   306ms v10 conn=Cup 2 storage=null ep-1=false
+   619ms v11 conn=Cup 2 storage=null ep-1=true
+   928ms v11 conn=Cup 2 storage=null ep-1=true
+   1241ms v11 conn=Cup 2 storage=null ep-1=true
+   1555ms v12 conn=null storage=null ep-1=true
+   1867ms v12 conn=null storage=null ep-1=true
+   2178ms v12 conn=null storage=null ep-1=true
+   2489ms v12 conn=null storage=null ep-1=true
+   2802ms v13 conn=null storage=null ep-1=true
+   3111ms v13 conn=null storage=null ep-1=true
+   3425ms v13 conn=null storage=null ep-1=true
+   3735ms v14 conn=null storage=null ep-1=true
+   4045ms v14 conn=null storage=null ep-1=true
+R2 RESULT: storage null (clear held); connector null
+R2 link traffic: ["base_version+episodes+currentEpisodeId+contest:Cup 2",200,"base_version+episodes+currentEpisodeId+contest:NULL",409,"base_version+episodes+order+currentEpisodeId+bible:-",200,"base_version+episodes+order+currentEpisodeId+contest:NULL",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200]
+reset -> 200
+== R3
+connector has Cup 3: true
+other client removed ep-1 -> 200; then this browser cleared its brief
+   2ms v17 conn=Cup 3 storage=null ep-1=false
+   309ms v17 conn=Cup 3 storage=null ep-1=false
+   622ms v18 conn=Cup 3 storage=null ep-1=true
+   930ms v18 conn=Cup 3 storage=null ep-1=true
+   1241ms v18 conn=Cup 3 storage=null ep-1=true
+   1551ms v19 conn=null storage=null ep-1=true
+   1863ms v19 conn=null storage=null ep-1=true
+   2177ms v19 conn=null storage=null ep-1=true
+   2485ms v19 conn=null storage=null ep-1=true
+   2799ms v20 conn=null storage=null ep-1=true
+   3111ms v20 conn=null storage=null ep-1=true
+   3423ms v20 conn=null storage=null ep-1=true
+   3734ms v21 conn=null storage=null ep-1=true
+   4044ms v21 conn=null storage=null ep-1=true
+R3 RESULT: storage null (clear held); connector null
+R3 link traffic: ["base_version+episodes+currentEpisodeId+contest:Cup 3",200,"base_version+episodes+currentEpisodeId+contest:NULL",409,"base_version+episodes+order+currentEpisodeId+bible:-",200,"base_version+episodes+order+currentEpisodeId+contest:NULL",200,"base_version+episodes+order+currentEpisodeId:-",200,"base_version+episodes+order+currentEpisodeId:-",200]
+reset -> 200
+done; temp folder removed C:\Users\alima\AppData\Local\Temp\wl-fix-c3-data-lZD0nN
+```
+
+What it shows: the clear's PUT met a 409 (the open episode was gone), the reconnect sent the episode back without the
+brief, and the next turn sent `contest: null` (the fourth PUT) instead of taking the connector's brief. In all three
+runs storage stayed null and the connector ended with contest null. The later `episodes+order` PUTs are the link's
+episode sync after the remove and appear before the fix too; they carry no `contest`.
+
+## Review re-run, M2, 2026-12-13: a refused brief no longer blocks the link
+
+Scenario E of the reviewer's `review.mjs`, adapted into `C:\Users\alima\AppData\Local\Temp\wl-fix-c3\e-drift.mjs`
+(static server 3232, connector 4842, fresh temp folder removed at the end) with one addition: after the two text
+changes it opens the first idea card and generates its outline, a plan change the link sends. The connector is a copy
+of this branch's `mcp/` and `app/lib/` at 846e9da under `C:\Users\alima\AppData\Local\Temp\wl-fix-c3\drift\`, with one
+line added to its `validateBrief` that refuses genre Drama (as the reviewer's drift copy did); the browser's brief has
+genre Drama, which the browser accepts. Command: `node e-drift.mjs C:\Users\alima\Code\wl-contest3
+C:\Users\alima\AppData\Local\Temp\wl-fix-c3\drift`. Output, verbatim:
+
+```text
+connector: drift copy C:\Users\alima\AppData\Local\Temp\wl-fix-c3\drift\mcp\storyline-mcp.mjs  STORYLINE_DATA=C:\Users\alima\AppData\Local\Temp\wl-fix-c3-data-F21sYC  STORYLINE_PORT=4842
+seed PUT -> {"status":200,"body":{"version":1,"hash":"45a39b46"}}
+E PUTs: 4; with contest: 1; with plan: 1; statuses: [400,200,200,200]
+E PUT log: ["base_version+episodes+currentEpisodeId+contest contest:Harbour Lights Open/Drama","base_version+episodes+currentEpisodeId","base_version+episodes+currentEpisodeId","base_version+episodes+currentEpisodeId plan:The Point of No Return"]
+E toasts: ["Assistant linked.","The contest brief was not saved. DRIFT: a newer connector refuses Drama."]
+E words reached connector: one true, two true; plan reached connector: "The Point of No Return"; connector contest null; text "Mara walks the pier. Drift words two."
+E sync record contestNo: Drama
+OK   statuses: the brief refused with 400 once, every other PUT 200
+OK   the connector's message shown once as a toast
+OK   words and a plan change reach the connector; the refused brief does not
+OK   no page errors []
+all OK; temp folder removed C:\Users\alima\AppData\Local\Temp\wl-fix-c3-data-F21sYC
+```
+
+What it shows: the brief went once and was refused (400); the toast carried the connector's message once; the link
+recorded the refused brief (`contestNo`) and every later PUT, the two text changes and the plan, went without
+`contest` and landed (200).

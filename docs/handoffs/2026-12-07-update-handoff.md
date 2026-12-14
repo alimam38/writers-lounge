@@ -19,7 +19,7 @@ sources:
   - code: package.json
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: c90945f
+verified_at: 846e9da
 ---
 
 # Handoff: 7 December 2026 update (PRs 11 and 12)
@@ -81,7 +81,7 @@ No connector or studio code changed in this PR.
     `openOnRefusal`, `mergeEpisodesFromConnector`, `linkUrlFrom`), tested in `test:series`.
   - `app/assistant-link.js`: the link syncs every episode by id with a per-episode fingerprint kept in
     `storyline-link-sync`. A reader notices that an older connector is refused with a notice
-    (`app/assistant-link.js:296`).
+    (`app/assistant-link.js:302`).
   - `app/create/episode/page.jsx`: the draft-request card shows only in the episode it names; the others say which
     episode the request is waiting in, and a new request names the open episode (`episodeId`).
   - `app/seriesmap.jsx` and `app/lib/seriesmap.mjs`: Episode 1 is no longer pinned; every episode can move or be

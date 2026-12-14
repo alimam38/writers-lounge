@@ -14,7 +14,7 @@ sources:
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: c90945f
+verified_at: 846e9da
 ---
 
 # Contest Brief through the connector (contest pipeline, step 2)
@@ -60,9 +60,9 @@ card) is in PRs #16 and #21; concept page `docs/concepts/contest-brief.md`. Deci
 | `mcp/series-file.mjs` | Header comment: `contest?` |
 | `mcp/test.mjs` | Tool list (15), the tool's schema, the INSTRUCTIONS rule, a sixth connector with 13 contest checks |
 | `mcp/README.md` | The tool, the `contest` field, the hash, the check count |
-| `app/assistant-link.js` | `contestJ` in the sync record; `pullContest` on connect, on a read and on a 409; the send in `step` |
-| `app/lib/link-merge.mjs` | `sendableContest`, `connectorContest`, `contestAction` |
-| `app/lib/series-doc.test.mjs` | 11 link-rule checks |
+| `app/assistant-link.js` | `contestJ` and (review fix) `contestNo` in the sync record; `pullContest` on connect, on a read and on a 409; the send in `step`; (review fixes) the record kept on a reconnect for a missing open episode, a refused brief recorded and reported |
+| `app/lib/link-merge.mjs` | `sendableContest` (review fix: `{ refused }`), `connectorContest`, `contestAction`; (review fixes) `contestHadOnConnect`, `contestRefusal` |
+| `app/lib/series-doc.test.mjs` | 11 link-rule checks, plus 5 for the review fixes |
 | `app/lib/contest.mjs`, `contest.test.mjs` | `COWRITER_FIELDS`, `briefForCoWriter`; `RATING_SENTENCE` and `SECTION_WORDS` exported; 4 checks |
 | `app/lib/prompts.mjs`, `prompts.test.mjs` | New: `fillPrompt`, `promptValues`, `templateVariables`; `npm run test:prompts` |
 | `prompts/premise.md` | New prompt file |
@@ -81,6 +81,20 @@ card) is in PRs #16 and #21; concept page `docs/concepts/contest-brief.md`. Deci
 - **Restore leaves the brief** (as it leaves the ledger); an older brief comes back only by hand or from a browser
   backup.
 
+## Known limits
+
+- **The hook paths are covered by live rehearsal only; the pure rules by unit tests.** `contestAction`,
+  `sendableContest`, `connectorContest`, `contestHadOnConnect` and `contestRefusal` are tested in `npm run test:series`.
+  The wiring in `app/assistant-link.js` (when `pullContest` runs, when the record drops, the refusal path in `step`) has
+  no unit test; it was exercised by the browser rehearsals in `rehearsal.md`, including the two review re-runs.
+- **"Went back" is seen only while the page is polling.** The link compares versions in memory; a connector file that
+  went back while this page was closed or the link was down is not detected on the next connect, so the record is kept
+  then. This is the same for the ledger's record and is unchanged by this step.
+- **The ledger's record still drops on a reconnect for a missing open episode.** The review fix split the reason for
+  the brief only (owner's decision M1); the ledger's rule (`s.version === 0 || pre` in `connect`) is as it was.
+- **A refused brief stays refused until it changes.** If the connector is later updated and would accept that exact
+  brief, the link still holds it back until the writer edits it (any change sends it again).
+
 ## Verification
 
 Run on this branch at the rebased code commits (1ef259f, then c90945f for decision 6), 2026-12-13, Node v24.22.1. Gate output is quoted in the PR's Checks section.
@@ -96,3 +110,20 @@ Run on this branch at the rebased code commits (1ef259f, then c90945f for decisi
 | Mutation spot checks (connector) | Serving the stored brief (2 checks red), returning the full series on a refused restore (1), skipping `validateBrief` on PUT (8), leaving `contest` out of history entries (1), returning a schedule without `today` (1), leaving `contest` out of `CONTENT` (2): each turned checks red |
 | Live rehearsal | `rehearsal.md` beside this plan: PUT, GET unaltered, `get_contest_brief` over MCP stdio with no prizes, 400 on an invalid brief, null clears. Step 5 re-run after decision 6 (payload keys brief, summary, schedule, note) |
 | Browser rehearsal | `rehearsal.md`: save on `/create/contest/` reaches the connector through the linked editor tab; Clear sends null; a damaged brief is not sent and the words still go; a fresh profile takes the connector's brief |
+
+## Review
+
+An independent review of 4ec6638 returned CONDITIONAL. The owner's architect decisions, and what was done at 846e9da:
+
+| # | Finding | Fix |
+|---|---|---|
+| M1 | A cleared brief came back: `connect` dropped the brief's record whenever it was handed a series (`pre`), which includes the reconnect for "the open episode is missing on the connector" (the 409 path and the read path); `pullContest` then saw no brief and no record and took the connector's. | The reason is split: `connect(pre, { wentBack })`, with `wentBack` passed only from the read that finds the file went back (older version, or other content under the same version). The brief's record drops only then or at version 0 (`contestHadOnConnect`). The ledger's rule is unchanged. Re-run: `rehearsal.md`, "Review re-run, M1". |
+| M2 | A brief the connector refuses blocked the link: every send carried it, every send got 400, nothing else reached the connector. | On a 400 whose error starts "The contest brief was not saved" (`contestRefusal`), the link records that brief as refused (`contestNo` in `storyline-link-sync`), shows the connector's message once (the link's toast), and the next turn sends the rest without `contest`; `sendableContest(raw, { refused })` treats that exact brief as not sendable until it changes. Re-run: `rehearsal.md`, "Review re-run, M2". |
+| L1 | 0004 said two profiles "keep the later save"; the later link wins. | Dated correction under 0004's Status; the Consequences bullet reworded; the concept page says it too. |
+| L2 | A comment in `app/assistant-link.js` said a refused take is retried "on the next read", but a read pulls the brief only when the version changes. | The comment now says the take is tried again at the next pull: a read with a new version, a 409, or a reconnect. |
+| L3 | Hook paths have no unit tests. | Stated under Known limits above. |
+| - | The diff added one em dash (`app/lib/prompts.test.mjs`, inside the check that asserts no em dash). | Written as a unicode escape; the diff adds none. |
+
+Gates at 846e9da: the sixteen `test:*` suites 0 failed (`test:series` 103, was 98; the others unchanged), `npm run
+build` exit 0. Mutation spot checks on the new rules: ignoring `refused` in `sendableContest` (2 checks red), always
+dropping the record in `contestHadOnConnect` (1), accepting any 400 error in `contestRefusal` (1).

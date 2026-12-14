@@ -9,7 +9,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: c90945f
+verified_at: 846e9da
 ---
 
 # Recovering your writing
