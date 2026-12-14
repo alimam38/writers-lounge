@@ -26,7 +26,8 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 - [[0001-rule-of-truth-for-series-data]] -- which copy of the series is the record (browser or connector), backups as the recovery path, and RESTORE for connector restores. Index: docs/decisions/README.md.
 - [[0002-publish-gate-ledger]] -- the episode ledger (STATE tab) as an additive series field that rides the version and hash, outside restore, and what a rebuilt connector file loses.
 - [[0003-ledger-row-cap]] -- the ledger's row cap: 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses, the browser holds.
-- [[0005-ledger-restore-part]] -- the ledger as a seventh restore part, restored only when named: rows naming episodes the restore leaves out, or over the caps, are dropped and counted. (0004 is on another branch.)
+- [[0004-contest-brief-through-the-connector]] -- the Contest Brief as an optional top-level connector field sent over the link; the browser is its author; the connector strips prizes from anything the co-writer reads.
+- [[0005-ledger-restore-part]] -- the ledger as a seventh restore part, restored only when named: rows naming episodes the restore leaves out, or over the caps, are dropped and counted.
 - [[README]] -- the decisions folder index: what a decision record is, and the table of records with their status.
 
 ## reference

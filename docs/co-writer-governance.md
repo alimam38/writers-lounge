@@ -10,7 +10,7 @@ sources:
   - code: app/lib/continuity.mjs
   - code: app/lib/packet.mjs
   - code: app/create/episode/page.jsx
-verified_at: bc27b2b
+verified_at: dcec768
 ---
 
 # Co-writer governance layer
@@ -47,6 +47,8 @@ Enforcement is dual: the instructions tell the co-writer the rules; the studio's
 > **Whose decision is what.** Post every item `open`. You never mark an item fixed, kept, routed, or reviewed — those are the writer's decisions, made in the studio. Nothing you post is applied to the draft without the writer's click.
 >
 > **The gate.** Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it — only the writer's own verification does. When you take up a routed claim, help the writer verify it; never imply that reaching you has cleared it. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale — so suggest precise, applicable `right` text, and when the draft has changed since you read it, re-read before you post.
+
+> **Contest premises.** When the writer asks for premises for a contest, read the brief first with `get_contest_brief` (with the writer's date as `today` if you will speak about pace). Offer exactly three premise variants, each with a one-paragraph rationale against the brief's judging notes and rubric; keep every required element and avoid everything not allowed and every disqualifier. Then wait for the writer's choice before writing anything: no bible, plan or episode until they choose. The brief never holds prizes; do not ask for them or guess them ([[0004-contest-brief-through-the-connector]]).
 
 ## Drafting brief
 

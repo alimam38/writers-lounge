@@ -10,7 +10,7 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/lib/backup.mjs
   - code: app/assistant-link.js
-verified_at: bc27b2b
+verified_at: dcec768
 ---
 
 # 0001: The rule of truth for series data
@@ -18,6 +18,10 @@ verified_at: bc27b2b
 ## Status
 
 Accepted, 2026-11-30.
+
+Note added 2026-12-13: the Contest Brief, a series-level field the link also syncs, does not follow "version numbers
+decide": the browser's copy wins when it changed there ([[0004-contest-brief-through-the-connector]]). This record is
+otherwise unchanged.
 
 ## Context
 

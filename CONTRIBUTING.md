@@ -14,7 +14,7 @@ sources:
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
   - ext: https://github.com/alimam38/writers-lounge/pull/14
-verified_at: 0c8a378
+verified_at: dcec768
 ---
 
 # How the development and engineering teams work together

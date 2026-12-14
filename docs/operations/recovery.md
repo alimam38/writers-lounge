@@ -9,7 +9,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: bc27b2b
+verified_at: dcec768
 ---
 
 # Recovering your writing
@@ -21,6 +21,7 @@ Claude (the assistant attached to Storyline); type them as shown, with your own 
 > ⚠️ **A restore brings back the ledger only when you name it.** Character and power state and open threads (the
 > STATE tab, `ledger`) are a restore part since [[0005-ledger-restore-part]], but not a default one: "Dry-run a restore
 > from snapshot 2026-11-29." leaves them as they are. Say "the ledger" to bring them back (scenario 8).
+> The contest brief (`contest`) is never restored: only the studio writes it.
 
 Why the studio works this way (which copy wins, and when) is in
 `docs/decisions/0001-rule-of-truth-for-series-data.md`; the rule itself is in [[running]], "Where your writing lives".
@@ -41,7 +42,7 @@ your series (`mcp/storyline-mcp.mjs`).
 
 | File | What it is | What writes it, and when | How long it is kept |
 |---|---|---|---|
-| `series.json` | Your series as the connector holds it now: every episode (its text, title, plan and co-writer review) and which one is current, the storyboard, the story bible, the ledger (character and power state and open threads), the open draft request, and inside it `history`, the last 20 earlier versions (each a copy of the whole series) | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
+| `series.json` | Your series as the connector holds it now: every episode (its text, title, plan and co-writer review) and which one is current, the storyboard, the story bible, the ledger (character and power state and open threads), the contest brief, the open draft request, and inside it `history`, the last 20 earlier versions (each a copy of the whole series) | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
 | `series.bak` | `series.json` as it was just before the latest save | Copied before every save | Until the next save replaces it (one copy only) |
 | `snapshots/series-YYYY-MM-DD.json` | `series.json` as it was before the first save of that day (this computer's date) | Copied at the first save of each day | The newest 14 are kept; older ones are deleted at the next day's first save |
 | `series.corrupt-<time>.json` | A `series.json` that was damaged (failed to parse as a series), moved aside untouched; never directly restorable (see scenario 3) | The connector, the moment it finds the damage; it then starts a blank series | Never deleted by the connector; delete it yourself once you are sure |
