@@ -111,8 +111,8 @@ or absent restores an empty ledger (a series that never had one is keyless in ev
 backup are left out and counted instead of refusing the part. `test:mcp` 172, `test:packet` 52; with `test:clipboard`
 (PR #25), fifteen suites, 1013 checks.
 
-Then, on branch `feat/contest-brief-connector` (dcec768, not yet merged): the connector's fifteenth tool,
-`get_contest_brief`, and the `contest` field over the link ([[0004-contest-brief-through-the-connector]]); a fifteenth
+Then, on branch `feat/contest-brief-connector` (1ef259f, not yet merged): the connector's fifteenth tool,
+`get_contest_brief` (no published counts: the connector holds no publish status), and the `contest` field over the link ([[0004-contest-brief-through-the-connector]]); a sixteenth
 suite, `test:prompts` (31). `test:mcp` 171, `test:series` 98, `test:contest` 68; the others unchanged.
 
 ## 7 December snapshot (state at 50dfd6c)

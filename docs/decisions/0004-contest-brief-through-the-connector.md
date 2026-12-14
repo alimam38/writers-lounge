@@ -10,7 +10,7 @@ sources:
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: dcec768
+verified_at: 1ef259f
 ---
 
 # 0004: The Contest Brief crosses to the connector over the link, without its prizes
@@ -69,8 +69,11 @@ Bad, accepted:
   brief saved on `/create/contest/` with no editor open goes across the next time one links.
 - **A restore cannot bring an older brief back**, as with the ledger: it survives in `series.bak`, the snapshots and
   the history entries only as JSON. The browser's backup holds `storyline-contest`.
-- **The connector holds no publish status** (it stays in the studio), so `get_contest_brief` counts 0 published words
-  and episodes and its note says so; its schedule plans from nothing published.
+- **Progress is not on the connector.** The connector holds no publish status (it stays in the studio), so
+  `get_contest_brief` returns no published counts, and its schedule is worked out from a standing start (0 words, 0
+  episodes) with a fixed note saying so. The owner took this over sending counts that would always read 0. The
+  co-writer cannot see pace against what is published; the dashboard card is the place for that. Sending progress
+  over the link is a later step (roadmap row 9).
 - **Last writer wins between browsers.** Two profiles editing the brief at once keep the later save; there is no
   merge and no copy of the other.
 - A connector file rebuilt, restored or edited by hand drops the link's record: a browser with a brief sends it again;

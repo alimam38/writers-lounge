@@ -14,7 +14,7 @@ sources:
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: dcec768
+verified_at: 1ef259f
 ---
 
 # Contest Brief through the connector (contest pipeline, step 2)
@@ -32,10 +32,11 @@ card) is in PRs #16 and #21; concept page `docs/concepts/contest-brief.md`. Deci
 | # | Decision |
 |---|---|
 | 1 | Transport follows the ledger: the editor link PUTs the brief as a `contest` field; the connector checks it with `validateBrief` (400 "The contest brief was not saved. ..."; `null` clears) and stores it as top-level `contest` in `series.json`, in `CONTENT`, in history entries and in the GET payload. The browser is the author; the browser copy always wins; a browser with none takes the connector's on link connect. |
-| 2 | New read-only tool `get_contest_brief` (15th): the brief without `prizes` (stripped server-side), `summary` (`briefSummary`), `schedule` (`planSchedule`) only when `today` is passed, `publishedWords` and `publishedEpisodes` from the connector's episodes with status published. No brief: `{ brief: null, note }`. |
+| 2 | New read-only tool `get_contest_brief` (15th): the brief without `prizes` (stripped server-side), `summary` (`briefSummary`), `schedule` (`planSchedule`) only when `today` is passed. No brief: `{ brief: null, note }`. As first built it also returned `publishedWords` and `publishedEpisodes` from the connector's episodes with status published; see decision 6. |
 | 3 | `prompts/premise.md` with the brief's variables (not prizes): three variants, a rationale each against the judging criteria, then wait. `fillPrompt(template, brief)` substitutes, joins lists with `joinList`, refuses `{{prizes}}` and reports unknown variables. |
 | 4 | One INSTRUCTIONS rule: for contest premises call `get_contest_brief`, offer exactly three variants with rationale, wait for the choice. |
 | 5 | Docs: `mcp/README.md`, `mcp/series-file.mjs` header, `CLAUDE.md` and `AGENTS.md` (14 to 15 tools, the key "sent over the link"). |
+| 6 | (Owner's architect decision, after the build and the rehearsal.) `get_contest_brief` returns no `publishedWords` or `publishedEpisodes`: the connector never learns publish status, so they were always 0. The schedule, when `today` is passed, is computed with 0 words and 0 episodes, and the payload carries the fixed `note` "Schedule from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card." Sending progress over the link is a later step (roadmap row 9). |
 
 ## Choices made in the build (the brief left them open)
 
@@ -47,7 +48,7 @@ card) is in PRs #16 and #21; concept page `docs/concepts/contest-brief.md`. Deci
 | D | `get_contest_brief` builds its brief from a list of fields (`COWRITER_FIELDS`) rather than deleting `prizes`. | A field added to the brief later (say a prize note) would otherwise reach the co-writer silently. |
 | E | A restore refused on an old version returned the whole series, brief included, to the co-writer as `structuredContent`; it now returns the brief without prizes too. | Found while checking every path a brief can reach the co-writer; it would have leaked prizes. |
 | F | With no brief, the content hash is computed as before the brief existed. | Adding a key to `CONTENT` would change every file's hash once on update and make every linked editor reconnect with a "changed outside the studio" notice. |
-| G | `get_contest_brief` adds a `note` when no connector episode carries a publish status, saying the counts read 0. | See risks: the connector holds no status, so decision 2's counts are always 0 today. |
+| G | Replaced by decision 6. The first build added a `note` when no connector episode carried a publish status, saying the counts read 0. | The connector holds no status, so the counts were always 0; they and that note are gone. |
 | H | `fillPrompt` writes an empty list as "none listed" and no checklist as "no rubric checklist"; `{{contentRating}}` is the summary's rating sentence; `{{wordTarget}}` is the number with separators. | A blank in a prompt reads as an instruction to invent. |
 | I | Link rules live in `app/lib/link-merge.mjs` and are tested in `npm run test:series`, beside the other link rules; `fillPrompt` has its own script, `npm run test:prompts`. | One new script, not two. |
 
@@ -69,12 +70,11 @@ card) is in PRs #16 and #21; concept page `docs/concepts/contest-brief.md`. Deci
 
 ## Risks
 
-- **Published counts are always 0 (disagreement with decision 2, for the owner).** The connector's episodes hold no
-  publish status: `mcp/series-file.mjs` says "Status stays in the browser", `episodeList` writes `status: "unknown"`,
-  and the link sends only id, title, text and plan. The tool counts episodes whose status is published, as asked, so
-  it reads 0 until status crosses the link, and its note says so. Two ways to fix it, neither taken here: send each
-  episode's status over the link (a change to what the connector stores), or have the browser send its published
-  words and episodes with the brief.
+- **The co-writer cannot see progress (settled by decision 6).** The connector's episodes hold no publish status:
+  `mcp/series-file.mjs` says "Status stays in the browser", `episodeList` writes `status: "unknown"`, and the link
+  sends only id, title, text and plan. So the tool returns no published counts and plans from a standing start, with a
+  fixed note. Sending progress over the link (each episode's status, or the browser's published words and episodes
+  with the brief) is a later step, roadmap row 9, and not taken here.
 - **The brief crosses only with an editor tab open and linked** (choice C).
 - **Last writer wins between browsers; a rebuilt or hand-edited connector file drops the record** (decision 0004,
   Consequences).
@@ -83,7 +83,7 @@ card) is in PRs #16 and #21; concept page `docs/concepts/contest-brief.md`. Deci
 
 ## Verification
 
-Run on this branch at dcec768, 2026-12-13, Node v24.22.1. Gate output is quoted in the PR's Checks section.
+Run on this branch at the rebased code commits (1ef259f, then c90945f for decision 6), 2026-12-13, Node v24.22.1. Gate output is quoted in the PR's Checks section.
 
 | Check | Result |
 |---|---|
@@ -94,5 +94,5 @@ Run on this branch at dcec768, 2026-12-13, Node v24.22.1. Gate output is quoted 
 | Every other `test:*` script | unchanged counts, 0 failed |
 | `npm run build` | exit 0 |
 | Mutation spot checks (connector) | Serving the stored brief (2 checks red), returning the full series on a refused restore (1), skipping `validateBrief` on PUT (8), leaving `contest` out of history entries (1), returning a schedule without `today` (1), leaving `contest` out of `CONTENT` (2): each turned checks red |
-| Live rehearsal | `rehearsal.md` beside this plan: PUT, GET unaltered, `get_contest_brief` over MCP stdio with no prizes, 400 on an invalid brief, null clears |
+| Live rehearsal | `rehearsal.md` beside this plan: PUT, GET unaltered, `get_contest_brief` over MCP stdio with no prizes, 400 on an invalid brief, null clears. Step 5 re-run after decision 6 (payload keys brief, summary, schedule, note) |
 | Browser rehearsal | `rehearsal.md`: save on `/create/contest/` reaches the connector through the linked editor tab; Clear sends null; a damaged brief is not sent and the words still go; a fresh profile takes the connector's brief |

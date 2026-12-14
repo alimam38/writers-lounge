@@ -243,12 +243,12 @@ Append-only. Newest entries at the bottom.
   `HANDOFF.md`, [[running]], `AGENTS.md`, `CLAUDE.md`, the engineering brief, and the rehearsal record (the review's
   keyless script re-run live, a dated addition).
 
-## [2026-12-13] grow | contest brief through the connector, step 2 (branch `feat/contest-brief-connector`, code at dcec768)
+## [2026-12-13] grow | contest brief through the connector, step 2 (branch `feat/contest-brief-connector`, code at 1ef259f)
 
-- Code (dcec768): the editor link PUTs `storyline-contest` as `contest`; the connector checks it with `validateBrief`
+- Code (1ef259f): the editor link PUTs `storyline-contest` as `contest`; the connector checks it with `validateBrief`
   (400 "The contest brief was not saved. ..."; `null` clears), keeps it in `series.json`, `CONTENT`, history entries
   and the GET body, and never writes it; restore leaves it. New read-only tool `get_contest_brief` (15th) built from
-  `COWRITER_FIELDS` (no prizes), with `summary`, published counts and `schedule` only when `today` is passed. A restore
+  `COWRITER_FIELDS` (no prizes), with `summary` and `schedule` only when `today` is passed. A restore
   refused on an old version now returns the brief without prizes too. INSTRUCTIONS gain the three-premise rule.
   `prompts/premise.md` and `app/lib/prompts.mjs` (`npm run test:prompts`). Link rule `contestAction` in
   `app/lib/link-merge.mjs` (tested in `test:series`).
@@ -260,9 +260,15 @@ Append-only. Newest entries at the bottom.
   [[co-writer-governance]] (the premise rule in the authored instructions), [[engineering-brief-2026-12-07]] (one
   dated paragraph), `HANDOFF.md` (15 actions, test rows, open item 4), `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`,
   `mcp/README.md`, the change table in `docs/CLAUDE.md`. Every page citing the changed code was read against the
-  dcec768 diff; line cites into `mcp/storyline-mcp.mjs`, `app/assistant-link.js` and `package.json` moved; verified_at
-  moved to dcec768.
-- Counts at dcec768: `test:mcp` 157 to 171, `test:series` 87 to 98, `test:contest` 64 to 68, `test:prompts` 31 (new);
-  fifteen suites, 1,043 checks.
-- Open for the owner: the connector holds no publish status, so `get_contest_brief`'s published counts read 0 (plan,
-  Risks).
+  1ef259f diff; line cites into `mcp/storyline-mcp.mjs`, `app/assistant-link.js` and `package.json` moved; verified_at
+  moved to 1ef259f.
+- Owner's decision after the build (code: "get_contest_brief: no published counts; schedule from a standing start"):
+  the connector never learns publish status, so `publishedWords` and `publishedEpisodes` (always 0) and their note are
+  gone from the payload; the schedule is worked out with 0 words and 0 episodes and carries the fixed note "Schedule
+  from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card."
+  Plan (decision 6), [[0004-contest-brief-through-the-connector]] (consequences), [[contest-brief]], `mcp/README.md`
+  and the rehearsal record (a dated note; live step 5 re-run, payload keys brief, summary, schedule, note) updated.
+  Sending progress over the link is a later step (roadmap row 9). No check added or removed (the two that read the
+  counts now assert them absent).
+- Counts after the rebase on `main` at 6a089e8 (which brought `test:clipboard`, 14): `test:mcp` 157 to 171,
+  `test:series` 87 to 98, `test:contest` 64 to 68, `test:prompts` 31 (new); sixteen suites, 1,057 checks.

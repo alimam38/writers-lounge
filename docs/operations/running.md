@@ -24,7 +24,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: dcec768
+verified_at: 1ef259f
 ---
 
 # Running Storyline
@@ -396,7 +396,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 171 checks (quoted from the 2026-12-13 run at dcec768; one SKIP with no network is possible)
+npm run test:mcp      # 171 checks (quoted from the 2026-12-13 run at 1ef259f; one SKIP with no network is possible)
 npm run test:series   # 98 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
@@ -422,7 +422,7 @@ eval itself (`capture.mjs --dry-run` only checks plumbing).
 
 `.github/workflows/checks.yml` ("Checks") runs on every pull request and on every push to `main`, on
 `ubuntu-latest` with Node 22. Steps, in order: `npm ci`; one step that runs every `test:*` script it finds in
-`package.json` (fifteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
+`package.json` (sixteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
 an em dash under `app/`, `mcp/` or `scripts/`.
 
 - **docs-lint is advisory there** (`continue-on-error`): it exits 0 on `main` today (0 problems), but the step is

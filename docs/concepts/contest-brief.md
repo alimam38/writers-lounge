@@ -22,7 +22,7 @@ sources:
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: dcec768
+verified_at: 1ef259f
 ---
 
 # Contest Brief and the 100K scheduler
@@ -125,9 +125,9 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
   The rule (`contestAction`, `app/lib/link-merge.mjs`, tested in `npm run test:series`): the browser's copy wins when it
   changed since the link last had it; a browser with no brief and no record takes the connector's (a new profile); a
   brief changed only on the connector, by another browser, is taken.
-- **`get_contest_brief`** (read only): the brief without prizes, `summary` (`briefSummary`), `publishedWords` and
-  `publishedEpisodes`, and `schedule` (`planSchedule`) only when the co-writer passes `today`; `{ brief: null, note }`
-  with no brief.
+- **`get_contest_brief`** (read only): the brief without prizes, `summary` (`briefSummary`), and `schedule`
+  (`planSchedule`, from a standing start: 0 words, 0 episodes) with a fixed `note` only when the co-writer passes
+  `today`; `{ brief: null, note }` with no brief. It returns no published counts.
 - **The premise prompt.** `prompts/premise.md` asks for exactly three premise variants, each with a rationale against
   the judging notes and the rubric, and ends by waiting for the writer's choice. `fillPrompt` (`app/lib/prompts.mjs`,
   `npm run test:prompts`) fills its variables from a brief: `name`, `genre`, `requiredElements`, `forbiddenElements`,
@@ -140,9 +140,9 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
 > `validateBrief` in the browser is never sent (it would make the connector refuse the whole PUT, the writer's words
 > with it), and the connector's brief does not replace it either.
 
-> ⚠️ **The connector holds no publish status**, so `get_contest_brief` counts 0 published words and episodes and says
-> so in its `note`; its schedule plans from nothing published. The dashboard card, which reads the browser, is the
-> place for pace.
+> ⚠️ **The connector holds no publish status**, so `get_contest_brief` returns no published counts and its schedule
+> is worked out from a standing start (0 words, 0 episodes); the `note` beside the schedule says so. The dashboard
+> card, which reads the browser, is the place for pace; sending progress over the link is a later step (roadmap row 9).
 
 > ⚠️ **Prompt variables are a closed list.** `fillPrompt` refuses `{{prizes}}` by name and names any variable it does
 > not fill; a new variable needs a line in `promptValues` and in `PROMPT_VARIABLES`, and `npm run test:prompts` checks

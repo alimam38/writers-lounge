@@ -6,15 +6,33 @@ updated: 2026-12-13
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
-verified_at: dcec768
+verified_at: 1ef259f
 ---
 
 # Contest Brief through the connector, rehearsal record
 
-CONTRIBUTING rule 10. Both runs at dcec768 (clean tree; `out/` built from the same app code) on 2026-12-13, Node
+CONTRIBUTING rule 10. Both runs at 1ef259f (clean tree; `out/` built from the same app code) on 2026-12-13, Node
 v24.22.1, from scripts outside the repository (`C:\Users\alima\AppData\Local\Temp\wl-rehearsal\contest-live.mjs` and
 `contest-browser.mjs`). Neither touched `~/.storyline` or port 4723: each started its own connector on a fresh temp
 folder (ports 4791 and 4793) and removed the folder at the end. Output is verbatim.
+
+## Note, 2026-12-13: the payload shape changed after this rehearsal
+
+The two runs below were made at 1ef259f, when `get_contest_brief` still returned `publishedWords` and
+`publishedEpisodes` (always 0) and a note about them. The owner's later decision (plan, decision 6) removed both and
+changed the note: the schedule is now worked out from a standing start. The output below is the record of that run and
+is not edited. Only live step 5 was run again afterwards, with the same script (`contest-live.mjs`) and the same
+brief, on a fresh temp folder (port 4791), at the commit "get_contest_brief: no published counts; schedule from a
+standing start". Its output differs from the run below only in these lines, verbatim:
+
+```text
+   payload keys: brief, summary, schedule, note
+   publishedWords undefined, publishedEpisodes undefined
+   note: Schedule from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card.
+```
+
+Steps 1 to 4 and 6 to 9 gave the same output as below; the browser run is not affected (the editor link and the page
+never read these two fields).
 
 ## Live: connector over its link and MCP stdio
 
