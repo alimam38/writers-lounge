@@ -5,6 +5,8 @@ import { shotsFrom, clipsFrom, scriptText, mmss, wc } from "./lib/plan.mjs";
 
 export { shotsFrom, clipsFrom, mmss };
 import { Close } from "./icons";
+import { copyText } from "./clipboard";
+import { CopyDialog } from "./copy-dialog";
 
 function download(name, body, type) {
   const url = URL.createObjectURL(new Blob([body], { type }));
@@ -16,7 +18,8 @@ function download(name, body, type) {
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "episode";
 const TINTS = ["#3a2a1c", "#1c2a3a", "#2a1c3a", "#1c3a2c", "#3a1c24", "#2c2c2c"];
 
-export function VerticalCut({ text, title, answers, onClose, onNotice }) {
+export function VerticalCut({ text, title, answers, onClose, onNotice, onCopy }) {
+  const [copyFallback, setCopyFallback] = useState(null);
   const shots = useMemo(() => shotsFrom(text, answers), [text, answers]);
   const clips = useMemo(() => clipsFrom(shots), [shots]);
   const [sel, setSel] = useState(0); // index into shots
@@ -34,7 +37,14 @@ export function VerticalCut({ text, title, answers, onClose, onNotice }) {
     return () => window.removeEventListener("keydown", k);
   }, [onClose, shots.length]);
 
-  const copyList = () => navigator.clipboard?.writeText(scriptText(title, clips)).then(() => onNotice("Shot list copied."), () => onNotice("Couldn't copy."));
+  const copyList = async () => {
+    const script = scriptText(title, clips);
+    // The editor supplies the same copy path as its episode text; standalone use keeps the local fallback.
+    if (onCopy) { onCopy(script); return; }
+    const result = await copyText(script);
+    if (result.status === "copied") onNotice("Shot list copied.");
+    else setCopyFallback(result.text);
+  };
   const json = () => JSON.stringify({
     format: "storyline.vertical-cut/v1",
     note: "Plan only: timings are estimated from word counts at speaking pace; no video was generated.",
@@ -107,6 +117,7 @@ export function VerticalCut({ text, title, answers, onClose, onNotice }) {
           <button type="button" className="voice-primary" disabled={!shots.length} onClick={() => { download(`${slug(title)}-vertical-cut.json`, json(), "application/json"); onNotice("Saved as JSON for AI tools and connectors."); }}>Export for AI tools</button>
         </div>
       </footer>
+      {copyFallback !== null && <CopyDialog title="Copy your shot list" text={copyFallback} onClose={() => setCopyFallback(null)} />}
     </div>
   );
 }

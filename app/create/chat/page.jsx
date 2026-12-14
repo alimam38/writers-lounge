@@ -7,6 +7,8 @@ import { QUESTIONS, titleFrom, rememberChat, saveBoard, loadBoard, archiveBoard 
 import { KEYS, write } from "../../store";
 import { hasAnswers } from "../../lib/store-core.mjs";
 import { Storyboard } from "../../storyboard";
+import { copyText } from "../../clipboard";
+import { CopyDialog } from "../../copy-dialog";
 
 const NOT_SAVED = "This browser refused to save.";
 
@@ -31,6 +33,7 @@ export default function ChatPage() {
   const [tip, setTip] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [toast, setToast] = useState("");
+  const [copyFallback, setCopyFallback] = useState(null);
   const timer = useRef(null);
   const pending = useRef(null);
   const logRef = useRef(null);
@@ -131,7 +134,11 @@ export default function ChatPage() {
 
   const closeTip = () => { setTip(false); if (!write(KEYS.tipSeen, "1")) setToast(NOT_SAVED); };
   const toEpisode = () => { if (ready) window.location.href = "/create/episode/"; };
-  const copy = (text) => { navigator.clipboard?.writeText(text).then(() => setToast("Copied."), () => setToast("Couldn't copy.")); };
+  const copy = async (text) => {
+    const result = await copyText(text);
+    if (result.status === "copied") setToast("Copied.");
+    else setCopyFallback(result.text);
+  };
 
   useEffect(() => { if (answers.idea && !saveBoard({ answers, name })) setToast("This browser refused to save your storyboard."); }, [answers, name]);
 
@@ -224,6 +231,7 @@ export default function ChatPage() {
         )}
       </section>
 
+      {copyFallback !== null && <CopyDialog text={copyFallback} onClose={() => setCopyFallback(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );

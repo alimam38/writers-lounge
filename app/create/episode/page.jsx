@@ -20,6 +20,8 @@ import { EpisodeLedger } from "../../ledger";
 import { mergeLedgerIn } from "../../lib/packet.mjs";
 import { AddVoiceIntro, SelectVoice, VOICE_KEY } from "../../voice";
 import { VerticalCut } from "../../verticut";
+import { copyText } from "../../clipboard";
+import { CopyDialog } from "../../copy-dialog";
 
 const MIN_WORDS = 1000;
 const STEPS = [
@@ -441,6 +443,7 @@ export default function EpisodePage() {
   const [fullBoard, setFullBoard] = useState(false);
   const [menu, setMenu] = useState(false);
   const [toast, setToast] = useState("");
+  const [copyFallback, setCopyFallback] = useState(null);
   const [atBottom, setAtBottom] = useState(true);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1015,7 +1018,11 @@ export default function EpisodePage() {
   const busy = phase === "busy" || phase === "writing" || !ideasDone;
   const push = (...items) => setLog((l) => [...l, ...items]);
   const dropSteps = () => setLog((l) => l.filter((x) => x.kind !== "step"));
-  const copy = (t) => navigator.clipboard?.writeText(t).then(() => setToast("Copied."), () => setToast("Couldn't copy."));
+  const copy = async (t) => {
+    const result = await copyText(t);
+    if (result.status === "copied") setToast("Copied.");
+    else setCopyFallback(result.text);
+  };
   const rate = () => setToast("Thanks for the feedback.");
   const toChat = (t) => { setDraft(t); setTimeout(() => draftRef.current?.focus(), 0); };
   const ideaText = (i) => `${ideas[i].title}\n\nSetup: ${ideas[i].setup}\nStakes & Consequences: ${ideas[i].stakes}\nCliffhanger: ${ideas[i].cliff}`;
@@ -1464,7 +1471,8 @@ export default function EpisodePage() {
       {laser && <LaserIntro onDone={() => { setLaser(false); write(LASER_KEY, "1"); }} />}
       {voiceStep === "intro" && <AddVoiceIntro onContinue={() => setVoiceStep("select")} onBack={() => setVoiceStep(null)} />}
       {voiceStep === "select" && <SelectVoice excerpt={excerpt} tone={answers.tone || ""} onBack={() => setVoiceStep("intro")} onClose={() => setVoiceStep(null)} onConfirm={chooseVoice} onNotice={setToast} />}
-      {vcut && <VerticalCut text={text} title={title} answers={answers} onClose={() => setVcut(false)} onNotice={setToast} />}
+      {vcut && <VerticalCut text={text} title={title} answers={answers} onClose={() => setVcut(false)} onNotice={setToast} onCopy={copy} />}
+      {copyFallback !== null && <CopyDialog text={copyFallback} onClose={() => setCopyFallback(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );

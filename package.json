@@ -21,7 +21,8 @@
     "test:series": "node app/lib/series-doc.test.mjs",
     "test:contest": "node app/lib/contest.test.mjs",
     "test:schedule": "node app/lib/schedule.test.mjs",
-    "test:briefcard": "node app/lib/brief-card.test.mjs"
+    "test:briefcard": "node app/lib/brief-card.test.mjs",
+    "test:clipboard": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/clipboard.test.mjs"
   },
   "engines": {
     "node": ">=20"

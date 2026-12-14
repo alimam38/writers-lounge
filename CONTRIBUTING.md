@@ -39,7 +39,7 @@ latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`; running state: `HA
 
 ## What every pull request carries
 
-5. **A Checks section with fresh gate output, quoted, not summarised:** every `test:*` script in package.json (today fourteen), the build and docs-lint.
+5. **A Checks section with fresh gate output, quoted, not summarised:** every `test:*` script in package.json (today fifteen), the build and docs-lint.
 
    ```bash
    for s in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(k=>k.startsWith('test:')).join(' '))"); do npm run "$s" || break; done

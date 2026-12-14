@@ -179,3 +179,9 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-13] grow | GitHub checks workflow and PR template (branch `chore/ci-and-pr-template`, PR #24)
 
 - Added `.github/workflows/checks.yml` and `.github/pull_request_template.md`; documented in `operations/running.md` (section 4, "Checks on GitHub") and `CONTRIBUTING.md`; engineering brief recommendations 1 and 2 marked done; `HANDOFF.md` open item 11 and the CONTRIBUTING rule 5 reason updated. One step runs every `test:*` script in `package.json` (fourteen today) on Node 22.
+
+## [2026-12-13] grow | Clipboard copy and test:clipboard (branch `feat/clipboard-copy`)
+
+- The owner's finished clipboard work carried onto a branch by copy (main tree untouched): `app/clipboard.js` (`copyText`: clipboard, then the older copy command, then manual), `app/copy-dialog.jsx` (selected-text dialog), and the chat page, episode editor and vertical cut now share that path. Plan: `docs/plans/2026-12-13-clipboard-copy/plan.md`.
+- `app/lib/clipboard.test.mjs` rewritten from `node:test` into the house `PASS`/`FAIL` format (8 checks) and wired as `npm run test:clipboard`; three literal CSS values in the dialog rules swapped for `:root` tokens.
+- Suites are now fifteen, 991 checks. Updated: `HANDOFF.md` (copy-button row, test row, counts), `CONTRIBUTING.md` rule 5, `.github/pull_request_template.md`, `operations/running.md` (script table, section 4, CI paragraph), `AGENTS.md`, `CLAUDE.md`.
