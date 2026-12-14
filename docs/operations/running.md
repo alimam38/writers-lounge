@@ -406,7 +406,7 @@ npm run test:packet   # 51 checks on the episode packet, ledger shape, row caps 
 npm run test:contest  # 64 checks on the Contest Brief record and validator
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run test:briefcard # 60 checks on the dashboard Contest brief card and the contest page's form text
-npm run test:clipboard # 8 checks on the copy path (clipboard, old copy command, manual fallback)
+npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
 npm run build         # must exit 0
 ```
 

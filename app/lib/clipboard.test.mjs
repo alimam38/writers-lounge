@@ -11,19 +11,24 @@ const show = (v) => JSON.stringify(v);
 
 function browser({ clipboard, command = false } = {}) {
   const previous = { navigator: globalThis.navigator, document: globalThis.document };
+  const doc = {};
+  // The button the writer pressed: it holds focus until the helper box takes it, and should get it back.
+  const trigger = { focusCalls: 0, focus() { this.focusCalls++; doc.activeElement = this; } };
   const area = {
-    style: {}, value: "", readOnly: false,
+    style: {}, value: "", readOnly: false, removals: 0,
     setAttribute(name, value) { this[name] = value; },
-    focus() {}, select() { this.selected = true; }, setSelectionRange() {},
+    focus() { doc.activeElement = this; }, select() { this.selected = true; }, setSelectionRange() {},
+    remove() { this.removals++; this.parent = null; },
   };
-  Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: clipboard ? { clipboard } : {} });
-  Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: {
+  Object.assign(doc, {
+    activeElement: trigger,
     body: { appendChild(el) { el.parent = this; } },
     createElement(name) { assert.equal(name, "textarea"); return area; },
     execCommand(name) { assert.equal(name, "copy"); return command; },
-  } });
-  area.remove = () => { area.parent = null; };
-  return { area, restore() {
+  });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: clipboard ? { clipboard } : {} });
+  Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: doc });
+  return { area, trigger, doc, restore() {
     Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: previous.navigator });
     Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: previous.document });
   } };
@@ -58,11 +63,34 @@ try {
   }
   {
     const b = browser();
-    b.area.remove = () => {};
-    globalThis.document.execCommand = () => { throw new Error("blocked"); };
+    b.doc.execCommand = () => { throw new Error("blocked"); };
     try {
       const r = await copyText("keep me");
       check(show(r) === show({ status: "manual", text: "keep me" }), "returns manual text when the old command itself throws", show(r));
+      check(b.area.removals === 1 && b.area.parent === null, "the temporary text box is removed even when the old command throws", show({ removals: b.area.removals, parent: b.area.parent }));
+      check(b.doc.activeElement === b.trigger, "focus returns to the pressed button even when the old command throws", show({ focusCalls: b.trigger.focusCalls }));
+    } finally { b.restore(); }
+  }
+  {
+    const b = browser({ clipboard: { async writeText() { throw new Error("denied"); } }, command: true });
+    try {
+      const r = await copyText("second route");
+      check(show(r) === show({ status: "copied" }), "a refused clipboard write still copies through the old command", show(r));
+      check(b.area.removals === 1 && b.area.parent === null, "the temporary text box is removed after the second route", show({ removals: b.area.removals }));
+    } finally { b.restore(); }
+  }
+  {
+    const b = browser({ command: true });
+    try {
+      await copyText("focus check");
+      check(b.doc.activeElement === b.trigger && b.trigger.focusCalls === 1, "focus returns to the pressed button after the old command", show({ focusCalls: b.trigger.focusCalls }));
+    } finally { b.restore(); }
+  }
+  {
+    const b = browser({ clipboard: { async writeText() {} } });
+    try {
+      await copyText("clipboard route");
+      check(b.doc.activeElement === b.trigger && b.trigger.focusCalls === 0, "the clipboard route never moves focus", show({ focusCalls: b.trigger.focusCalls }));
     } finally { b.restore(); }
   }
 } catch (e) {

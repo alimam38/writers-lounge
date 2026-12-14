@@ -42,7 +42,7 @@ export function VerticalCut({ text, title, answers, onClose, onNotice, onCopy })
     // The editor supplies the same copy path as its episode text; standalone use keeps the local fallback.
     if (onCopy) { onCopy(script); return; }
     const result = await copyText(script);
-    if (result.status === "copied") onNotice("Shot list copied.");
+    if (result.status === "copied") onNotice("Copied.");
     else setCopyFallback(result.text);
   };
   const json = () => JSON.stringify({
@@ -117,7 +117,7 @@ export function VerticalCut({ text, title, answers, onClose, onNotice, onCopy })
           <button type="button" className="voice-primary" disabled={!shots.length} onClick={() => { download(`${slug(title)}-vertical-cut.json`, json(), "application/json"); onNotice("Saved as JSON for AI tools and connectors."); }}>Export for AI tools</button>
         </div>
       </footer>
-      {copyFallback !== null && <CopyDialog title="Copy your shot list" text={copyFallback} onClose={() => setCopyFallback(null)} />}
+      {copyFallback !== null && <CopyDialog text={copyFallback} onClose={() => setCopyFallback(null)} />}
     </div>
   );
 }

@@ -47,9 +47,9 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:contest` | Contest Brief record, validator and summary: 64 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
 | `test:briefcard` | Dashboard Contest brief card and the contest page's form text: 60 |
-| `test:clipboard` | Copy path (`copyText`): clipboard, old copy command, manual fallback: 8 |
+| `test:clipboard` | Copy path (`copyText`): clipboard, old copy command, manual fallback, focus return: 14 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fifteen); the counts above are from the 2026-12-13 run on branch `feat/clipboard-copy` (fifteen suites, 991 checks; the other fourteen unchanged from `main` at 5e014af). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fifteen); the counts above are from the 2026-12-13 run on branch `feat/clipboard-copy` (fifteen suites, 997 checks; the other fourteen unchanged from `main` at 5e014af). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 On GitHub (PR #24, not on `main` until it merges): the `Checks` workflow (`.github/workflows/checks.yml`) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
 
