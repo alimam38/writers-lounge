@@ -224,13 +224,27 @@ export function baseAfterSend(base, sent) {
 // The browser's brief as the link may send it, from the raw stored text: "null" for none, its JSON when validateBrief
 // passes, undefined when it is damaged or fails the check. An undefined brief is neither sent (the connector would
 // refuse the whole PUT, the writer's words with it) nor replaced by the connector's: it stays for the writer to fix.
-export function sendableContest(raw) {
+// refused: a brief (JSON text) the connector already refused with 400 (a connector whose check is stricter than this
+// browser's). That exact brief is treated the same way, so it is not sent again until the writer changes it.
+export function sendableContest(raw, { refused } = {}) {
   if (raw == null) return "null";
   let v;
   try { v = JSON.parse(raw); } catch { return undefined; }
   if (v === null) return "null";
-  return validateBrief(v).ok ? JSON.stringify(v) : undefined;
+  if (!validateBrief(v).ok) return undefined;
+  const text = JSON.stringify(v);
+  return typeof refused === "string" && text === refused ? undefined : text;
 }
+
+// The connector's message when it refused the brief in a PUT (400 "The contest brief was not saved. ..."), else null.
+export const contestRefusal = (status, body) =>
+  status === 400 && body && typeof body.error === "string" && body.error.startsWith("The contest brief was not saved") ? body.error : null;
+
+// The link's record of the connector's brief on connecting: dropped (undefined) only when the connector's file is not
+// the one the record describes: it starts blank (version 0) or went back (an older version, or other content under the
+// same version). A reconnect for any other reason (the open episode missing there, the link back after an error) keeps
+// it, so a brief cleared here still sends null instead of being taken back.
+export const contestHadOnConnect = (had, { version, wentBack }) => (version === 0 || wentBack ? undefined : had);
 
 // The connector's brief as JSON text, or undefined when its body has no contest field (a connector older than the
 // brief): the brief is then left alone both ways.
@@ -239,7 +253,7 @@ export const connectorContest = (body) => (body && typeof body === "object" && b
 // What the link does with the brief: "send" (the browser's goes across; "null" clears the connector's), "take" (the
 // connector's is written into this browser) or "none". mine and theirs as above; had is the connector's brief as this
 // browser last sent or took it (JSON text, or the link's unsent marker), undefined with no record (a first link, a new
-// browser profile, or a connector file that went back). The browser's copy wins whenever it changed since the record;
+// browser profile, or a connector file that went back: contestHadOnConnect). The browser's copy wins whenever it changed since the record;
 // with no record a brief here goes across and none here takes the connector's; a brief changed only on the connector
 // (another browser) is taken: last writer wins.
 export function contestAction({ mine, theirs, had }) {

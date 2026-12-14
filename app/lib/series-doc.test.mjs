@@ -8,7 +8,7 @@ import {
   openFromAddress, beforeLeave, crossTabChange,
 } from "./series-doc.mjs";
 import { KEYS, serialize, validate } from "./store-core.mjs";
-import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction } from "./link-merge.mjs";
+import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect } from "./link-merge.mjs";
 import { createBrief } from "./contest.mjs";
 
 let failed = 0;
@@ -348,6 +348,20 @@ try {
     check(act(B, B, undefined) === "none" && act("null", "null", "null") === "none" && act(B, B, B2) === "none", "the same brief on both sides: nothing to do");
     check(act(undefined, B2, B) === "none" && act(undefined, "null", undefined) === "none", "a brief here that fails the check is neither sent nor replaced");
     check(act(B, undefined, undefined) === "none" && act("null", undefined, B) === "none", "a connector with no contest field is left alone both ways");
+    // Review fix M1: a reconnect because the open episode is missing on the connector keeps the record, so a clear wins.
+    const keptHad = contestHadOnConnect(B, { version: 7, wentBack: false });
+    check(keptHad === B && act("null", B, keptHad) === "send",
+      "a reconnect for the open episode missing there keeps the brief's record: a brief cleared here sends null, it is not taken back", show(keptHad));
+    check(contestHadOnConnect(B, { version: 7, wentBack: true }) === undefined && contestHadOnConnect(B, { version: 0, wentBack: false }) === undefined
+      && act("null", B, contestHadOnConnect(B, { version: 0, wentBack: false })) === "take",
+      "the record is dropped only when the connector's file went back or starts blank (then no brief here takes the connector's)");
+    // Review fix M2: a brief the connector refused (a stricter check) is not sent again until it changes.
+    check(sendableContest(B2, { refused: B2 }) === undefined && sendableContest(B, { refused: B2 }) === B && sendableContest(null, { refused: B2 }) === "null" && sendableContest("null", { refused: "null" }) === "null",
+      "sendableContest: the exact brief the connector refused is not sendable; a changed brief, or no brief, is", show(sendableContest(B2, { refused: B2 })));
+    check(act(sendableContest(B2, { refused: B2 }), B, B) === "none", "a refused brief is neither sent nor replaced by the connector's");
+    check(contestRefusal(400, { error: "The contest brief was not saved. The contest needs a name." }) === "The contest brief was not saved. The contest needs a name."
+      && contestRefusal(400, { error: "Something else." }) === null && contestRefusal(409, { error: "The contest brief was not saved." }) === null && contestRefusal(400, null) === null,
+      "contestRefusal: only a 400 whose error starts with the connector's brief refusal");
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

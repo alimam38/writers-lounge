@@ -81,7 +81,7 @@ try {
   check(!premise.includes("{{") && !/prize|\$/i.test(premise), "prompts/premise.md fills with nothing left over and no prize", premise.slice(0, 200));
   check(/exactly three premise variants/.test(PREMISE) && /rationale/i.test(PREMISE) && /judging notes/.test(PREMISE), "it asks for exactly three variants, each with a rationale against the judging notes");
   check(/wait for their answer before you write anything else\.\s*$/.test(PREMISE), "it ends by waiting for the writer's choice");
-  check(!PREMISE.includes("—") && !premise.includes("—"), "no em dash in the prompt");
+  check(!PREMISE.includes("\u2014") && !premise.includes("\u2014"), "no em dash in the prompt");
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {
