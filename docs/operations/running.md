@@ -24,7 +24,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 00dad35
+verified_at: 4655378
 ---
 
 # Running Storyline
