@@ -9,7 +9,7 @@ sources:
   - code: app/lib/packet.mjs
   - code: app/assistant-link.js
   - code: app/create/episode/page.jsx
-verified_at: ce6468d
+verified_at: 1e2ddca
 ---
 
 # Ledger restore part rehearsals (2026-12-13, America/New_York)
