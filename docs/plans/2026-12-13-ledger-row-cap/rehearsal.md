@@ -7,9 +7,10 @@ sources:
   - code: app/lib/packet.mjs
   - code: app/ledger.jsx
   - code: app/assistant-link.js
+  - code: app/create/episode/page.jsx
   - code: mcp/storyline-mcp.mjs
   - code: scripts/serve.mjs
-verified_at: 7f4df59
+verified_at: 1ecc530
 ---
 
 # Ledger row cap rehearsals (2026-12-13, America/New_York)
@@ -17,7 +18,8 @@ verified_at: 7f4df59
 Rule 10 in `CONTRIBUTING.md`: a change on the connector or the editor link needs a live rehearsal and a browser
 rehearsal, with the outputs saved. Plan: [plan.md](plan.md); decision record: [[0003-ledger-row-cap]].
 
-Both ran on 2026-12-13 at about 18:45 EST, Windows 11, Node v24.22.1, against the worktree at 7f4df59 (branch
+The review-fix runs (two tabs, single-tab cases) are in the last section, against 1ecc530. The first two below
+ran on 2026-12-13 at about 18:45 EST, Windows 11, Node v24.22.1, against the worktree at 7f4df59 (branch
 `feat/ledger-row-cap`) after `npm run build`. The scripts live outside the repository, in
 `C:\Users\alima\AppData\Local\Temp\wl-rehearsal\` (`ledgercap-live.mjs`, `ledgercap-browser.mjs`), and were run from
 there with the worktree path as the argument. Each starts its own connector with `STORYLINE_DATA` set to a fresh temp
@@ -126,3 +128,114 @@ What it shows:
 - Screenshots in the same temp folder: `ledgercap-six.png`, `ledgercap-threads.png`, `ledgercap-held.png`.
 
 After both runs nothing listened on 3161, 4791 or 4792 (`netstat -ano`: only `TIME_WAIT` entries).
+
+## Review fixes: two tabs and the single-tab cases (2026-12-13, about 19:20 EST)
+
+The independent review (verdict CONDITIONAL) found that two linked tabs could lose a row held by a cap (finding F1;
+fixes in [plan.md](plan.md), decisions 7 to 10, and [[0003-ledger-row-cap]], "Review fixes"). Its scripts were
+copied out of the repository into `C:\Users\alima\AppData\Local\Temp\wl-ledgercap-fix\` (`twotabs.mjs`,
+`browser.mjs`), with the site moved to 127.0.0.1:3173 and 3174 and the connector to 4795 and 4796, each connector on
+a fresh data folder under that temp folder (the scripts leave it there). `browser.mjs` case A now expects the new Add
+note (F2). `twotabs.mjs` gains a mode: `ui` moves X with `selectOption` as the reviewer did; `forced` sets the select's
+value in the page and fires `change`, because the fix no longer offers the full episode by hand, and stands for a held
+row that arrives another way (a ledger stored before the cap, an episode the connector lacks). It also prints Tab 2's
+STATE tab before its reload: Tab 2 does not read the saved ledger by itself, so what it shows is its copy after the
+take. Windows 11, Node v24.22.1, Chrome headless through `playwright-core`, against `out/` built from 1ecc530. The
+owner's `~/.storyline` and port 4723 were not touched.
+
+Two tabs, `node twotabs.mjs C:/Users/alima/Code/wl-ledgercap forced`:
+
+```
+mode: forced
+connector after tab 2 linked: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+tab 1, X's True as of, option ep-1: {"disabled":true,"text":"1. One (full)","title":"Episode 1 already holds 6 state rows","ariaLabel":"1. One. Episode 1 already holds 6 state rows."}
+tab 1 shows X held: true
+storage after tab 1 move: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-1
+connector after tab 1 move: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+storage after tab 2 took the new version: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-1
+tab 2's STATE tab before its reload: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-1(held)
+storage after reload: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-1
+connector at the end: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+RESULT: row X survives
+stopped 3173 and 4795; data left at C:/Users/alima/AppData/Local/Temp/wl-ledgercap-fix/twotabs-data-Yat3D4
+```
+
+The same `forced` run against a build of 7f4df59 (extracted with `git archive` into the temp folder, not a checkout),
+as a control, printed:
+
+```
+mode: forced
+connector after tab 2 linked: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+tab 1, X's True as of, option ep-1: {"disabled":false,"text":"1. One","title":null,"ariaLabel":null}
+tab 1 shows X held: true
+storage after tab 1 move: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+connector after tab 1 move: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+storage after tab 2 took the new version: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+tab 2's STATE tab before its reload: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+storage after reload: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+connector at the end: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1
+RESULT: row X IS LOST (not in the browser, not on the connector)
+stopped 3173 and 4795; data left at C:/Users/alima/AppData/Local/Temp/wl-ledgercap-fix/twotabs-data-KlJ7VT
+```
+
+Two tabs, `node twotabs.mjs C:/Users/alima/Code/wl-ledgercap ui` (the reviewer's move by hand):
+
+```
+mode: ui
+connector after tab 2 linked: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+tab 1, X's True as of, option ep-1: {"disabled":true,"text":"1. One (full)","title":"Episode 1 already holds 6 state rows","ariaLabel":"1. One. Episode 1 already holds 6 state rows."}
+ui: selectOption(ep-1) refused: locator.selectOption: Timeout 3000ms exceeded.
+tab 1 shows X held: false
+storage after tab 1 move: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+connector after tab 1 move: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+storage after tab 2 took the new version: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+tab 2's STATE tab before its reload: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+storage after reload: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+connector at the end: A@ep-1,B@ep-1,C@ep-1,D@ep-1,E@ep-1,F@ep-1,X@ep-2
+RESULT: row X survives
+stopped 3173 and 4795; data left at C:/Users/alima/AppData/Local/Temp/wl-ledgercap-fix/twotabs-data-WizbDx
+```
+
+Single tab, `node browser.mjs` (cases A, B, C, D and E as the reviewer wrote them):
+
+```
+OK   seeded schema-2 doc passes validateDoc
+seed PUT {"status":200,"body":{"version":1,"hash":"0f9cfb49"}}
+OK   A: Add state disabled at 6
+OK   A: note text  :: Episode 1 already has 6 state cards. Finish, edit or remove one.
+OK   A: aria-describedby points at the note
+OK   A: 7th cannot be added (forced click)
+A: keyboard after last textarea: Tab -> "Remove", Tab -> "BUTTON:Add thread" (disabled Add is skipped)
+OK   A: connector holds 6  :: ["A1","A2","A3","A4","A5","A6"]
+OK   B: 7th row dashed (is-held)  :: bible-entry is-held
+OK   B: held note  :: Kept in this browser, not sent: episode 1 already has 6 state rows.
+OK   B: first six not dashed
+OK   B: every ledger PUT carried 6 rows and not B7  :: [["B1","B2","B3","B4","B5","B6"]]
+OK   B: connector holds B1..B6  :: B1,B2,B3,B4,B5,B6
+OK   B: localStorage still has B7 last  :: B1,B2,B3,B4,B5,B6,B7
+OK   E: after removing B1, B7 is sent  :: B2,B3,B4,B5,B6,B7
+OK   E: no held row on screen
+OK   E: reload keeps 6
+C: 5 complete + 1 half-typed: Add disabled=true note="Episode 1 already has 6 state cards. Finish, edit or remove one." (connector would accept a 6th complete row)
+D: rows on screen 7, 7th class "bible-entry is-held"
+OK   D: the browser takes all 7 stored rows, 7th dashed
+D: connector after link: 7 rows; ledger PUTs: []
+OK   D: after an edit the connector holds 6 and D7 stays in the browser  :: D1,D2,D3,D4,D5,D6 | ls D1,D2,D3,D4,D5,D6,D7
+page errors: []
+stopped site 3174 and connector 4796; data folder left at C:/Users/alima/AppData/Local/Temp/wl-ledgercap-fix/browser-data-A4Xk8m
+ALL OK
+```
+
+What it shows:
+
+- With the fix, X (held in Tab 1 after the move) is still in the saved ledger after Tab 2 takes the connector's next
+  version, Tab 2's own STATE tab shows it dashed, and it survives Tab 2's reload. On 7f4df59 the same steps lose it.
+- By hand the move no longer happens: episode 1 is disabled in X's "True as of", shown as "1. One (full)" with the
+  title and accessible name above, and Playwright's `selectOption` times out on it. X stays on episode 2 and on the
+  connector.
+- Case C is the strict count F2 kept: 5 complete rows and a half-typed card rest Add state, and the note now says
+  cards and asks the writer to finish one.
+- The thread "Opened" guard was not exercised in a browser; `fullEpisodes` and `fullEpisodesByRow` for threads are
+  covered by `npm run test:packet`, and the select is the same `EpisodeField` as "True as of".
+
+After the runs nothing listened on 3173, 3174, 4795 or 4796 (`netstat -ano`).

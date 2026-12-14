@@ -147,3 +147,22 @@ Append-only. Newest entries at the bottom.
   `ledgerProblems` must agree, counts updated. `HANDOFF.md` item 10 (cap built, restore part open) and counts,
   `mcp/README.md` one sentence, rode in the code commit. Pages citing `app/lib/packet.mjs`, `mcp/test.mjs` or
   `mcp/README.md` were read against the 7f4df59 diff and moved to it.
+
+## [2026-12-13] fix | ledger row cap review fixes: storage-aware take, full-episode guard (branch `feat/ledger-row-cap`, verified at 1ecc530)
+
+- Code (1ecc530), after an independent review (CONDITIONAL). F1: two linked tabs could lose a row held by a cap (one
+  tab moved it onto a full episode; the other read it as removed and saved its own ledger over the browser's).
+  `mergeLedgerIn(local, remote, ids, { stored, base })` now merges the ledger saved in this browser (read at the take)
+  as well as the tab's own, keeps a row the connector lacks when it is held or was never on `base` (the connector's
+  ledger as the tab last had it, `ledgerBase` from the link), and drops a sendable row that was on `base`.
+  `fullEpisodes` and `fullEpisodesByRow` disable a full episode in "True as of" and "Opened". F2: Add notes say cards
+  ("Episode 1 already has 6 state cards. Finish, edit or remove one."); a held card names the series stop when that
+  holds it. F4: the 400 joins ledger problems as sentences. F6: page comment, and `test:mcp` refuses 4 threads in one
+  episode and a 201st thread. `test:packet` 37 to 51, `test:mcp` 154 to 157.
+- Rehearsal record `docs/plans/2026-12-13-ledger-row-cap/rehearsal.md`, new section: the reviewer's two-tab script on
+  the fix prints "RESULT: row X survives" (Tab 2 shows X dashed before its reload); the same steps on a 7f4df59 build
+  print "RESULT: row X IS LOST"; the reviewer's single-tab cases A to E pass.
+- 0003 gains the review fixes, what stays open (no cross-tab listener for `storyline-ledger`) and a note that its sizes
+  are one byte per character. Plan decisions 7 to 10, files, risks (the dashed mark at the series stop, the per-row
+  recount at a stop), verification. Counts in `HANDOFF.md`, `operations/running.md` and `AGENTS.md`. Pages citing the
+  changed code were read against the 1ecc530 diff and moved to it.

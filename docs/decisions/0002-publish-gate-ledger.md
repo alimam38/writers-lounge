@@ -10,7 +10,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/lib/store-core.mjs
   - code: app/create/episode/page.jsx
-verified_at: 7f4df59
+verified_at: 1ecc530
 ---
 
 # 0002: The episode ledger is an additive series field outside restore
