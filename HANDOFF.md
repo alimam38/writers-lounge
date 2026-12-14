@@ -1,6 +1,6 @@
 # Writer's Lounge: handoff
 
-Updated 13 December 2026, from `main` at e0d698e. It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
+Updated 13 December 2026, from `main` at 5e014af. It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
 
 ## What the product is today
 
@@ -47,7 +47,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:schedule` | 100K scheduler and pace status: 58 |
 | `test:briefcard` | Dashboard Contest brief card and the contest page's form text: 60 |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on branch `feat/ledger-row-cap` (fourteen suites, 983 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today fourteen); the counts above are from the 2026-12-13 run on `main` at 5e014af (fourteen suites, 983 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-13-gate-packet-ledger/plan.md`.
 
 ## Where things live
 
@@ -61,7 +61,7 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 
 ## GitHub flow
 
-`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. PRs 1 to 16 are merged:
+`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. PRs 1 to 21 are merged (#19 closed, superseded by #21):
 
 1. #1 (12 Nov): the studio, the co-writer layer, governance rules and the eval harness
 2. #2 (14 Nov): eval model-capture tool and the docs wiki
@@ -79,6 +79,11 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 14. #14 (13 Dec): countable publish-gate floor, episode packet, STATE ledger (the `ledger` field, decision record 0002)
 15. #15 (13 Dec): the owner's audio style-gate work committed with tests (`test:style`); not wired into the publish gate
 16. #16 (13 Dec): Contest Brief record and 100K scheduler as pure modules (`test:contest`, `test:schedule`); no UI yet
+17. #17 (13 Dec): docs refresh after PRs 14 to 16
+18. #18 (13 Dec): wiki lint at zero, lint script fix, six pages with frontmatter, 0001 amendment, recovery paths
+19. #19: closed when its base branch was deleted; replaced by #21
+20. #20 (13 Dec): ledger row cap, decision record 0003
+21. #21 (13 Dec): Contest Brief card, contest page, `storyline-contest` key
 
 ## Deliberately out
 
@@ -92,14 +97,15 @@ Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` 
 1. **Owner decisions still open from Phase 2** (merged in #12; plan and known limits: `docs/plans/2026-12-07-multi-episode-phase2/plan.md`): two linked tabs share one sync record, so Notes can be overwritten by the last tab (predates this work); the migrated episode's id is not stable when the pre-migration copy can't be written.
 2. **The PR #9 assessment items** (episode length, what the gate and eval really check, cliffhanger and paywall rules as house rules): fixed and merged in PR #11. Nothing open.
 3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`, merged in PR #11): an editorial lint for `episodes/` and `drafts/`, not part of the browser publish gate. Vale 3.30.0 is installed. `RecapOpening.yml` mirrors the `RECAP` list in `app/lib/serial.mjs`; change both together.
-4. **Contest pipeline** (brief schema, scheduler, pace card; roadmap `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo): step 1 modules merged in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`, `npm run test:contest`, `npm run test:schedule`; page `docs/concepts/contest-brief.md`); the Brief card, the `/create/contest/` page and the `storyline-contest` key are built on branch `feat/contest-brief-card` (`app/lib/brief-card.mjs`, `npm run test:briefcard`; plan `docs/plans/2026-12-13-contest-brief-card/plan.md`). The connector tool `get_contest_brief` and the prompt files are next.
+4. **Contest pipeline** (brief schema, scheduler, pace card; roadmap `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo): step 1 modules merged in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`, `npm run test:contest`, `npm run test:schedule`; page `docs/concepts/contest-brief.md`); the Brief card, the `/create/contest/` page and the `storyline-contest` key are merged in PR #21 (`app/lib/brief-card.mjs`, `npm run test:briefcard`; plan `docs/plans/2026-12-13-contest-brief-card/plan.md`). The connector tool `get_contest_brief` and the prompt files are next.
 5. **GoDaddy deploy is pending** on the owner's side (Connect GitHub, Import and Deploy; steps in `docs/operations/running.md`). Updates are manual (Pull from GitHub, then Publish Now).
 6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp is fixed by `npm audit fix`. Both affect the build, not the pages in `out/`. Not applied.
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
 8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
-10. **Ledger: the row cap is built on branch `feat/ledger-row-cap`; a restore part is still open.** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore still leaves the ledger as it is (decision record 0002).
+10. **Ledger: the row cap is merged (PR #20, decision record 0003); only the restore part is open.** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore still leaves the ledger as it is (decision record 0002).
 11. **CI workflow committed on branch `chore/ci-and-pr-template`, unpushed** until the GitHub token has the workflow scope. Until it lands there is no CI and the pull request template is not on `main`.
 12. **Dropbox copy to delete.**
+13. **Docs drift:** merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`).
 
 For a new developer: start with `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations; its 13 December update section is the current state).
