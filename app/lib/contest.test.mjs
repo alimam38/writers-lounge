@@ -4,8 +4,8 @@
 // and the adult-content contest from the full read of all 50) or are computed examples. Run: npm run test:contest
 import { isDeepStrictEqual } from "node:util";
 import {
-  createBrief, validateBrief, briefSummary, isIsoDate, readableDate, groupDigits, joinList,
-  CONTENT_RATINGS, RUBRIC_LAYOUTS, DEFAULT_WORD_TARGET, DEFAULT_EPISODE_WORDS,
+  createBrief, validateBrief, briefSummary, briefForCoWriter, isIsoDate, readableDate, groupDigits, joinList,
+  COWRITER_FIELDS, CONTENT_RATINGS, RUBRIC_LAYOUTS, DEFAULT_WORD_TARGET, DEFAULT_EPISODE_WORDS,
 } from "./contest.mjs";
 
 let failed = 0;
@@ -141,6 +141,15 @@ try {
   check(groupDigits(100000) === "100,000" && groupDigits(1650) === "1,650" && groupDigits(800) === "800", "groupDigits puts in thousands separators without the machine's locale");
   check(joinList(["a"]) === "a" && joinList(["a", "b"]) === "a and b" && joinList(["a", "b", "c"]) === "a, b and c", "lists read a, b and c");
   check(Object.isFrozen(RUBRIC_LAYOUTS) && same(Object.keys(RUBRIC_LAYOUTS), ["hour1_hour5", "chapter1_chapter5_hour5", "none"]), "the three rubric layouts are fixed");
+
+  // ---------- the brief as the co-writer reads it (get_contest_brief, decision 0004) ----------
+  const forCo = briefForCoWriter(valid());
+  check(!Object.prototype.hasOwnProperty.call(forCo, "prizes") && !/\$|1st|2nd|3rd/.test(show(forCo)), "briefForCoWriter has no prizes key and no prize text", show(Object.keys(forCo)));
+  check(same(Object.keys(createBrief({})).filter((k) => k !== "prizes").sort(), [...COWRITER_FIELDS].sort()) && Object.isFrozen(COWRITER_FIELDS),
+    "the co-writer's fields are every createBrief field except prizes (a new field must be added to the list on purpose)", show(COWRITER_FIELDS));
+  check(same(briefForCoWriter({ ...valid(), prizeNotes: "$9,000", secret: 1 }), forCo) && forCo.premises.length === 8 && forCo.dates.wordsBy === "2027-01-29",
+    "fields outside the list (a prizeNotes, anything else) are left out; the rest are kept as they are", show(forCo.dates));
+  check(briefForCoWriter(null) === null && briefForCoWriter([1]) === null && same(briefForCoWriter({}), {}), "no brief reads as null; an empty object as an empty brief");
 
   // ---------- house rule: no em dash in anything the writer reads ----------
   const allText = [

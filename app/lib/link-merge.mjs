@@ -20,6 +20,7 @@
 // from the open episode, as in phase 1.
 
 import { fingerprint } from "./gate.mjs";
+import { validateBrief } from "./contest.mjs";
 
 export const DEFAULT_TITLE = "Untitled Episode";
 const titleOf = (t) => (typeof t === "string" && t.trim() ? t : DEFAULT_TITLE);
@@ -214,6 +215,37 @@ export function baseAfterSend(base, sent) {
   const B = { ...(base || {}) };
   for (const e of sent) if (e && typeof e.id === "string") B[e.id] = episodeFp(e);
   return B;
+}
+
+// ---------- the contest brief (docs/decisions/0004-contest-brief-through-the-connector.md) ----------
+// One record (storyline-contest), no merge: the browser is its author and the connector only keeps it. The link
+// compares briefs as JSON text; "null" is no brief.
+
+// The browser's brief as the link may send it, from the raw stored text: "null" for none, its JSON when validateBrief
+// passes, undefined when it is damaged or fails the check. An undefined brief is neither sent (the connector would
+// refuse the whole PUT, the writer's words with it) nor replaced by the connector's: it stays for the writer to fix.
+export function sendableContest(raw) {
+  if (raw == null) return "null";
+  let v;
+  try { v = JSON.parse(raw); } catch { return undefined; }
+  if (v === null) return "null";
+  return validateBrief(v).ok ? JSON.stringify(v) : undefined;
+}
+
+// The connector's brief as JSON text, or undefined when its body has no contest field (a connector older than the
+// brief): the brief is then left alone both ways.
+export const connectorContest = (body) => (body && typeof body === "object" && body.contest !== undefined ? JSON.stringify(body.contest ?? null) : undefined);
+
+// What the link does with the brief: "send" (the browser's goes across; "null" clears the connector's), "take" (the
+// connector's is written into this browser) or "none". mine and theirs as above; had is the connector's brief as this
+// browser last sent or took it (JSON text, or the link's unsent marker), undefined with no record (a first link, a new
+// browser profile, or a connector file that went back). The browser's copy wins whenever it changed since the record;
+// with no record a brief here goes across and none here takes the connector's; a brief changed only on the connector
+// (another browser) is taken: last writer wins.
+export function contestAction({ mine, theirs, had }) {
+  if (mine === undefined || theirs === undefined || mine === theirs) return "none";
+  if (had === undefined) return mine === "null" ? "take" : "send";
+  return mine !== had ? "send" : "take";
 }
 
 // The link's address: the connector's, or for tests only, one given in storyline-link-url when it is a loopback

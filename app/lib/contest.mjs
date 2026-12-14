@@ -31,7 +31,7 @@ const LIST_FIELDS = ["requiredElements", "forbiddenElements", "disqualifiers", "
 const DATE_FIELDS = ["opens", "joinBy", "wordsBy", "results"];
 const DATE_WORDS = { opens: "the opening date", joinBy: "the join-by date", wordsBy: "the date the words are due", results: "the results date" };
 const BAND_WORDS = { min: "advised minimum", max: "advised maximum", hardMin: "allowed minimum", hardMax: "allowed maximum" };
-const SECTION_WORDS = { hour1: "Hour 1", hour5: "Hour 5", chapter1: "Chapter 1", chapter5: "Chapter 5" };
+export const SECTION_WORDS = Object.freeze({ hour1: "Hour 1", hour5: "Hour 5", chapter1: "Chapter 1", chapter5: "Chapter 5" });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -232,11 +232,11 @@ export function joinList(items) {
 
 // ---------- briefSummary ----------
 
-const RATING_SENTENCE = {
+export const RATING_SENTENCE = Object.freeze({
   explicit_forbidden: "Explicit sexual content is not allowed.",
   adult_permitted: "Adult content is permitted within the contest's own rules.",
   unstated: "The contest page does not state a content rating.",
-};
+});
 
 // A few plain sentences for a card, as an array (one sentence each). Prizes are left out on purpose: the brief keeps
 // them for the writer's decision, and this text may one day travel to the co-writer.
@@ -270,5 +270,19 @@ export function briefSummary(brief) {
     const n = Array.isArray(r.items) ? r.items.length : 0;
     out.push(`Rubric checkpoints: ${joinList(sections.map((s) => SECTION_WORDS[s]))} (${n} checklist ${n === 1 ? "item" : "items"}).`);
   } else out.push("The contest has no rubric checklist.");
+  return out;
+}
+
+// ---------- the brief as the co-writer reads it ----------
+
+// Every field of the brief except prizes, which are for the writer's decision only. The connector's get_contest_brief
+// builds its brief from this list (docs/decisions/0004-contest-brief-through-the-connector.md), so a field added to
+// the brief later stays away from the co-writer until someone adds it here on purpose.
+export const COWRITER_FIELDS = Object.freeze(["name", "genre", "requiredElements", "forbiddenElements", "disqualifiers", "contentRating", "wordTarget", "episodeWords", "dates", "judging", "rubric", "premises", "sourceUrl", "readOn"]);
+
+export function briefForCoWriter(brief) {
+  if (!isObject(brief)) return null;
+  const out = {};
+  for (const k of COWRITER_FIELDS) if (Object.prototype.hasOwnProperty.call(brief, k)) out[k] = brief[k];
   return out;
 }
