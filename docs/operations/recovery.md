@@ -72,7 +72,7 @@ they belong and remove the extra episode on the series map.
 | See what a restore would change | "Dry-run a restore from snapshot 2026-11-29." | `restore_series` with `dry_run`: shows the words, title, bible entries and scenes before and after; writes nothing |
 | Restore it | "RESTORE from snapshot 2026-11-29 at version 57." | `restore_series` with `confirm: "RESTORE"` at version 57; answers with the new version and the undo |
 | Restore one part only | "Dry-run a restore of only the title from history version 55." | the same, with `parts: ["title"]` (parts are text, title, plan of the current episode; board, bible, ledger; episodes; episode:<id>) |
-| Restore the STATE ledger | "Dry-run a restore of only the ledger from history version 55." | `parts: ["ledger"]`: character and power state and open threads as the source had them, less rows naming episodes the series will not have and rows over the row caps (the summary counts them); see scenario 8 |
+| Restore the STATE ledger | "Dry-run a restore of only the ledger from history version 55." | `parts: ["ledger"]`: character and power state and open threads as the source had them, less rows naming episodes the series will not have, half-typed cards and rows over the row caps (the summary counts them); see scenario 8 |
 | Restore one episode | "Dry-run a restore of only episode 2 from history version 55." | the same, with `parts: ["episode:<its id>"]` (Claude reads the id from `list_episodes`): that episode is put back in its place, or added at the end if it was removed; the others stay |
 | Restore every episode | "Dry-run a restore of all the episodes from snapshot 2026-11-29." | `parts: ["episodes"]`: the whole list of episodes as the source had it, in its order |
 | Restore from a history entry | "Dry-run a restore from history version 55." | source `history:55` |
@@ -301,7 +301,7 @@ mistake, a cleared ledger), and an earlier state of the series still had them.
 
 1. Make a backup of what you have now (see "Before anything else").
 2. Type: "List the restore points." Each point lists its `parts`. Pick one whose parts include `ledger`; a point saved
-   before you typed any STATE card has none. Note its id and the current version (the first line, `current`).
+   before ledgers existed has none, and one saved before you typed any STATE card has an empty ledger (restoring it clears yours). Note its id and the current version (the first line, `current`).
 
 **Steps:**
 
@@ -319,18 +319,20 @@ Rows naming an episode the restored list does not have are left out, and the sum
 
 From a studio backup file: "Dry-run a restore of only the ledger from the file
 C:\Users\you\Downloads\storyline-backup-2026-11-29-0905.json." If the dry run says "The source has no ledger", the point
-or file never had one: pick another. If it says the source's ledger can't be restored and names a card with no name or no
-text, the backup holds a half-typed card: restore that backup in the browser instead (scenario 2, "Steps (from a backup
-file, the fullest recovery)").
+or file was saved before ledgers existed: pick another. A backup's half-typed cards (a state with no name or text, a
+thread with no description) are left out, and the summary says so ("1 state row and 1 thread are unfinished and are left
+out."); the finished cards come back. A point whose ledger was empty brings back none: the summary reads "Ledger: 3 state
+rows and 2 threads now, none after." and the restore clears the ledger. If the dry run says the source's ledger can't be
+restored, it names the problem (a repeated state or thread id, a card over its length limit); the part is refused whole.
 
 **How to confirm it worked:** with the link on, the STATE tab shows the restored cards at the editor's next check (a few
 seconds). Cards the restore took away go from the tab too; a half-typed card that was only in this browser stays. Type
 "List the restore points." and the newest `history` entry's note reads "restored from history:55".
 
 > ⚠️ **Undo a ledger restore by naming the ledger.** "Undo the last restore." takes the default parts, which leave the
-> ledger alone: say "RESTORE the ledger from pre-restore 2026-11-30T10-15-30.123Z at version 58." If the series had no
-> ledger at all before the restore, its pre-restore copy has none either, and that undo is refused ("The source has no
-> ledger"): remove the cards in the STATE tab instead.
+> ledger alone: say "RESTORE the ledger from pre-restore 2026-11-30T10-15-30.123Z at version 58." This works even when the
+> series had no ledger before the restore: the undo clears it again (its dry run reads "Ledger: 3 state rows and 2
+> threads now, none after.").
 
 > ⚠️ **A restore of the episodes alone does not tidy the ledger.** Rows naming an episode the restore removed stay; the
 > drafter's packet ignores them and the STATE tab keeps them unsent. Name the ledger as well ("all the episodes and the

@@ -35,6 +35,7 @@ of each `restore_series` answer indented. The first GET fails while the connecto
 Part A: two episodes, a ledger with rows on ep-1 and ep-2 (version 2), the ledger cleared with `PUT ledger: null`
 (version 3; `history:2` is the restore point). Dry run, then RESTORE at version 3; GET shows the ledger back. The
 pre-restore copy holds the ledger it replaced (`null`), so an undo that names `ledger` is refused (shown as a dry run).
+That refusal was the rule at ce6468d; the rule changed the same day, and the undo is re-run below under "Addition".
 Part B: ep-2 removed (version 5, the ledger still naming ep-2) and added back (version 6), so `history:5` holds one
 episode and the ledger. `["episodes", "ledger"]` from it: the summary says the rows left out; GET shows no ep-2 rows.
 Then the undo, naming the same parts, brings both back.
@@ -213,3 +214,88 @@ Result: the tab took the restored ledger at its next check (within 3.5 s) and sh
 thread "Who sent the letter?"); the rows the restore removed, which were sendable and on the tab's last base, are gone
 from the tab and were not sent back (the connector's GET after the take still matches the restored ledger exactly); the
 held half-typed card survived the take and a reload. The page's only PUT after the restore carried no `ledger` field.
+
+## Addition, 2026-12-13 (after the owner's architect decisions, code at 1e2ddca): the undo when there was no ledger
+
+The first live rehearsal above ended Part A with an undo that was refused, because a pre-restore copy holding
+`ledger: null` read as "no ledger". The rule changed ([[0005-ledger-restore-part]], decision 2: a source that has the
+`ledger` key, null or empty, is an empty ledger part), so the same live rehearsal was re-run on 2026-12-13 at about
+21:47 EST (connector time 2026-12-14T02:47Z), same Windows 11 and Node v24.22.1, worktree `C:\Users\alima\Code\wl-restore`
+at 1e2ddca, with a fresh temp folder and port 4792 (the owner's `~/.storyline` and port 4723 untouched). The script is
+`C:\Users\alima\AppData\Local\Temp\wl-rehearsal\ledgerrestore-live2.mjs` (the first script plus a Part C), run as
+`node ledgerrestore-live2.mjs C:/Users/alima/Code/wl-restore`; its full output is `ledgerrestore-live2.out` beside it.
+
+Part A's undo dry run, which was refused at ce6468d, now reads (verbatim):
+
+```
+> MCP tools/call restore_series {"source":"pre-restore:2026-12-14T02-47-37.139Z","parts":["ledger"],"expected_version":4,"dry_run":true}
+< undo dry run (the copy holds no ledger): restored=false dry_run=true changes=["ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: 3 state rows and 2 threads now, none after.
+    Replaced: ledger.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    The version goes from 4 to 5.
+  note: A dry run: nothing was written. To restore, show the writer these lines, ask them to type RESTORE, then call restore_series again with confirm "RESTORE" and expected_version 4.
+```
+
+Part C (new): the series is cleared (version 9), the ledger is restored from `history:8` (version 10, so the pre-restore
+copy holds `ledger: null`), then undone by naming `ledger` (verbatim):
+
+```
+## Part C: undo a ledger restore on a series that had no ledger before (2026-12-13 addition, 1e2ddca)
+> PUT http://127.0.0.1:4792/series x-storyline: 1 {"base_version":8,"ledger":null}
+PUT ledger null, clearing it (base_version 8) -> 200 {"version":9,"hash":"e00f18ab"}
+> MCP tools/call restore_series {"source":"history:8","parts":["ledger"],"expected_version":9,"confirm":"RESTORE"}
+< restore the ledger from history:8 (the series has none now): restored=true dry_run=false changes=["ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: no ledger now, 3 state rows and 2 threads after.
+    Replaced: ledger.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    The version goes from 9 to 10.
+  version: 10  pre_restore: series.pre-restore-2026-12-14T02-47-37.163Z.json
+  undo: The writer can undo this with restore_series source=pre-restore:2026-12-14T02-47-37.163Z.
+pre-restore copy 2026-12-14T02-47-37.163Z holds ledger=null
+> MCP tools/call restore_series {"source":"pre-restore:2026-12-14T02-47-37.163Z","parts":["ledger"],"expected_version":10,"dry_run":true}
+< undo dry run, naming ledger: restored=false dry_run=true changes=["ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: 3 state rows and 2 threads now, none after.
+    Replaced: ledger.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    The version goes from 10 to 11.
+  note: A dry run: nothing was written. To restore, show the writer these lines, ask them to type RESTORE, then call restore_series again with confirm "RESTORE" and expected_version 10.
+> MCP tools/call restore_series {"source":"pre-restore:2026-12-14T02-47-37.163Z","parts":["ledger"],"expected_version":10,"confirm":"RESTORE"}
+< undo, naming ledger: restored=true dry_run=false changes=["ledger"]
+    Episode 1: 4 words now, 4 after the restore (no change).
+    Title: "One" now, "One" after.
+    Story bible entries: 0 now, 0 after.
+    Plan scenes: 0 now, 0 after.
+    Episodes: 2 now, 2 after; 8 words in all now, 8 after.
+    Ledger: 3 state rows and 2 threads now, none after.
+    Replaced: ledger.
+    Not touched: text, title, board, bible, plan, episodes.
+    Every other episode stays as it is (add the part episodes to restore every episode, or episode:<id> for one).
+    The version goes from 10 to 11.
+  version: 11  pre_restore: series.pre-restore-2026-12-14T02-47-37.167Z.json
+  undo: The writer can undo this with restore_series source=pre-restore:2026-12-14T02-47-37.167Z.
+> GET http://127.0.0.1:4792/series x-storyline: 1
+GET: version=11 ledger=null
+```
+
+Result: the undo that was refused at ce6468d now works. Its dry run said "Ledger: 3 state rows and 2 threads now, none
+after."; the real undo raised the version from 10 to 11 and GET served `ledger=null`, which is what the series held
+before the restore. The browser rehearsal was not re-run: nothing on the browser side changed.

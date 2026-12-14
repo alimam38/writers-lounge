@@ -142,8 +142,8 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   `get_series` also returns `packet` for the episode being read (`app/lib/packet.mjs`, `npm run test:packet`):
   that episode's plan, the previous episode's last 150 words, state as of this episode or earlier, and threads
   still open. `restore_series` restores the connector ledger only when the part `ledger` is named
-  ([[0005-ledger-restore-part]]): rows naming an episode the restore leaves out, and rows over the caps, are dropped
-  and counted in the summary; a linked tab takes the restored ledger through the same merge (held rows stay).
+  ([[0005-ledger-restore-part]]): rows naming an episode the restore leaves out, half-typed cards and rows over the caps
+  are dropped and counted in the summary (a null or empty source ledger clears it); a linked tab takes the restored ledger through the same merge (held rows stay).
 
   > ⚠️ The link's hold rule (`partitionLedger`) and the connector's check (`ledgerProblems`) must agree on every cap,
   > both in `app/lib/packet.mjs`. If the rows the link sends can still fail the check, `sendableLedger` falls back to an
@@ -394,7 +394,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 166 checks (quoted from the 2026-12-13 run on branch feat/ledger-restore-part; one SKIP with no network is possible)
+npm run test:mcp      # 171 checks (quoted from the 2026-12-13 run on branch feat/ledger-restore-part; one SKIP with no network is possible)
 npm run test:series   # 87 checks on the episodes document, its migration and the link merge
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore

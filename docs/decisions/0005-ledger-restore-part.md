@@ -20,6 +20,10 @@ Accepted, 2026-12-13 (the owner's decision; built on branch `feat/ledger-restore
 [[0002-publish-gate-ledger]] decided ("It is not a restore part") and keeps the rest of 0002 and all of
 [[0003-ledger-row-cap]]. Number 0004 is taken by the Contest Brief record, written on another branch.
 
+Amended 2026-12-13 (the owner's architect decisions, after the first build): a source that has the `ledger` key, null
+or empty, provides an empty ledger part (decision 2), and half-typed cards in a source's ledger are dropped and counted
+instead of refusing the part (decision 3). Both were "bad, accepted" in the first build and are now fixed.
+
 ## Context
 
 [[0002-publish-gate-ledger]] kept the ledger out of `restore_series` and accepted the cost: "A restore cannot bring the
@@ -37,19 +41,29 @@ applies, and the owner asked for the part.
    restore that does not name it behaves exactly as before. It combines with the other named parts and with `episodes`;
    the rule that `episodes` can't be given with text, title, plan or `episode:<id>` is unchanged and does not touch
    `ledger`.
-2. **Sources.** A restore point or a series file gives its `ledger`. Missing or `null` means the source has no ledger:
-   the dry run says so ("The source has no ledger, so a real restore that names ledger is refused.") and a real restore
-   that names `ledger` is refused with a plain sentence, writing nothing. A studio browser backup gives
-   `storyline-ledger`; it is no longer listed as ignored.
+2. **Sources.** The key decides, not the value. A restore point or a series file that HAS the key `ledger` gives a
+   ledger part: `null` and an empty ledger (`{ states: [], threads: [] }`) are an EMPTY part, and it is restorable;
+   restoring it clears the connector's ledger (stored as `null`, as a cleared ledger is), and the summary reads
+   "Ledger: 3 state rows and 2 threads now, none after." A source with NO `ledger` key at all (saved before the field
+   existed) has no ledger part: the dry run says so ("The source has no ledger, so a real restore that names ledger is
+   refused.") and a real restore that names `ledger` is refused with a plain sentence, writing nothing. A studio browser
+   backup gives `storyline-ledger`: present with an empty ledger it is an empty part, the key absent it is no part; it
+   is no longer listed as ignored. A ledger value that is neither `null` nor an object is left out with a warning, as
+   before. The line "The source also has a ledger (...); it is restored only when the part ledger is named." is added
+   only when the source's ledger has rows.
 3. **Applying.** `restoredLedger` checks the source's ledger against the episodes that will exist after the restore (the
    restored ones when `episodes` or `episode:<id>` is in the same restore, else the current ones). Rows naming an
    episode that will not exist (a state's `asOf`, a thread's `opened`, `due` or `closed`) are dropped, then rows over the
-   caps of [[0003-ledger-row-cap]], in array order, counted as the link counts. The summary says how many of each ("2
-   state rows and 1 thread name episodes that will not exist and are left out."). Anything else `ledgerProblems` still
-   finds, before or after `cleanLedger` trims the rows, refuses the whole ledger part with the problem text; the dry run
-   says so and a real restore writes nothing.
+   caps of [[0003-ledger-row-cap]], in array order, counted as the link counts. Unfinished cards are dropped as well,
+   first (they take no place under a cap): a state with no name or no text, a thread with no `what`. The STATE tab
+   saves them, so a browser backup can hold one, and the link leaves them out the same way. The summary says how many of
+   each ("2 state rows and 1 thread name episodes that will not exist and are left out."; "1 state row is unfinished and
+   is left out."; "1 state row and 2 threads are unfinished and are left out."). Anything else `ledgerProblems` still
+   finds, before or after `cleanLedger` trims the rows (a repeated state or thread id, text over its length limit),
+   refuses the whole ledger part with the problem text; the dry run says so and a real restore writes nothing.
 4. **The summary and "Not touched"** include the ledger like the other parts: every dry run has a line "Ledger: <rows>
-   now, <rows> after.", a source with a ledger that is not named adds "The source also has a ledger (...); it is
+   now, <rows> after." ("none" for an empty ledger, "no ledger" for a series whose ledger is null), a source with a
+   ledger that has rows and is not named adds "The source also has a ledger (...); it is
    restored only when the part ledger is named.", and "Not touched" lists `ledger` when it is not named. The
    pre-restore copy is a byte-for-byte copy of `series.json` taken before anything changes (`copyFileSync`,
    `mcp/storyline-mcp.mjs`), so it holds the ledger the restore replaced, and the undo sentence ("The writer can undo
@@ -63,6 +77,10 @@ Good:
   ([[recovery]]) gains the scenario "Bring back the STATE ledger".
 - A restored ledger never names an episode the series will not have and never exceeds the caps, so the connector never
   stores a ledger its own PUT check would refuse.
+- An undo of a ledger restore works even when the series had no ledger before: its pre-restore copy has `ledger: null`,
+  which is an empty ledger part, so "RESTORE the ledger from pre-restore ..." brings back none.
+- A browser backup with a half-typed card still gives its finished rows, with a count of the rest, instead of refusing
+  the whole part.
 - A linked browser takes the restored ledger through the take path of 0003 (`mergeLedgerIn` with `stored` and `base`):
   rows the connector no longer has that were sendable and on the tab's last base are dropped (the restore removed them on
   purpose), and held rows (half-typed cards, rows naming an episode the connector lacks, rows over a cap) stay.
@@ -73,13 +91,12 @@ Bad, accepted:
   and the browser holds them (0002); name `ledger` as well to have them dropped.
 - **Dropping is per row.** A thread opened in an episode that stays but due or closed in one that goes is dropped whole,
   not edited; the summary counts it.
-- **A source whose ledger has a half-typed card refuses the part.** The connector never stores one, but a browser backup
-  can hold one (the STATE tab saves them). Restore that backup in the browser instead (scenario 7 in [[recovery]]), or
-  finish or remove the card there first. A blank `due` or `closed` is not a problem: it is read as none, as
-  `cleanLedger` stores it.
-- **An undo can't take a ledger away.** When the series had no ledger before the restore, its pre-restore copy has
-  `ledger: null`, which is "no ledger", so an undo that names `ledger` is refused; remove the rows in the STATE tab
-  instead.
+- **Unfinished cards in a browser backup do not come back.** They are left out and counted, and the connector never
+  stores one; the writer finishes them in the browser (a restore of that backup in the browser keeps them, scenario 7 in
+  [[recovery]]). A blank `due` or `closed` is not a problem: it is read as none, as `cleanLedger` stores it.
+- **Clearing is one restore away.** A source with an empty or null ledger, named by mistake, clears the series'
+  ledger. It is guarded like every restore (dry run, RESTORE, a pre-restore copy), and the dry run says "... now, none
+  after."
 
 ## Alternatives considered
 

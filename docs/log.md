@@ -206,3 +206,18 @@ Append-only. Newest entries at the bottom.
 - Open, flagged to the owner: an undo can't take a restored ledger away when there was none before (the pre-restore
   copy holds `ledger: null`, which reads as "no ledger"); a browser backup whose ledger has a half-typed card refuses
   the part. `AGENTS.md` and `CLAUDE.md` still say `test:mcp` 157 (agent instruction files, left to the owner).
+
+## [2026-12-13] grow | ledger restore part amended: a null or empty source ledger is an empty part; half-typed cards are left out (branch `feat/ledger-restore-part`, code at 1e2ddca)
+
+- The owner's two architect decisions, applied to [[0005-ledger-restore-part]]. (1) A source that HAS the `ledger` key,
+  null or an empty ledger, provides an empty ledger part: restorable, it clears the connector's ledger (stored as `null`),
+  and the summary reads "Ledger: 3 state rows and 2 threads now, none after." A source with no `ledger` key at all (saved
+  before the field existed) still has no part, with the same refusal. An undo of a ledger restore therefore works when
+  the series had none before. For a browser backup, `storyline-ledger` present with an empty ledger is an empty part,
+  the key absent is none. (2) A browser backup's half-typed cards (a state with no name or text, a thread with no
+  `what`) are dropped and counted ("1 state row is unfinished and is left out.") instead of refusing the part;
+  duplicates and too-long text still refuse it.
+- Code in `mcp/restore.mjs` (`partsFromSeries`, `planRestore`, `restoredLedger`) and the `restore_series` description;
+  `mcp/test.mjs` 5 new checks. `test:mcp` 166 to 171, fifteen suites 1007 to 1012 checks. `AGENTS.md` and `CLAUDE.md`
+  now say 171/170 (the owner asked for it). Updated: 0005, the plan, [[recovery]] scenario 8, `mcp/README.md`,
+  `HANDOFF.md`, [[running]], the engineering brief, and the rehearsal record (the undo re-run live, a dated addition).
