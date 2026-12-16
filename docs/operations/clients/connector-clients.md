@@ -23,8 +23,8 @@ Ready-to-copy config for the three assistants beyond Claude. Each file registers
 run `node` on `mcp\storyline-mcp.mjs`. The setup steps, install lines and the notes on several assistants sharing one
 `series.json` are in `mcp/README.md`, "Other assistants"; the short version is in [[running]], section 2.
 
-> ⚠️ **Documented, not yet rehearsed.** None of the three tools is installed on the owner's machine (2026-12-16), so
-> these files have not been loaded by their tools. They follow each tool's own documentation, read on 2026-12-16
+> ⚠️ **Documented, not yet rehearsed.** Installed on the owner's machine and configured on 2026-12-16 (both the Craft Anything and the Storyline servers); not yet exercised: no app has been restarted and asked to list the connector's actions.
+> These files have not been loaded by their tools. They follow each tool's own documentation, read on 2026-12-16
 > (sources above). Grok's docs pages carry "SpaceXSI Docs" branding and it could not be fully verified that the host is
 > xAI's.
 

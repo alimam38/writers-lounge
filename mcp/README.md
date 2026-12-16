@@ -32,7 +32,7 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 
 ### Other assistants
 
-Gemini CLI, Kimi Code CLI and Grok Build start the connector the same way Claude does: each runs `node` on `mcp\storyline-mcp.mjs` and talks to it over stdio. These three are **documented, not yet rehearsed**: none of them is installed on the owner's machine (checked 2026-12-16), so no command below has been run against the connector. The steps come from each tool's own documentation, read on 2026-12-16. Ready-to-copy config files are in `docs/operations/clients/` (see [`docs/operations/clients/connector-clients.md`](../docs/operations/clients/connector-clients.md)). As everywhere, if the project folder moves, update the path.
+Gemini CLI, Kimi Code CLI and Grok Build start the connector the same way Claude does: each runs `node` on `mcp\storyline-mcp.mjs` and talks to it over stdio. These three are **documented, not yet rehearsed**: Installed on the owner's machine and configured on 2026-12-16 (both the Craft Anything and the Storyline servers); not yet exercised: no app has been restarted and asked to list the connector's actions. No command below has been run against the connector. The steps come from each tool's own documentation, read on 2026-12-16. Ready-to-copy config files are in `docs/operations/clients/` (see [`docs/operations/clients/connector-clients.md`](../docs/operations/clients/connector-clients.md)). As everywhere, if the project folder moves, update the path.
 
 - **Gemini CLI.** Run once in a terminal:
 

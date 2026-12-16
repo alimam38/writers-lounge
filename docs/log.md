@@ -350,6 +350,6 @@ Append-only. Newest entries at the bottom.
 - New `docs/operations/clients/` with `gemini-settings.json`, `kimi-code-mcp.json`, `grok-config.toml` and the page
   [[connector-clients]] saying where each goes, linked from the index (named so because a `README.md` would repeat the
   stem of the decisions README, which docs-lint refuses).
-- Docs only, nothing rehearsed: none of the three tools is installed on the owner's machine (2026-12-16), so no
-  command or file has been run against the connector (CONTRIBUTING rule 19). Grok's docs pages carry "SpaceXSI Docs"
+- Docs only, nothing rehearsed: installed on the owner's machine and configured on 2026-12-16 (both the Craft Anything and the Storyline servers); not yet exercised: no app has been restarted and asked to list the connector's actions.
+  No command or file has been run against the connector (CONTRIBUTING rule 19). Grok's docs pages carry "SpaceXSI Docs"
   branding and the host could not be fully verified as xAI's; the page says so.

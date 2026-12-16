@@ -287,8 +287,8 @@ anywhere yet), not a repoint. The absolute path must match where the repo lives
   }
   ```
 
-- **Gemini CLI, Kimi Code CLI, Grok Build**: documented, not yet rehearsed. None is installed on the
-  owner's machine (2026-12-16), so no command here has been run against the connector. In brief:
+- **Gemini CLI, Kimi Code CLI, Grok Build**: documented, not yet rehearsed. Installed on the owner's machine and configured on 2026-12-16 (both the Craft Anything and the Storyline servers); not yet exercised: no app has been restarted and asked to list the connector's actions.
+  No command here has been run against the connector. In brief:
   Gemini `gemini mcp add -s user storyline node "<path>"` (writes `~/.gemini/settings.json`); Kimi has no add
   command, so put the server in `~/.kimi-code/mcp.json` or use `/mcp-config`; Grok
   `grok mcp add storyline -- node "<path>"` (config `~/.grok/config.toml`, check with `grok mcp doctor storyline`).
