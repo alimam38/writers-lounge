@@ -340,3 +340,16 @@ Append-only. Newest entries at the bottom.
   [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]],
   [[0004-contest-brief-through-the-connector]], [[0005-ledger-restore-part]], [[a6-route-a-design]],
   [[co-writer-governance]], [[contest-brief]], [[recovery]], [[running]].
+
+## [2026-12-16] docs | connector setup for Gemini CLI, Kimi Code CLI and Grok Build, with ready-to-copy config files (branch `docs/connector-clients`)
+
+- `mcp/README.md` gains "Other assistants": the commands and config shapes for the three tools, taken from each tool's
+  own documentation (read 2026-12-16, sources cited there), plus the shared-file and one-link-holder notes read from
+  `mcp/storyline-mcp.mjs` (each client spawns its own process over one `series.json`; the first holds `:4723`, a later
+  one logs `EADDRINUSE` and runs over stdio; no file lock). [[running]] section 2 carries the same in brief.
+- New `docs/operations/clients/` with `gemini-settings.json`, `kimi-code-mcp.json`, `grok-config.toml` and the page
+  [[connector-clients]] saying where each goes, linked from the index (named so because a `README.md` would repeat the
+  stem of the decisions README, which docs-lint refuses).
+- Docs only, nothing rehearsed: none of the three tools is installed on the owner's machine (2026-12-16), so no
+  command or file has been run against the connector (CONTRIBUTING rule 19). Grok's docs pages carry "SpaceXSI Docs"
+  branding and the host could not be fully verified as xAI's; the page says so.

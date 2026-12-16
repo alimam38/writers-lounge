@@ -2,7 +2,7 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-12-14
+updated: 2026-12-16
 sources:
   - code: package.json
   - code: app/lib/clipboard.test.mjs
@@ -286,6 +286,16 @@ anywhere yet), not a repoint. The absolute path must match where the repo lives
     }
   }
   ```
+
+- **Gemini CLI, Kimi Code CLI, Grok Build**: documented, not yet rehearsed. None is installed on the
+  owner's machine (2026-12-16), so no command here has been run against the connector. In brief:
+  Gemini `gemini mcp add -s user storyline node "<path>"` (writes `~/.gemini/settings.json`); Kimi has no add
+  command, so put the server in `~/.kimi-code/mcp.json` or use `/mcp-config`; Grok
+  `grok mcp add storyline -- node "<path>"` (config `~/.grok/config.toml`, check with `grok mcp doctor storyline`).
+  Exact commands, install lines, sources and the one-link-holder note are in `mcp/README.md`, "Other assistants";
+  ready-to-copy config files are in `docs/operations/clients/`. With several assistants attached, each starts its
+  own connector over the same `series.json`, only the first holds `:4723` (a later one logs `EADDRINUSE` and
+  runs over stdio), and there is no file lock, so do not let two write at once.
 
 Registering the server is what spawns the connector; the `:4723` link rides along in the
 same process. Then open the studio editor, choose **⋮ → Connect AI assistant**, and turn
