@@ -14,7 +14,7 @@ sources:
   - ext: https://moonshotai.github.io/kimi-code/en/customization/mcp.md
   - ext: https://docs.grok.com/build/features/mcp-servers.md
   - ext: https://docs.grok.com/build/agents-window/help/getting-started/install.md
-verified_at: 365776e
+verified_at: 3bf2649
 ---
 
 # Connector config files for Gemini CLI, Kimi Code CLI and Grok Build
