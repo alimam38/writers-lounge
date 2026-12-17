@@ -32,9 +32,9 @@ Then ask the assistant things like "Read my series and tighten the opening parag
 
 ### Other assistants
 
-Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI start the connector the same way Claude does: each runs `node` on `mcp\storyline-mcp.mjs` and talks to it over stdio. These four are **documented, not yet rehearsed**: Installed on the owner's machine and configured on 2026-12-16 (both the Craft Anything and the Storyline servers); not yet exercised: no app has been restarted and asked to list the connector's actions. No command below has been run against the connector. The steps come from each tool's own documentation, read on 2026-12-16. Ready-to-copy config files are in `docs/operations/clients/` (see [`docs/operations/clients/connector-clients.md`](../docs/operations/clients/connector-clients.md)). As everywhere, if the project folder moves, update the path.
+Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI start the connector the same way Claude does: each runs `node` on `mcp\storyline-mcp.mjs` and talks to it over stdio. These four are **documented, not yet rehearsed**: State on 2026-12-16: every config file holds both servers (Craft Anything and Storyline). Codex CLI is installed and `codex mcp list` shows both; the Gemini, Grok and Kimi command-line tools are not installed yet (their config folders come from desktop apps), so those entries wait for an install. The connector answers a tool list (15 actions) when started with the configured command. No command below has been run against the connector. The steps come from each tool's own documentation, read on 2026-12-16. Ready-to-copy config files are in `docs/operations/clients/` (see [`docs/operations/clients/connector-clients.md`](../docs/operations/clients/connector-clients.md)). As everywhere, if the project folder moves, update the path.
 
-- **Gemini CLI.** Run once in a terminal:
+- **Gemini CLI.** Install it with `npm install -g @google/gemini-cli` (not run here; https://github.com/google-gemini/gemini-cli), then run once in a terminal:
 
   ```
   gemini mcp add -s user storyline node "C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs"
@@ -42,9 +42,9 @@ Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI start the connector the same
 
   `-s user` writes it for every project to `~/.gemini/settings.json` as `mcpServers.storyline = { command: "node", args: [path] }`; you can paste `docs/operations/clients/gemini-settings.json` there instead (merge it with anything already under `mcpServers`). Inside Gemini, `/mcp` lists the servers. Source: https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/tools/mcp-server.md
 
-- **Kimi Code CLI.** The original `kimi-cli` is archived (its README says so); the current tool is Kimi Code CLI. On Windows, install it in PowerShell with `irm https://code.kimi.com/kimi-code/install.ps1 | iex`, then run `kimi`. It has no add command: put the server in `~/.kimi-code/mcp.json`, in the shape of `docs/operations/clients/kimi-code-mcp.json` (`{"mcpServers": {"storyline": {"command": "node", "args": [path]}}}`), or run `/mcp-config` inside the TUI. `/mcp` shows each server's status. Sources: https://raw.githubusercontent.com/MoonshotAI/kimi-cli/main/README.md and https://moonshotai.github.io/kimi-code/en/customization/mcp.md
+- **Kimi Code CLI.** The original `kimi-cli` is archived (its README says so); the current tool is Kimi Code CLI. On Windows, install it in PowerShell with `irm https://code.kimi.com/kimi-code/install.ps1 | iex` (not run here), then run `kimi`. It has no add command: put the server in `~/.kimi-code/mcp.json`, in the shape of `docs/operations/clients/kimi-code-mcp.json` (`{"mcpServers": {"storyline": {"command": "node", "args": [path]}}}`), or run `/mcp-config` inside the TUI. `/mcp` shows each server's status. Sources: https://raw.githubusercontent.com/MoonshotAI/kimi-cli/main/README.md and https://moonshotai.github.io/kimi-code/en/customization/mcp.md
 
-- **Grok Build (xAI).** The TUI is the `grok` command. On Windows, install it in PowerShell with `irm https://x.ai/cli/unified/install.ps1 | iex`; the first launch signs you in through the browser. Then:
+- **Grok Build (xAI).** The TUI is the `grok` command. On Windows, install it in PowerShell with `irm https://x.ai/cli/unified/install.ps1 | iex` (not run here); the first launch signs you in through the browser. Then:
 
   ```
   grok mcp add storyline -- node "C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs"

@@ -305,10 +305,10 @@ Append-only. Newest entries at the bottom.
 - New `docs/operations/clients/` with `gemini-settings.json`, `kimi-code-mcp.json`, `grok-config.toml`, `codex-config.toml` and the page
   [[connector-clients]] saying where each goes, linked from the index (named so because a `README.md` would repeat the
   stem of the decisions README, which docs-lint refuses).
-- Docs only, nothing rehearsed: installed on the owner's machine and configured on 2026-12-16 (both the Craft Anything and the Storyline servers); not yet exercised: no app has been restarted and asked to list the connector's actions.
+- Docs only, nothing rehearsed. State on 2026-12-16: every config file holds both servers (Craft Anything and Storyline). Codex CLI is installed and `codex mcp list` shows both; the Gemini, Grok and Kimi command-line tools are not installed yet (their config folders come from desktop apps), so those entries wait for an install. The connector answers a tool list (15 actions) when started with the configured command.
   No command or file has been run against the connector (CONTRIBUTING rule 19). Grok's docs pages carry "SpaceXSI Docs"
   branding and the host could not be fully verified as xAI's; the page says so.
 - Codex CLI added as the fourth assistant (OpenAI; `~/.codex/config.toml`, a `[mcp_servers.storyline]` table with
   `command`, `args` and `startup_timeout_sec = 30`; `codex mcp add` and `codex mcp list`). Shape and commands checked
   against https://developers.openai.com/codex/mcp, fetched 2026-12-16; install lines from the `openai/codex` README.
-  `codex-config.toml` parse-checked with `tomllib`. Same state as the others: installed and configured, not exercised.
+  `codex-config.toml` parse-checked with `tomllib`. State as in the line above.

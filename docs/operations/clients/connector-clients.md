@@ -26,7 +26,7 @@ Ready-to-copy config for the four assistants beyond Claude. Each file registers 
 run `node` on `mcp\storyline-mcp.mjs`. The setup steps, install lines and the notes on several assistants sharing one
 `series.json` are in `mcp/README.md`, "Other assistants"; the short version is in [[running]], section 2.
 
-> ⚠️ **Documented, not yet rehearsed.** Installed on the owner's machine and configured on 2026-12-16 (both the Craft Anything and the Storyline servers); not yet exercised: no app has been restarted and asked to list the connector's actions.
+> ⚠️ **Documented, not yet rehearsed.** State on 2026-12-16: every config file holds both servers (Craft Anything and Storyline). Codex CLI is installed and `codex mcp list` shows both; the Gemini, Grok and Kimi command-line tools are not installed yet (their config folders come from desktop apps), so those entries wait for an install. The connector answers a tool list (15 actions) when started with the configured command.
 > These files have not been loaded by their tools. They follow each tool's own documentation, read on 2026-12-16
 > (sources above; the Codex pages were fetched and read on 2026-12-16, https://developers.openai.com/codex/mcp). Grok's docs pages carry "SpaceXSI Docs" branding and it could not be fully verified that the host is
 > xAI's.
