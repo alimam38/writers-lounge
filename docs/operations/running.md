@@ -30,7 +30,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: d0185bc
+verified_at: 0f205f9
 ---
 
 # Running Storyline
