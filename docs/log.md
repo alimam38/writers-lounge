@@ -654,3 +654,49 @@ Append-only. Newest entries at the bottom.
   `test:history` 23); `npm run build` exit 0. The browser rehearsal and the older-connector script were run again
   (rehearsal part 7), the latter also with a `main` 0168955 connector as the older one.
 - `AGENTS.md`: the scripts list and the measured `test:mcp` count. `CLAUDE.md` is left for the owner (see the entry above).
+
+## [2026-12-29] fix | two tabs of one browser, and a stable migration id (branch `fix/two-tab-document-merge`)
+
+- Two tabs: a save now goes through `mergeEpisodePatch` (new `app/lib/doc-merge.mjs`) on the document as stored now,
+  by episode id and field; when another tab saved the same text or title since this tab last stored or took it in,
+  this tab's save wins and the other tab's text or title is appended to Notes first (`updateSeriesDoc`'s new
+  `beforeWrite` in `app/store.js`; a refused copy stops the save). Notes merge by appending (`mergeNotes`, `saveNotes`,
+  `appendToNotes`) and the editor's storage listener takes in Notes and the open episode's title (`shouldAdopt`).
+  Decision record [[0006-two-tab-document-merge]]; [[0001-rule-of-truth-for-series-data]] has a dated note.
+- Stable migration id: `migrateFlat` (`mcp/series-file.mjs`) makes the migrated episode's id from the file's text
+  (`ep-migrated-<FNV-1a>`) and its times from the file's `updated`, so every read of a file whose pre-migration copy
+  can't be written shows the same episode and content hash, and the migration that lands later keeps the id.
+- Tests: `test:series` 103 to 115, `test:store` 68 to 75, `test:mcp` 186 to 188 (one more check skipped where the
+  account can create files in a denied folder); sixteen suites, 1,099 checks. Mutations (the conflict check off, the
+  append rule off, a random migration id) fail 4, 5 and 2 of the new checks.
+- Browser rehearsal (rule 10): `docs/plans/2026-12-29-two-tab-merge/rehearsal.md`, with a control run on `main` at
+  365776e that loses tab A's text (scenario 2) and tab A's note (scenario 3). A probe with both tabs typing Notes in
+  the same instant comes through whole in 2 of 5 rounds here (0 of 5 on `main`): the no-lock race 0006 records.
+- Docs: [[running]] (Episodes, Save; test counts), `mcp/README.md`, [[README]] and `docs/index.md` (0006), `HANDOFF.md`
+  (item 1, counts), the Phase 2 plan's two known risks (dated notes). Plan: `docs/plans/2026-12-29-two-tab-merge/plan.md`.
+
+## [2026-12-29] fix | two tabs: a queued Notes or title save for a value the screen no longer shows (review fix)
+
+- An independent review of `fix/two-tab-document-merge` (CONDITIONAL, one Medium): a Notes save queued for one render
+  still ran after another tab's Notes were taken in, and wrote the older Notes back ("oe two three four five" in 6 of
+  6 rounds of the review's probe at 0 ms; a tab that was only watching wrote 1 to 3 times a round). The save now runs
+  only for what the screen still shows (`pendingSave` in `app/lib/doc-merge.mjs`), and the page sets its Notes and
+  title refs with the screen, never from a render. The title save takes the same rule. After: 6 of 6 at 0 ms, and the
+  watching tab writes nothing.
+- The title rule from another tab (`takeTitle`) and the copy into Notes before a conflicting save (`copyBeforeWrite`)
+  moved from the page into `app/lib/doc-merge.mjs`, tested; the copy is skipped when Notes already end with that text
+  (the link's copy, or an earlier try of the same save that the browser then refused).
+- [[0006-two-tab-document-merge]]: decision 4 (the guard), the copy rule, "Not airtight" rewritten from the review's
+  document probe (an added episode can drop out of the list, and once a text save went back to its earlier text), a
+  repeated copy into Notes, and a dated note. `mcp/README.md`: the migration id is a hash of the file's text, so a file
+  edited before it is migrated gets a new id. Rehearsal record: `docs/plans/2026-12-29-two-tab-merge/rehearsal.md`,
+  "Fix pass after the review".
+- Rebased onto `main` at b182b6f (PRs #28 to #34). Kept both sides: `updateSeriesDoc` returns `main`'s `reason` and
+  this branch's `beforeWrite` and `conflicts` (a refused copy into Notes is `reason: "refused"`); the editor keeps
+  `main`'s `saveEpisodeResult` for Publish and this branch's `saveField` for text, title and plan (`saveEpisode`, now
+  unused, removed for `lint:js`); `test:series` keeps both new blocks. Docs: `main`'s counts, stamps and line cites
+  kept, then this branch's added. Gates after the rebase: `npm ci`; `lint:js` exit 0; nineteen suites, 1,349 checks,
+  0 failed; build exit 0; docs-lint ok, no stale pages.
+- The review's R2 probe (a title typed in one tab while the other saves that episode's text) fails on this branch
+  before and after the fix and after the rebase, 4 to 5 rounds of 6: the storage lag, recorded in 0006 and the plan's
+  known risks, not fixed here.

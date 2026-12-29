@@ -5,7 +5,8 @@ import { Mic, ChevronLeft, ChevronRight, ChevronDown, ArrowUp, Stop, Close, Copy
 import { Pencil, Doc, Undo, Redo, Sliders, Clock, PanelRight, PanelLeft, ChatPlus, Kebab, Board, NoteIcon, Feedback, ChevronsLeft, Sparkle, Pin, LinkIcon, ArrowDown, Target } from "../../icons2";
 import { loadBoard, saveBoard, archiveBoard, episodeIdeas, outlineFor, draftScenes, loadBible, saveBible, bibleFromAnswers, loadLedger, saveLedger, emptyLedger } from "../../story";
 import { useAssistantLink, getLinkBeat, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
-import { KEYS, write, subscribe, ensureSeriesDoc, updateSeriesDoc, readSeriesDoc } from "../../store";
+import { KEYS, write, subscribe, ensureSeriesDoc, updateSeriesDoc, readSeriesDoc, readRawStrict, saveNotes, appendToNotes } from "../../store";
+import { mergeEpisodePatch, copyBeforeWrite, appendNote, mergeNotes, pendingSave, takeTitle } from "../../lib/doc-merge.mjs";
 import { openFromAddress, patchEpisode, updateEpisode, addEpisode, removeEpisode, setCurrent, beforeLeave, crossTabChange, upsertEpisode, reorder } from "../../lib/series-doc.mjs";
 import { isDefaultTitle } from "../../lib/link-merge.mjs";
 import { planProblems } from "../../lib/shapes.mjs";
@@ -131,18 +132,20 @@ function saveSanction(id, v) {
 }
 
 /* The open episode's fields (text, title, status, plan) are saved into the episodes document one at a time: each save
-   reads the stored document again and replaces only this episode's field (app/store.js updateSeriesDoc), so another
-   tab working on another episode keeps its work. The editor shows draft, review or published; a status the series
-   map set on an episode with no text yet (planned, drafting, complete) reads as Draft and is kept until a publish or
-   a clear. */
+   reads the stored document again and replaces only this episode's field (app/store.js updateSeriesDoc with
+   lib/doc-merge.mjs mergeEpisodePatch), so another tab working on another episode, or on another field, keeps its
+   work. When another tab saved the same field of this episode since this tab last stored or took it in, this tab's
+   save wins and that tab's text or title is copied into Notes first (saveField, in the page; decision record 0006).
+   The editor shows draft, review or published; a status the series map set on an episode with no text yet (planned,
+   drafting, complete) reads as Draft and is kept until a publish or a clear. */
 // saveEpisodeResult says why a save failed (reason: "missing" for no episode id, else what updateSeriesDoc reported:
-// "damaged", "rejected" or "refused"); saveEpisode is the yes or no.
+// "damaged", "rejected" or "refused").
 function saveEpisodeResult(id, patch) {
   if (!id) return { ok: false, reason: "missing" };
   const r = updateSeriesDoc((d) => patchEpisode(d, id, patch));
   return { ok: r.ok, reason: r.ok ? null : r.reason || null };
 }
-const saveEpisode = (id, patch) => saveEpisodeResult(id, patch).ok;
+const clock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const EDITOR_STATUSES = ["draft", "review", "published"];
 // publishedWords (the words at Publish, lib/series-doc.mjs publishedWordsOf) is kept when the stored status has it.
 const editorStatusOf = (s) => ({
@@ -500,8 +503,11 @@ export default function EpisodePage() {
   const announced = useRef(false);
   const textRef = useRef("");
   useEffect(() => { textRef.current = text; }, [text]);
+  // The title and Notes this tab shows, set together with the screen (showTitle, showNotes, the inputs), never from a
+  // render: a save queued for an older value checks it (pendingSave), so that value is not written once another tab's
+  // has been taken in.
   const titleRef = useRef("");
-  useEffect(() => { titleRef.current = title; }, [title]);
+  const showTitle = (v) => { titleRef.current = v; setTitle(v); };
   const streamRef = useRef(null);
   streamRef.current = stream;
   // The episode text as this browser last stored it: textRef differs from it while a change waits for the save.
@@ -520,8 +526,49 @@ export default function EpisodePage() {
     return ok;
   };
   const saveKey = (key, value) => track(key, write(key, value));
-  const saveField = (field, value) => track("series:" + field, saveEpisode(epIdRef.current, { [field]: value }));
   const savedTitle = useRef(null); // the title as this browser last stored it
+  // Notes are one text for every tab. notesBase is what this tab last stored or took in; the save merges this tab's
+  // change into what is stored now (app/store.js saveNotes), and another tab's save is taken in (takeNotes).
+  const notesRef = useRef("");
+  const notesBase = useRef(null);
+  const showNotes = (v) => { notesRef.current = v; setNotes(v); };
+  const takeNotes = (stored) => {
+    const s = typeof stored === "string" ? stored : "";
+    const m = notesBase.current === null ? s : mergeNotes({ base: notesBase.current, mine: notesRef.current, stored: s, time: clock() });
+    notesBase.current = s;
+    showNotes(m);
+  };
+  // An entry at the end of Notes, stored at once (so it is kept even if the page goes away next); when the browser
+  // refuses, it stays on the page and the Notes save tries again.
+  const keepNote = (entry) => {
+    if (!entry) return true;
+    const r = appendToNotes(entry);
+    track(NOTES_KEY, r.ok);
+    if (r.ok) takeNotes(r.notes);
+    else showNotes(appendNote(notesRef.current, entry));
+    return r.ok;
+  };
+  // One field of the open episode. Text and title carry this tab's base (what it last stored or took in), so a save
+  // over another tab's newer text or title copies that into Notes first; if the copy is refused, nothing is saved.
+  const saveField = (field, value) => {
+    const id = epIdRef.current;
+    if (!id) return track("series:" + field, false);
+    const base = field === "text" ? { text: savedText.current } : field === "title" ? { title: savedTitle.current } : {};
+    let copied = false;
+    const r = updateSeriesDoc((d) => mergeEpisodePatch(d, id, { [field]: value }, base), {
+      beforeWrite: (out) => {
+        const now = readRawStrict(NOTES_KEY);
+        return copyBeforeWrite(out, {
+          notes: now.ok ? now.raw : "",
+          time: clock(),
+          append: (entry) => { const a = appendToNotes(entry); if (a.ok) takeNotes(a.notes); return a.ok; },
+          kept: () => { copied = true; },
+        });
+      },
+    });
+    if (r.ok && copied) setToast(`Another tab saved this episode's ${field} too. This tab's is kept; the other is in Notes.`);
+    return track("series:" + field, r.ok);
+  };
 
   const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.current.push(t); };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -555,7 +602,10 @@ export default function EpisodePage() {
       savedText.current = storedText;
       savedTitle.current = storedTitle;
       setText(storedText);
-      setNotes(localStorage.getItem(NOTES_KEY) || "");
+      const storedNotes = localStorage.getItem(NOTES_KEY) || "";
+      notesBase.current = storedNotes;
+      notesRef.current = storedNotes;
+      setNotes(storedNotes);
       setTitle(storedTitle);
       setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") });
       setOwnership({ ...DEFAULT_OWNERSHIP, ...JSON.parse(localStorage.getItem(OWNERSHIP_KEY) || "{}") });
@@ -724,19 +774,20 @@ export default function EpisodePage() {
     apply: (s) => {
       const before = textRef.current; // read before the new text replaces it
       setText(s.text || "");
-      setTitle(s.title || "Untitled Episode");
+      showTitle(s.title || "Untitled Episode");
       ingest(s, before);
     },
     // Taken in without a notice after it (a refused send whose story had not moved): ingest says itself what happened
     // to the storyboard, so the next notice must not repeat it.
     ingest: (s) => { ingest(s); boardKept.current = false; },
-    // The writer's text and, when the connector's differs, their title, before the connector's replaced them.
-    keepInNotes: (t, why, oldTitle) => setNotes((n) => {
+    // The writer's text and, when the connector's differs, their title, before the connector's replaced them. Stored
+    // at once, on the end of Notes as stored now (another tab's Notes stay).
+    keepInNotes: (t, why, oldTitle) => {
       const parts = [];
-      if (t) parts.push(`Your text ${why} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}):\n${t}`);
+      if (t) parts.push(`Your text ${why} (${clock()}):\n${t}`);
       if (oldTitle) parts.push(`Title ${why}: ${oldTitle}`);
-      return parts.length ? `${n ? n.replace(/\s+$/, "") + "\n\n" : ""}${parts.join("\n\n")}` : n;
-    }),
+      keepNote(parts.join("\n\n"));
+    },
     notice: (m) => {
       const kept = boardKept.current ? " Your earlier storyboard is kept as the previous storyboard." : "";
       boardKept.current = false;
@@ -791,7 +842,21 @@ export default function EpisodePage() {
     }, 900);
     return () => clearTimeout(t);
   }, [text, stream]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (ready) saveKey(NOTES_KEY, notes); }, [notes, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Notes are saved as they change, merged into what is stored now (app/store.js saveNotes): another tab's Notes are
+  // never written over. When the merge holds more than this tab showed, the page shows the merged Notes. A save for
+  // Notes the screen no longer shows (another tab's were taken in after this render) does not run: the next one, for
+  // what the screen shows now, does (pendingSave).
+  useEffect(() => {
+    if (!ready) return;
+    const p = pendingSave({ value: notes, screen: notesRef.current, base: notesBase.current });
+    if (p === "stale") return;
+    if (p === "stored") { track(NOTES_KEY, true); return; }
+    const r = saveNotes({ base: notesBase.current, mine: notes, time: clock() });
+    track(NOTES_KEY, r.ok);
+    if (!r.ok) return;
+    notesBase.current = r.notes;
+    if (r.notes !== notes) showNotes(r.notes);
+  }, [notes, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the page (closing the tab, switching app on a phone) writes what the 900 ms wait still holds. Only a
   // change this tab has not stored yet is written, so a tab left open on an older copy never writes it back.
   // Also while a draft streams in: the stream only appends to the writer's own text (base + the draft so far) and the
@@ -816,8 +881,17 @@ export default function EpisodePage() {
   // removed, nothing here saves. When the series was replaced (a schema 1 restore gives episode 1 a new id), the episode
   // at this number is opened afresh if nothing here is unsaved; otherwise the text stays and nothing saves. The link
   // switch follows too: a restore that turns the link off turns it off in an open editor.
+  // Notes another tab stored are taken in: shown as they are when nothing here is waiting to be saved, else merged
+  // with what this tab typed (takeNotes), which the Notes save then stores. The Notes are read as stored now, not from
+  // the event, whose value can be older than a save this tab has just made.
   useEffect(() => subscribe(({ key, oldValue, newValue }) => {
     if (key === LINK_KEY) { setLinkOn(newValue === "1"); return; }
+    if (key === NOTES_KEY) {
+      if (notesBase.current === null) return;
+      const now = readRawStrict(NOTES_KEY);
+      takeNotes(now.ok ? now.raw : newValue);
+      return;
+    }
     if (typeof newValue !== "string") return;
     if (key !== KEYS.series) return;
     const c = crossTabChange({ oldValue, newValue, openId: epIdRef.current, current: textRef.current, saved: savedText.current, streaming: !!streamRef.current });
@@ -841,11 +915,11 @@ export default function EpisodePage() {
         setToast("This episode was changed in another tab. That version is shown.");
       } else setToast("This episode was changed in another tab. Your unsaved text here is kept.");
     }
-    const incomingTitle = ep.title || "Untitled Episode";
-    if (incomingTitle !== savedTitle.current) {
-      savedTitle.current = incomingTitle;
-      if (incomingTitle !== titleRef.current) setTitle(incomingTitle);
-    }
+    // The title likewise: taken in when this tab has no title change waiting; a waiting one stays (its save then copies
+    // the other tab's title into Notes). The rule is takeTitle (lib/doc-merge.mjs, tested).
+    const tt = takeTitle({ incoming: ep.title, current: titleRef.current, saved: savedTitle.current });
+    savedTitle.current = tt.saved;
+    if (tt.show !== null) showTitle(tt.show);
     const st = editorStatusOf(ep.status);
     setEpStatus((cur) => (cur.status === st.status && cur.publishedAt === st.publishedAt && cur.publishedWords === st.publishedWords ? cur : st));
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -872,10 +946,13 @@ export default function EpisodePage() {
     }, 3500);
     return () => clearTimeout(t);
   }, [review, laser]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The title is stored as it changes; one that is already what this browser holds (from another tab) is not written.
+  // The title is stored as it changes; one that is already what this browser holds (from another tab) is not written,
+  // nor one the screen no longer shows (another tab's was taken in after this render; pendingSave).
   useEffect(() => {
     if (!ready) return;
-    if (title === savedTitle.current) track("series:title", true);
+    const p = pendingSave({ value: title, screen: titleRef.current, base: savedTitle.current });
+    if (p === "stale") return;
+    if (p === "stored") track("series:title", true);
     else if (saveField("title", title)) savedTitle.current = title;
   }, [title, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -1069,7 +1146,7 @@ export default function EpisodePage() {
       dropSteps();
       pickedAt.current = new Date().toISOString();
       setChosen(i);
-      setTitle(ideas[i].title);
+      showTitle(ideas[i].title);
       setOpenCard("outline");
       push({ kind: "outline" });
     }, 1500);
@@ -1319,7 +1396,7 @@ export default function EpisodePage() {
           </nav>
           <img className="ep-thumb" alt="" src="/placeholders/cover.svg" />
           {renaming
-            ? <input className="ep-name-input" autoFocus value={title} aria-label="Episode title" onChange={(e) => setTitle(e.target.value)} onBlur={() => setRenaming(false)} onKeyDown={(e) => e.key === "Enter" && setRenaming(false)} />
+            ? <input className="ep-name-input" autoFocus value={title} aria-label="Episode title" onChange={(e) => showTitle(e.target.value)} onBlur={() => setRenaming(false)} onKeyDown={(e) => e.key === "Enter" && setRenaming(false)} />
             : <button type="button" className="ep-name" onClick={() => setRenaming(true)}>{epN || 1}. {title || "Untitled Episode"}</button>}
           <button type="button" className="ep-caret" aria-label="Rename episode" onClick={() => setRenaming(true)}><ChevronDown /></button>
           <span className={"ep-status " + epStatus.status}>{epStatus.status === "published" ? "Published" : epStatus.status === "review" ? "In review" : "Draft"}</span>
@@ -1485,7 +1562,7 @@ export default function EpisodePage() {
             {side === "notes" && (
               <div className="notes">
                 <label htmlFor="notes" className="sr-only">Notes</label>
-                <textarea id="notes" placeholder="Jot down ideas, names and loose threads. Notes save in this browser." value={notes} onChange={(e) => setNotes(e.target.value)} />
+                <textarea id="notes" placeholder="Jot down ideas, names and loose threads. Notes save in this browser." value={notes} onChange={(e) => showNotes(e.target.value)} />
               </div>
             )}
             {side === "bible" && (

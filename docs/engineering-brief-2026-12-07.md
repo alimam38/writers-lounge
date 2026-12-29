@@ -27,7 +27,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: e8ce319
+verified_at: 0cb2f35
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -67,7 +67,7 @@ manuscript folder exists, so the rules still have not been run on a real episode
 | 1 | GitHub Actions workflow on every PR | Done in PR #24, merged (abf331a): `.github/workflows/checks.yml` runs every `test:*` script on Node 22, the build, docs-lint and the em dash diff check. Branch `chore/hygiene-and-gates` (not merged) adds a blocking `lint:js` step, builds before the tests, installs Chromium for `test:harness` and makes docs-lint blocking |
 | 2 | PR template | Done in PR #24, merged (abf331a): `.github/pull_request_template.md` |
 | 3 | Clean the docs-lint problems | Done in PR #18: docs-lint now reports 0 problems, 0 stale, a handful of unverified pages (weak-verification notes, not failures) (see "docs-lint" under quality gates below). It had been 12 problems on six pages |
-| 4 | Stable migration id | Open |
+| 4 | Stable migration id | Done on branch `fix/two-tab-document-merge` (2026-12-29, not merged): the id is `ep-migrated-<FNV-1a of the file>` (`mcp/series-file.mjs` `migrateFlat`); [[0001-rule-of-truth-for-series-data]], note of 2026-12-29 |
 | 5 | Connector-side reorder tool | Open |
 | 6 | History stored as differences | Open |
 | 7 | Browser rehearsal script in `scripts/` | On branch `chore/hygiene-and-gates` (not merged): `scripts/harness.mjs` and `scripts/harness.smoke.mjs`, `npm run test:harness` |
@@ -182,10 +182,10 @@ Tests, one npm script per file:
 
 **How the browser and the connector talk.** The studio calls `http://127.0.0.1:4723/series` with the header
 `x-storyline: 1` (`app/assistant-link.js:50`); the connector refuses a missing header or a non-local origin with 403.
-`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1168`), so a
+`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1170`), so a
 file edited by hand at the same version still reaches the editor. The hash is FNV-1a over the board, bible, episodes
 and draft request. A PUT carries `base_version`; a mismatch is a 409 whose body is the whole series
-(`mcp/storyline-mcp.mjs:1197`); over 2 MB is a 413.
+(`mcp/storyline-mcp.mjs:1199`); over 2 MB is a 413.
 
 ## Data model and rule of truth
 
@@ -257,8 +257,8 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 | History size grows with episodes | measured on branch `feat/connector-scale`: 19,816,111 bytes for a 60-episode, 100,000-word series with a full ledger and 20 entries, 1,155,409 under the 20 MiB restore limit; 1,882,943 bytes with the history stored as changes ([[0008-history-as-changes]], not yet merged) | slower saves and link reads as series grow; past 20 MiB, `series.bak`, snapshots and pre-restore copies stop being restore points |
 | 12 docs-lint problems | lint run above | the linter always fails, so a new problem is easy to miss |
 | Stale docs | lint: `running` 9 commits behind its `verified_at` d9a737e; `HANDOFF.md` still says Phase 2 is "awaiting review and merge" | readers act on outdated state |
-| Two linked tabs share one sync record | plan, "Known risks"; PR #12 "Known limits" | Notes overwritten by the last tab to save |
-| Migration id not stable when the pre-migration copy fails | plan, "Known risks" | link reconnects every second; loss-free, noisy |
+| Two linked tabs share one sync record | plan, "Known risks"; PR #12 "Known limits" | Notes overwritten by the last tab to save (Notes fixed 2026-12-29 on branch `fix/two-tab-document-merge`: they merge by appending, [[0006-two-tab-document-merge]]; the shared sync record stays) |
+| Migration id not stable when the pre-migration copy fails | plan, "Known risks" | link reconnects every second; loss-free, noisy (fixed 2026-12-29 on branch `fix/two-tab-document-merge`) |
 | Phase-1 connectors can still write top-level fields | [[recovery]]: an old Claude window keeps writing `title` and `text`; each write adds a recovered episode | extra episodes the writer must clean up |
 | Co-author lines name different assistant models | trailers: f8adf4e "Claude Sonnet 5.5", 682269b "Claude Opus 5.5", ffad94a and b08339c "Claude Fable 5.1" | provenance and "independent review" claims are hard to audit |
 | No CI | no `.github/` | a PR can merge without the nine suites, the build or docs-lint having run |

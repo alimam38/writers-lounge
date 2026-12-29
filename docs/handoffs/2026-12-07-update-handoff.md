@@ -19,7 +19,7 @@ sources:
   - code: package.json
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: cc16c1e
+verified_at: 90c1161
 ---
 
 # Handoff: 7 December 2026 update (PRs 11 and 12)
@@ -108,7 +108,7 @@ No connector or studio code changed in this PR.
 2. **The link PUT carries a subset.** `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?,
    remove?, bible, board, draftRequest, currentEpisodeId }`. Only the episodes present change; `rekey` gives the
    provisional episode the studio's id; `remove` drops ids (never the last episode). A version mismatch is a 409 whose
-   body is the whole series (`mcp/storyline-mcp.mjs:1197`), so the studio can merge. A PUT over 2 MB is a 413.
+   body is the whole series (`mcp/storyline-mcp.mjs:1199`), so the studio can merge. A PUT over 2 MB is a 413.
 3. **Phase-1 connectors are refused by the browser.** A `GET /series` without `episodes` is not linked; the editor
    says "Your assistant's connector is older than this studio. Restart it (npm run mcp) to link your episodes."
 4. **Migration.** The first read of a flat file copies it byte for byte to `series.pre-migration-<time>.json`, then
@@ -185,12 +185,13 @@ where the account can still create files in a denied folder (`mcp/README.md`, "C
 
 - **Two linked tabs share one sync record.** Each tab keeps its own baselines and Notes in memory and both write
   `storyline-link-sync`; Notes is written by whichever tab saves last. Predates this work. Owner decision open.
+  (Note 2026-12-29: Notes merge by appending on branch `fix/two-tab-document-merge`, [[0006-two-tab-document-merge]].)
 - **History grows per episode.** Each of the 20 history entries copies the whole series: about 12 KB per 2,000-word
   episode per entry, so about 2.4 MB for 10 such episodes (estimated in the phase-2 plan, not measured; plan, "History size"). The 2 MB cap is per PUT, not per
   file.
 - **The migration id is not stable when the pre-migration copy fails.** Each read migrates again with a new id, so
   the link reconnects every second and its PUTs fail until the folder is writable. Loss-free, noisy. Owner decision
-  open.
+  open. (Note 2026-12-29: fixed on branch `fix/two-tab-document-merge`; the id is a fingerprint of the file.)
 - **Order travels from the studio only.** The connector has no reorder tool.
 - **`HANDOFF.md` was not updated for the merges.** At 50dfd6c it still says it was rewritten "from `main` at 2681cad",
   that "All ten PRs are merged", and lists Phase 2 as "awaiting review and merge".

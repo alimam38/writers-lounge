@@ -1,6 +1,7 @@
 // Checks the series document (app/lib/series-doc.mjs): migration from the older keys (a realistic browser, with planned
 // episodes and review decisions), idempotency, order and numbers, the remove guard, the shape check on damaged input,
-// and the summary; and the assistant link's rules for many episodes (app/lib/link-merge.mjs). Run: npm run test:series
+// and the summary; the assistant link's rules for many episodes (app/lib/link-merge.mjs); and two tabs saving the same
+// document and Notes (app/lib/doc-merge.mjs). Run: npm run test:series
 import { isDeepStrictEqual } from "node:util";
 import {
   SERIES_SCHEMA, emptyDoc, migrateToSeriesDoc, getEpisode, episodeByNumber, numberOf, resolveEpisode, upsertEpisode, patchEpisode,
@@ -10,6 +11,7 @@ import {
 import { KEYS, serialize, validate } from "./store-core.mjs";
 import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, connectorProgress, progressToSend, progressHad, progressHadOnConnect, progressRefusal } from "./link-merge.mjs";
 import { createBrief } from "./contest.mjs";
+import { mergeEpisodePatch, conflictNote, appendNote, mergeNotes, copyBeforeWrite, pendingSave, takeTitle } from "./doc-merge.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -461,6 +463,151 @@ try {
     const lowered = rounds([A, Z], { change: (round, tabs) => { if (round === 5) tabs[0].mine = Z; } });
     check(same(lowered.sends, [2, 0]) && lowered.conn.p === Z,
       "A unpublishes to zero halfway: A sends the zeros once (2 sends in all), B never sends", show(lowered));
+  }
+
+  // ---------- two tabs of one browser (app/lib/doc-merge.mjs, decision record 0006) ----------
+  // Each "tab" keeps what it last stored or took in (its base) and saves onto the document as stored now, as
+  // app/store.js updateSeriesDoc gives it. The stored document is passed along as the browser would hold it.
+  {
+    const two = { schema: SERIES_SCHEMA, currentEpisodeId: "ep-1", migratedAt: NOW, episodes: [
+      { id: "ep-1", title: "Pilot", text: "", status: { status: "draft", publishedAt: null }, plan: null, beat: "", arc: 0, createdAt: NOW, updatedAt: NOW },
+      { id: "ep-2", title: "Second", text: "", status: { status: "draft", publishedAt: null }, plan: null, beat: "", arc: 0, createdAt: NOW, updatedAt: NOW },
+    ] };
+    const frozen = JSON.stringify(two);
+    // Different episodes: tab A saves episode 1, tab B (which read the document before A's save) saves episode 2.
+    const a1 = mergeEpisodePatch(two, "ep-1", { text: "Alpha words." }, { text: "" }, { now: LATER });
+    const b1 = mergeEpisodePatch(a1.doc, "ep-2", { text: "Beta words." }, { text: "" }, { now: LATER });
+    check(a1.ok && b1.ok && a1.conflicts.length === 0 && b1.conflicts.length === 0 && getEpisode(b1.doc, "ep-1").text === "Alpha words." && getEpisode(b1.doc, "ep-2").text === "Beta words."
+      && validateDoc(b1.doc).length === 0 && JSON.stringify(two) === frozen,
+      "two tabs editing different episodes: both texts survive, with no conflict, and the document given is not changed", show(b1.doc.episodes.map((e) => e.text)));
+    // Same episode, different fields: A saves the text, B the title.
+    const a2 = mergeEpisodePatch(two, "ep-1", { text: "Alpha words." }, { text: "" });
+    const b2 = mergeEpisodePatch(a2.doc, "ep-1", { title: "Renamed in B" }, { title: "Pilot" });
+    check(b2.ok && b2.conflicts.length === 0 && getEpisode(b2.doc, "ep-1").text === "Alpha words." && getEpisode(b2.doc, "ep-1").title === "Renamed in B",
+      "two tabs editing the same episode, different fields: the text and the title both survive", show(getEpisode(b2.doc, "ep-1")));
+    // Same field: A saved "Alpha", then B (still on the empty base) saves "Beta". B's wins; A's is the conflict for Notes.
+    const b3 = mergeEpisodePatch(a2.doc, "ep-1", { text: "Beta words." }, { text: "" });
+    const note3 = conflictNote(b3.conflicts, { n: b3.n, time: "10:05" });
+    const notes3 = appendNote("My earlier note.", note3);
+    check(b3.ok && getEpisode(b3.doc, "ep-1").text === "Beta words." && same(b3.conflicts, [{ field: "text", theirs: "Alpha words." }]) && b3.n === 1
+      && note3 === "Episode 1 text saved in another tab, replaced by this tab's (10:05):\nAlpha words." && notes3 === `My earlier note.\n\n${note3}`,
+      "two tabs editing the same field: the last save wins and the other tab's text is the entry for Notes, after what Notes held", show({ c: b3.conflicts, note3 }));
+    // Not conflicts: the stored value is the base (nobody else changed it), or already this tab's value; a field with no
+    // base (status, plan) or a base of null (before the page loaded) is written without a check.
+    const sameVal = mergeEpisodePatch(a2.doc, "ep-1", { text: "Alpha words." }, { text: "" });
+    const onBase = mergeEpisodePatch(a2.doc, "ep-1", { text: "Alpha, longer." }, { text: "Alpha words." });
+    const noBase = mergeEpisodePatch(a2.doc, "ep-1", { text: "Gamma." }, { text: null });
+    const status = mergeEpisodePatch(a2.doc, "ep-1", { status: { status: "review", publishedAt: null } });
+    check([sameVal, onBase, noBase, status].every((r) => r.ok && r.conflicts.length === 0) && getEpisode(noBase.doc, "ep-1").text === "Gamma." && getEpisode(status.doc, "ep-1").status.status === "review",
+      "no conflict when the stored value is the base or this tab's own, or when the field carries no base");
+    // Titles: another tab's title goes to Notes; a blank text or the default title has nothing to keep.
+    const t1 = mergeEpisodePatch(b2.doc, "ep-1", { title: "Mine" }, { title: "Pilot" });
+    const blankTheirs = conflictNote([{ field: "text", theirs: "  " }, { field: "title", theirs: "Untitled Episode" }, { field: "status", theirs: { status: "review" } }], { n: 2 });
+    check(same(t1.conflicts, [{ field: "title", theirs: "Renamed in B" }]) && conflictNote(t1.conflicts, { n: 1 }) === "Episode 1 title saved in another tab, replaced by this tab's: Renamed in B" && blankTheirs === "" && conflictNote([], {}) === "",
+      "a title conflict is kept in Notes; blank text, the default title and a status have no Notes entry", show(t1.conflicts));
+    const gone = mergeEpisodePatch(two, "ep-9", { text: "x" }, { text: "" });
+    check(!gone.ok && gone.doc === two && gone.conflicts.length === 0 && gone.n === 0, "an episode that is not in the series is refused, with no conflict");
+
+    // The copy into Notes before such a save (the editor's beforeWrite, copyBeforeWrite). append stands in for the
+    // store's appendToNotes: it records the entry and answers as the browser would.
+    const appends = (answer) => { const got = []; return { got, append: (e) => { got.push(e); return answer; } }; };
+    const keptBy = () => { const k = { n: 0 }; k.fn = () => { k.n++; }; return k; };
+    const c1 = appends(true), k1 = keptBy();
+    const ok1 = copyBeforeWrite(b3, { notes: "My earlier note.", time: "10:05", append: c1.append, kept: k1.fn });
+    check(ok1 === true && same(c1.got, ["Episode 1 text saved in another tab, replaced by this tab's (10:05):\nAlpha words."]) && k1.n === 1,
+      "a save over another tab's text copies that text into Notes before writing, and says it is kept", show(c1.got));
+    const c2 = appends(false), k2 = keptBy();
+    check(copyBeforeWrite(b3, { notes: "", time: "10:05", append: c2.append, kept: k2.fn }) === false && c2.got.length === 1 && k2.n === 0,
+      "when the browser refuses the copy into Notes, the save is not made (beforeWrite answers false)");
+    const c3 = appends(true), k3 = keptBy();
+    check(copyBeforeWrite(sameVal, { notes: "x", append: c3.append, kept: k3.fn }) === true && c3.got.length === 0 && k3.n === 0
+      && copyBeforeWrite({ conflicts: [{ field: "text", theirs: "  " }] }, { append: c3.append }) === true && c3.got.length === 0,
+      "no conflict, or nothing to keep: nothing is copied and the save goes ahead");
+    // Already in Notes: the link's "Your text before ..." entry, or the copy an earlier try of this same save made before
+    // the browser refused the episodes. Not copied again, and still reported as kept.
+    const c4 = appends(true), k4 = keptBy();
+    const linkCopy = "Old.\n\nYour text before the assistant's change (10:01):\nAlpha words.\n";
+    const retried = "Old.\n\nEpisode 1 text saved in another tab, replaced by this tab's (10:04):\nAlpha words.";
+    check(copyBeforeWrite(b3, { notes: linkCopy, time: "10:05", append: c4.append, kept: k4.fn }) === true
+      && copyBeforeWrite(b3, { notes: retried, time: "10:05", append: c4.append, kept: k4.fn }) === true && c4.got.length === 0 && k4.n === 2,
+      "a text Notes already end with (the link's copy, or an earlier refused try of this save) is not copied again", show(c4.got));
+    const c5 = appends(true);
+    copyBeforeWrite(b3, { notes: "Alpha words. And then more typed after it.", append: c5.append });
+    copyBeforeWrite(b3, { notes: "Not Alpha words.", append: c5.append });
+    copyBeforeWrite(t1, { notes: "Title before linking: Renamed in B", append: c5.append });
+    copyBeforeWrite(t1, { notes: "A note ending Renamed in B", append: c5.append });
+    check(c5.got.length === 3 && c5.got[0].endsWith("\nAlpha words.") && c5.got[1].endsWith("\nAlpha words.") && c5.got[2] === "Episode 1 title saved in another tab, replaced by this tab's: Renamed in B",
+      "only a whole entry at the very end counts: the text with more after it, or the same words ending a line, are copied", show(c5.got));
+
+    // The title another tab stored (the editor's storage listener, takeTitle). A title still being typed here, or one
+    // whose save the browser refused, stays on screen; its next save then copies the other title into Notes.
+    const tk = (incoming, current, saved) => takeTitle({ incoming, current, saved });
+    check(same(tk("From B", "Pilot", "Pilot"), { show: "From B", saved: "From B" }),
+      "another tab's title is shown when this tab has no title change waiting", show(tk("From B", "Pilot", "Pilot")));
+    check(same(tk("From B", "Pilot, typing", "Pilot"), { show: null, saved: "Pilot" }),
+      "a title being typed here stays when another tab's arrives, and this tab's base stays the title it last stored", show(tk("From B", "Pilot, typing", "Pilot")));
+    // A refused save: the screen holds "Typed" and savedTitle is still "Pilot". The other tab's title arrives.
+    const refused = tk("From B", "Typed", "Pilot");
+    const later3 = mergeEpisodePatch(mergeEpisodePatch(two, "ep-1", { title: "From B" }, { title: "Pilot" }).doc, "ep-1", { title: "Typed" }, { title: refused.saved });
+    check(refused.show === null && refused.saved === "Pilot" && same(later3.conflicts, [{ field: "title", theirs: "From B" }]) && getEpisode(later3.doc, "ep-1").title === "Typed",
+      "after a refused title save the typed title stays, and its next save wins with the other tab's title as the Notes entry", show({ refused, c: later3.conflicts }));
+    check(same(tk("Typed", "Typed", "Pilot"), { show: null, saved: "Typed" }) && same(tk("Pilot", "Typed", "Pilot"), { show: null, saved: "Pilot" })
+      && same(tk("", "Pilot", "Pilot"), { show: "Untitled Episode", saved: "Untitled Episode" }) && same(tk(undefined, "Untitled Episode", "Untitled Episode"), { show: null, saved: "Untitled Episode" }),
+      "the same title as here counts as stored; one already stored changes nothing; a missing title is the default one");
+
+    // Notes: one text for every tab, merged by appending, never written over.
+    const nm = (base, mine, stored) => mergeNotes({ base, mine, stored, time: "10:06" });
+    check(nm("Base.", "Base. Mine.", "Base.") === "Base. Mine." && nm("Base.", "Base.", "Base. Theirs.") === "Base. Theirs." && nm("Base.", "X", "X") === "X",
+      "Notes: only this tab changed them, they are this tab's; this tab changed nothing, they stay as stored");
+    check(nm("Base.", "Base. Mine.", "Base. Theirs.") === "Base. Theirs. Mine." && nm("", "alpha", "beta") === "betaalpha",
+      "Notes typed at the end in two tabs: the stored Notes, then what this tab added (both survive)", nm("Base.", "Base. Mine.", "Base. Theirs."));
+    check(nm("Line one.\nLine two.", "Line one.", "Line one.\nLine two.\nTheirs.") === "Line one.\nTheirs.",
+      "this tab removed a line while the other tab added at the end: the removal and the other tab's addition both hold");
+    const both = nm("Shared start.", "Mine instead.", "Theirs instead.");
+    check(both === "Theirs instead.\n\nNotes as this tab had them (10:06), kept beside another tab's:\nMine instead.",
+      "both tabs changed earlier text: the stored Notes stay whole and this tab's Notes follow as an entry of their own", show(both));
+    // The property: whatever the case, the other tab's additions are never lost, and with this tab only adding, the
+    // stored Notes are kept whole at the start.
+    const texts = ["", "a", "ab", "abc", "Note.\n", "Note.\nMore.", "zz"];
+    let lost = 0;
+    for (const b of texts) for (const m of texts) for (const s of texts) {
+      const r = nm(b, m, s);
+      if (s.startsWith(b) && !r.includes(s.slice(b.length))) lost++;
+      if (m.startsWith(b) && !r.startsWith(s)) lost++;
+      if (m !== b && !r.includes(m.startsWith(b) ? m.slice(b.length) : m)) lost++;
+    }
+    check(lost === 0, "Notes merge over every pairing of a few texts: the other tab's additions and this tab's change are always kept", String(lost));
+    check(appendNote("", "Entry.") === "Entry." && appendNote("Kept.\n\n  ", "Entry.") === "Kept.\n\nEntry." && appendNote("Kept.", "") === "Kept.", "appendNote adds an entry after a blank line, and nothing for an empty entry");
+
+    // A queued Notes or title save (pendingSave). The race it closes, as the editor runs it: the save for what a tab
+    // showed is queued after a render; another tab's Notes are taken in before it runs (base and screen move on). Run
+    // as before, it treats the older Notes as this tab's own edit over the new base, and mergeNotes writes them back.
+    check(mergeNotes({ base: "one", mine: "on", stored: "one" }) === "on" && pendingSave({ value: "on", screen: "one", base: "one" }) === "stale",
+      "a save queued for Notes the screen no longer shows does not run (run, it would write the older Notes back)");
+    check(pendingSave({ value: "one", screen: "one", base: "one" }) === "stored" && pendingSave({ value: "one!", screen: "one!", base: "one" }) === "save"
+      && pendingSave({ value: "Typed", screen: "Typed", base: "Pilot" }) === "save" && pendingSave({ value: "Typed", screen: "From B", base: "From B" }) === "stale",
+      "a save runs for a change the screen still shows, does nothing for what this tab last stored or took in, and not for a value the screen replaced");
+    // The whole sequence for a passive tab B while tab A types "one" a key at a time: each of A's saves reaches B while
+    // B's save for what it showed before is still queued. With the guard B never writes; without it B writes older Notes.
+    const passive = (guarded) => {
+      let stored = "", base = "", screen = "", writes = 0;
+      const run = (value) => {
+        if (guarded ? pendingSave({ value, screen, base }) !== "save" : value === base) return;
+        const next = mergeNotes({ base, mine: value, stored });
+        if (next !== stored) { stored = next; writes++; }
+        base = next;
+      };
+      for (const typed of ["o", "on", "one"]) {
+        stored = typed; // tab A's save
+        const queued = screen; // B's save for what it showed, not run yet
+        screen = mergeNotes({ base, mine: screen, stored }); base = stored; // B takes A's Notes in
+        run(queued);
+        run(screen);
+      }
+      return { stored, writes, screen };
+    };
+    check(same(passive(true), { stored: "one", writes: 0, screen: "one" }) && passive(false).writes > 0,
+      "a passive tab taking in Notes typed in another tab writes nothing (unguarded, it writes older Notes back)", show({ guarded: passive(true), unguarded: passive(false) }));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

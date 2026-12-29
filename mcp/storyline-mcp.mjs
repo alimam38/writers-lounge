@@ -122,12 +122,14 @@ function loadLocked(busy) {
 // migrateFlat). The file is only rewritten after it parsed as a series, and only once a copy of it as it was is kept
 // as series.pre-migration-<time>.json; the version does not move (nothing in the story changed). If the copy or the
 // write fails, the migrated series is used in memory and the next save tries the copy again first (save refuses to
-// write without it). Migrating twice changes nothing: a migrated file is no longer flat.
+// write without it). Migrating twice changes nothing: a migrated file is no longer flat. The episode's id is a
+// fingerprint of the file's text (migrateFlat's raw), so every read of a file that could not be migrated shows the
+// same episode, and the migration that lands later keeps its id.
 const PRE_MIGRATION = Symbol("pre-migration"); // the flat file's text, on a migrated series not yet written
 let lastMigrationError = null;
 function migrate(parsed, raw, write = true) {
   const { episodes: _e, currentEpisodeId: _c, ...base } = blank();
-  const s = normalizeSeries({ ...base, ...migrateFlat(parsed).series });
+  const s = normalizeSeries({ ...base, ...migrateFlat(parsed, { raw }).series });
   s[PRE_MIGRATION] = raw;
   compactOnLoad(s, raw);
   if (!write) return s; // another process holds the lock: used in memory, written at a later read or save
