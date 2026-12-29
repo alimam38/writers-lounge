@@ -35,7 +35,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: c675b0a
+verified_at: bd6f6b1
 ---
 
 # Running Storyline
@@ -461,12 +461,12 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 192 checks (quoted from the 2026-12-29 run on fix/editor-safety rebased onto main at 09b59f2; one SKIP with no network is possible)
-npm run test:series   # 103 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
+npm run test:mcp      # 200 checks (quoted from the 2026-12-29 run on feat/save-warnings-and-publish-progress rebased onto main at 994cc11; one SKIP with no network is possible)
+npm run test:series   # 127 checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count
 npm run test:store    # 70 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
 npm run test:gate     # 93 checks on the publish-gate rules
-npm run test:map      # 56 checks on the series map rules
+npm run test:map      # 58 checks on the series map rules
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)

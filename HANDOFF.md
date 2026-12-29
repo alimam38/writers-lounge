@@ -1,6 +1,6 @@
 # Writer's Lounge: handoff
 
-Updated 29 December 2026, from `main` at 09b59f2 (PRs #28, #29, #30 and #31 merged: the other assistants' connector setup, the ledger reconnect record and map pace card, the version check on `post_review`, and the gates, server headers, browser harness and review handoffs) plus branch `fix/editor-safety` (not merged). It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
+Updated 29 December 2026, from `main` at 994cc11 (PRs #28 to #32 merged: the other assistants' connector setup, the ledger reconnect record and map pace card, the version check on `post_review`, the gates, server headers, browser harness and review handoffs, and the editor safety fixes) plus branch `feat/save-warnings-and-publish-progress` (save-time warnings on the contest page, publish progress over the link; not merged until its PR). It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
 
 ## What the product is today
 
@@ -35,14 +35,14 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
 | `npm run lint:js` | Code lint: no undefined names, no unused variables (`eslint.config.mjs`); blocking in CI (PR #31) |
-| `test:mcp` | Connector, episodes, restore, the ledger and the contest brief: 192 checks (191 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
+| `test:mcp` | Connector, episodes, restore, the ledger, the contest brief and the publish progress: 200 checks (199 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
 | `test:gate` | Publish-gate rules, the Fix on a span and the publish outcome: 93 |
-| `test:map` | Series map rules: 56 |
+| `test:map` | Series map rules: 58 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
 | `test:eval` | Eval scorer: 158 |
 | `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
-| `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take, the take after a ledger restore and the reconnect record: 55 |
+| `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take, the take after a ledger restore, the reconnect record and the publish progress check: 61 |
 | `test:store` | Browser storage registry: 70 |
 | `test:backup` | Backup files and restore diff: 60 |
 | `test:series` | Episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count: 127 |
@@ -54,7 +54,7 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `test:serve` | Static server rules: cache and security headers, the directory redirect, the path check, the main-module check: 68 (PR #31) |
 | `test:harness` | Browser smoke: the server's headers, then headless Chrome on the home page, dashboard, contest page and editor with a throwaway connector: 29; needs `npm run build` first; SKIP without a browser on your computer, a failure on CI (PR #31) |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today eighteen); the counts above are from the 2026-12-29 run on branch `fix/editor-safety` rebased onto `main` at 09b59f2 (eighteen suites, 1,215 checks; `main` at 09b59f2 had 1,184, and this branch adds `test:gate` 64 to 93 and `test:store` 68 to 70). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today eighteen); the counts above are from the 2026-12-29 run on branch `feat/save-warnings-and-publish-progress` rebased onto `main` at 994cc11 (eighteen suites, 1,276 checks). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`.
 
 On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #24) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. Since PR #31 it also runs `npm run lint:js`, builds before the tests, installs Chromium for `test:harness`, and docs-lint blocks. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
 
