@@ -92,13 +92,26 @@ export function load() {
   try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
   if (isObject(parsed) && Number.isInteger(parsed.version) && parsed.version >= 0) {
     lastStuck = null;
-    if (isFlat(parsed)) return migrate(parsed, raw);
+    if (isFlat(parsed)) return lock.held() ? migrate(parsed, raw) : loadLocked(() => migrate(parsed, raw, false));
     const { episodes: _e, currentEpisodeId: _c, ...base } = blank();
     const r = recoverStray(normalizeSeries({ ...base, ...parsed }));
     compactOnLoad(r.series, raw);
-    return r.recovered ? recover(r, raw) : r.series;
+    if (!r.recovered) return r.series;
+    return lock.held() ? recover(r, raw) : loadLocked((e) => recover(r, raw, e));
   }
+  if (!lock.held()) return loadLocked(() => ({ ...blank(), [UNREADABLE]: true }));
   return quarantine(parsed === undefined ? "is not valid JSON" : "has no version number") ? blank() : { ...blank(), [UNREADABLE]: true };
+}
+
+// A read that has to write (moving a flat file to episodes, recovering words an older connector left, moving a damaged
+// file aside) does it with the lock held, on the file read again under the lock, so a change another connector process
+// saved between the first read and the lock is never written over. When the lock can't be had within 5 s, busy says
+// what the read gives instead: the write waits for a later read, and nothing is saved over the file meanwhile.
+function loadLocked(busy) {
+  try { return withSeriesLock(() => load()); } catch (e) {
+    if (e instanceof LockBusy) return busy(e);
+    throw e;
+  }
 }
 
 // A file saved before episodes (title, text, plan and aiReview at the top) becomes one episode (mcp/series-file.mjs
@@ -108,11 +121,12 @@ export function load() {
 // write without it). Migrating twice changes nothing: a migrated file is no longer flat.
 const PRE_MIGRATION = Symbol("pre-migration"); // the flat file's text, on a migrated series not yet written
 let lastMigrationError = null;
-function migrate(parsed, raw) {
+function migrate(parsed, raw, write = true) {
   const { episodes: _e, currentEpisodeId: _c, ...base } = blank();
   const s = normalizeSeries({ ...base, ...migrateFlat(parsed).series });
   s[PRE_MIGRATION] = raw;
   compactOnLoad(s, raw);
+  if (!write) return s; // another process holds the lock: used in memory, written at a later read or save
   try {
     save(s);
     log(`${FILE} was saved before episodes; it now holds them as one episode (a copy of the file as it was is in ${DATA_DIR}, series.pre-migration-<time>.json).`);
@@ -162,9 +176,12 @@ function keepPreHistory(raw) {
 // recovered file has no stray words left.
 const RECOVERY_BLOCKED = Symbol("recovery-blocked"); // the refusal, on a series whose recovery could not be saved
 let lastRecoveryError = null;
-function recover(r, raw) {
+function recover(r, raw, busy = null) {
   const s = r.series;
   const episodes = [...s.episodes, r.episode];
+  // Another connector process held the lock for over 5 s: nothing is written now (no copy either), and the next read
+  // tries again.
+  if (busy) return { ...s, episodes, [RECOVERY_BLOCKED]: `Nothing was saved. ${FILE} holds words an older connector left outside the episodes, and another assistant is saving the series, so they are moved into an episode at the next read. Try again in a moment.` };
   const blocked = (e) => {
     const w = why(e);
     if (lastRecoveryError !== w) { lastRecoveryError = w; log(`${FILE} holds words an older connector left outside the episodes, and they could not be moved into an episode (${w}); the file is unchanged and nothing will be saved until it can be`); }
@@ -172,6 +189,7 @@ function recover(r, raw) {
   };
   let pre;
   try { pre = keepPreRecovery(raw); } catch (e) { return blocked(e); }
+  delete s[PRE_HISTORY]; // the pre-recovery copy is the same bytes: the history rewrite in this save needs no second copy
   try {
     const n = commit(s, { episodes }, s.by === "writer" ? "writer" : "assistant", { note: `recovered words an older connector left outside the episodes, as episode ${episodes.length}`, recoveredEpisode: r.episode.id, preRecovery: pre });
     lastRecoveryError = null;
@@ -236,8 +254,12 @@ function save(state) {
   if (state[RECOVERY_BLOCKED]) throw new Error(state[RECOVERY_BLOCKED]);
   mkdirSync(DATA_DIR, { recursive: true });
   lock.withLock(() => {
+    // The pre-history copy: once, before the first rewrite. Not when the pre-migration copy of the same bytes is written
+    // in this save, and not again once one is in the folder: a later rewrite (a whole entry an older connector added)
+    // is checked to rebuild every entry exactly (compactHistory), and series.bak holds the file as it was.
+    if (typeof state[PRE_HISTORY] === "string" && typeof state[PRE_MIGRATION] !== "string" && !listNames(DATA_DIR, PRE_HISTORY_NAME).length) keepPreHistory(state[PRE_HISTORY]);
+    delete state[PRE_HISTORY];
     if (typeof state[PRE_MIGRATION] === "string") { keepPreMigration(state[PRE_MIGRATION]); delete state[PRE_MIGRATION]; }
-    if (typeof state[PRE_HISTORY] === "string") { keepPreHistory(state[PRE_HISTORY]); delete state[PRE_HISTORY]; }
     keepCopies();
     const tmp = tmpFile();
     writeFileSync(tmp, JSON.stringify(state, null, 2));

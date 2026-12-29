@@ -3,10 +3,12 @@
 //
 // history is newest first, at most 20 entries. The newest entry is whole: the series as it was before the latest change
 // (every episode, the board, the bible, the ledger, the contest brief, who and when). Every older entry holds only its
-// version, at, by and note, and diff: what to change in the entry just newer than it to get it back. So an entry is
-// rebuilt by starting from the newest and applying each diff in turn, down to it. A history written before this (every
-// entry whole), or one an older connector added a whole entry to, is read the same way: a whole entry is taken as it
-// is, and compactHistory rewrites such a history once, newest whole and the rest as diffs.
+// version, at, by and note, base (a fingerprint of the entry just newer than it) and diff: what to change in that entry
+// to get it back. So an entry is rebuilt by starting from the newest and applying each diff in turn, down to it, and a
+// diff is applied only to the entry whose fingerprint it names. A history written before this (every entry whole), or
+// one an older connector added a whole entry to, is read the same way: a whole entry is taken as it is, and
+// compactHistory rewrites such a history, newest whole and the rest as diffs, only when the rewrite rebuilds every
+// entry exactly.
 //
 // A diff is JSON:
 //   { op: "set", v }                         the value v, whole
@@ -14,9 +16,14 @@
 //   { op: "arr", n, p, s, put: [values] }     a list of n items: keep the first p and the last s, put these between
 //   { op: "arr", n, p, s, each: [diff|null] } the same, with the middle as long as before: each item changed (null: not)
 //   { op: "str", n, p, s, v }                 a text of n characters: keep the first p and the last s, v between
-// apply checks n and the kinds, so a diff applied to the wrong entry throws instead of building a wrong series.
+// apply checks n and the kinds, and decodeHistory checks base, so a diff applied to the wrong entry is refused instead of
+// building a wrong series. Keys are read as the object's own (a key such as "constructor" or "__proto__" is data).
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const has = (o, k) => own(o, k) && o[k] !== undefined;
+// Set a key as plain data, even "__proto__".
+const put = (o, k, v) => { Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); return o; };
 
 // The fields of an entry kept beside its diff, so the history can be listed and searched without rebuilding it.
 export const ENTRY_META = Object.freeze(["version", "at", "by", "note"]);
@@ -36,10 +43,25 @@ export function same(a, b) {
     const ka = Object.keys(a).filter((k) => a[k] !== undefined);
     const kb = Object.keys(b).filter((k) => b[k] !== undefined);
     if (ka.length !== kb.length) return false;
-    for (const k of ka) if (!(k in b) || b[k] === undefined || !same(a[k], b[k])) return false;
+    for (const k of ka) if (!has(b, k) || !same(a[k], b[k])) return false;
     return true;
   }
   return false; // two different primitives (NaN is not JSON)
+}
+
+// A fingerprint of a value whatever the order of its keys: FNV-1a (32-bit) over its JSON with keys sorted, 8 hex digits.
+const sorted = (v) => {
+  if (Array.isArray(v)) return v.map((x) => sorted(x === undefined ? null : x));
+  if (!isObj(v)) return v;
+  const out = {};
+  for (const k of Object.keys(v).sort()) if (v[k] !== undefined) put(out, k, sorted(v[k]));
+  return out;
+};
+export function fingerprint(v) {
+  const t = JSON.stringify(sorted(v)) ?? "null";
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, "0");
 }
 
 const size = (v) => JSON.stringify(v ?? null).length;
@@ -84,12 +106,11 @@ export function diff(a, b) {
   } else if (isObj(a) && isObj(b)) {
     const set = {};
     const del = [];
-    for (const k of Object.keys(a)) if (a[k] !== undefined && (!(k in b) || b[k] === undefined)) del.push(k);
+    for (const k of Object.keys(a)) if (a[k] !== undefined && !has(b, k)) del.push(k);
     for (const k of Object.keys(b)) {
       if (b[k] === undefined) continue;
-      const has = k in a && a[k] !== undefined;
-      const c = has ? diff(a[k], b[k]) : whole(b[k]);
-      if (c !== undefined) set[k] = c;
+      const c = has(a, k) ? diff(a[k], b[k]) : whole(b[k]);
+      if (c !== undefined) put(set, k, c);
     }
     d = { op: "obj", ...(Object.keys(set).length ? { set } : {}), ...(del.length ? { del } : {}) };
   } else return whole(b);
@@ -124,10 +145,10 @@ export function apply(d, a) {
       const del = new Set(Array.isArray(d.del) ? d.del : []);
       const set = isObj(d.set) ? d.set : {};
       const out = {};
-      for (const k of Object.keys(a)) if (!del.has(k)) out[k] = k in set ? apply(set[k], a[k]) : a[k];
-      for (const k of Object.keys(set)) if (!(k in a)) {
+      for (const k of Object.keys(a)) if (!del.has(k)) put(out, k, own(set, k) ? apply(set[k], a[k]) : a[k]);
+      for (const k of Object.keys(set)) if (!own(a, k)) {
         if (!isObj(set[k]) || set[k].op !== "set") mismatch(`new field ${k}`);
-        out[k] = set[k].v;
+        put(out, k, set[k].v);
       }
       return out;
     }
@@ -138,17 +159,24 @@ const fits = (p, s, n) => Number.isInteger(p) && Number.isInteger(s) && p >= 0 &
 
 // ---------- the history ----------
 export const isDiffEntry = (h) => isObj(h) && isObj(h.diff) && typeof h.diff.op === "string";
-const bodyOf = (h) => Object.fromEntries(Object.entries(h).filter(([k, v]) => !ENTRY_META.includes(k) && v !== undefined));
-const metaOf = (h) => Object.fromEntries(ENTRY_META.filter((k) => h[k] !== undefined).map((k) => [k, h[k]]));
+const bodyOf = (h) => {
+  const out = {};
+  for (const k of Object.keys(h)) if (!ENTRY_META.includes(k) && h[k] !== undefined) put(out, k, h[k]);
+  return out;
+};
+const metaOf = (h) => Object.fromEntries(ENTRY_META.filter((k) => has(h, k)).map((k) => [k, h[k]]));
 
-// The older entry stored against the newer one: its meta fields and the diff from the newer one's body to its own.
+// The older entry stored against the newer one: its meta fields, base (the newer one's body's fingerprint) and the diff
+// from the newer one's body to its own.
 export function encodeEntry(newer, older) {
-  return { ...metaOf(older), diff: diff(bodyOf(newer), bodyOf(older)) ?? { op: "obj" } };
+  const from = bodyOf(newer);
+  return { ...metaOf(older), base: fingerprint(from), diff: diff(from, bodyOf(older)) ?? { op: "obj" } };
 }
 
 // Every entry rebuilt whole, in order: [{ ok: true, entry, stored: "whole" | "diff" } or { ok: false, error, raw }].
 // An entry that is not an object is passed through as not ok. A diff entry whose newer neighbour could not be rebuilt,
-// or whose diff does not fit it, is not ok either (and so is every diff entry after it, down to the next whole one).
+// whose base names another entry, or whose diff does not fit it, is not ok either (and so is every diff entry after it,
+// down to the next whole one).
 export function decodeHistory(history) {
   const out = [];
   let newer = null;
@@ -157,7 +185,9 @@ export function decodeHistory(history) {
     if (!isDiffEntry(h)) { out.push({ ok: true, entry: h, stored: "whole" }); newer = h; continue; }
     if (!newer) { out.push({ ok: false, error: "the entry it is stored against could not be read", raw: h }); continue; }
     try {
-      const body = apply(h.diff, bodyOf(newer));
+      const from = bodyOf(newer);
+      if (h.base !== fingerprint(from)) mismatch("it was stored against another entry than the one before it now");
+      const body = apply(h.diff, from);
       if (!isObj(body)) mismatch("not a series");
       const entry = { ...body, ...metaOf(h) };
       out.push({ ok: true, entry, stored: "diff" });
@@ -179,8 +209,9 @@ export const historyEntries = (history) => decodeHistory(history).filter((d) => 
 export const needsCompaction = (history) => Array.isArray(history) && history.some((h, i) => i > 0 && isObj(h) && !isDiffEntry(h));
 
 // The same history with the newest entry whole and every other one a diff against the one just newer. An entry that
-// can't be rebuilt is kept exactly as it was, and so is the one after it (its base is unknown). changed: whether any
-// entry was rewritten.
+// can't be rebuilt is kept exactly as it was, and so is the one after it (its base is unknown). The rewrite is checked
+// before it is used: every entry rebuilt from it must equal the same entry rebuilt from the history as it was, else the
+// history is returned unchanged. changed: whether any entry was rewritten.
 export function compactHistory(history) {
   const list = Array.isArray(history) ? history : [];
   const dec = decodeHistory(list);
@@ -191,11 +222,15 @@ export function compactHistory(history) {
     changed = true;
     return encodeEntry(dec[i - 1].entry, dec[i].entry);
   });
-  return { history: out, changed };
+  if (!changed) return { history: list, changed: false };
+  const check = decodeHistory(out);
+  const exact = check.length === dec.length && check.every((c, i) => c.ok === dec[i].ok && (!c.ok || same(c.entry, dec[i].entry)));
+  return exact ? { history: out, changed: true } : { history: list, changed: false };
 }
 
 // The history after a change: prev (the series as it was, whole) in front, the old newest entry stored as a diff
-// against it, the rest as they were, at most max entries (the oldest go).
+// against it, the rest as they were, at most max entries (the oldest go). A diff entry in front (its newer neighbour is
+// gone, so it can't be read) stays as it is: its base names that lost entry, not prev, so it still reads as unreadable.
 export function pushHistory(prev, history, max) {
   const list = Array.isArray(history) ? history : [];
   const head = list[0];

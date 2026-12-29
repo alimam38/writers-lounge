@@ -2228,6 +2228,32 @@ try {
       && reading && !reading.isError && heldAfter === heldBefore && p.status === 200,
     "scale: with the lock held over 5 s, a PUT gets 503 \"Another assistant is saving; try again.\", the co-writer's write is a plain error, list_episodes still answers, nothing is saved, and the save goes through once the lock is gone",
     JSON.stringify({ put: [busyPut.status, busyPut.body], tool: busyTool?.content, waited, same: heldAfter === heldBefore, after: p.status }));
+
+    // An older connector (from before the history as changes) saves: it puts a whole entry in front of the history,
+    // so two whole entries lead. The next save here rewrites the second as a diff, with no second pre-history copy
+    // (series.bak holds the file as it was), and every entry still rebuilds.
+    const cur7 = read7();
+    const olderSave = { ...cur7, version: cur7.version + 1, by: "assistant", updated: new Date().toISOString(), history: [{ version: cur7.version, board: cur7.board, bible: cur7.bible, episodes: cur7.episodes, currentEpisodeId: cur7.currentEpisodeId, ledger: cur7.ledger ?? null, contest: cur7.contest ?? null, at: cur7.updated, by: cur7.by }, ...cur7.history].slice(0, 20) };
+    writeFileSync(file7, JSON.stringify(olderSave, null, 2));
+    const wantEntries = historyEntries(olderSave.history);
+    p = await A.link("PUT", { base_version: olderSave.version, episodes: [{ id: "ep-3", text: "After an older connector saved." }] });
+    const afterOlder = read7();
+    const gotEntries = historyEntries(afterOlder.history);
+    check(p.status === 200 && preHistory().length === 1 && !isDiffEntry(afterOlder.history[0]) && afterOlder.history.slice(1).every(isDiffEntry)
+      && gotEntries.length === afterOlder.history.length && wantEntries.slice(0, 19).every((e, i) => isDeepStrictEqual(gotEntries[i + 1], e)),
+    "scale: after an older connector puts a whole entry in front, the next save rewrites it as a diff (no second pre-history copy) and every entry still rebuilds", JSON.stringify({ status: p.status, pre: preHistory().length, kinds: afterOlder.history.map((h) => (isDiffEntry(h) ? "d" : "w")).join("") }));
+
+    // A read that has to write waits for the lock and reads again under it: with the lock held by another process, a
+    // damaged file is not moved aside (the poll gets nothing saved over it); once the lock is gone, the next poll moves it.
+    const corrupt7 = () => readdirSync(data7).filter((n) => /^series\.corrupt-.*\.json$/.test(n));
+    writeFileSync(lock7, "4243 now held");
+    writeFileSync(file7, '{"version": 3, "text": "cut off');
+    const pollHeld = await A.link("GET");
+    const stillThere = existsSync(file7) && readFileSync(file7, "utf8") === '{"version": 3, "text": "cut off' && corrupt7().length === 0;
+    rmSync(lock7, { force: true });
+    const pollFree = await A.link("GET");
+    check(pollHeld.status === 200 && stillThere && pollFree.status === 200 && pollFree.body.version === 0 && corrupt7().length === 1 && !existsSync(file7),
+      "scale: a damaged file is moved aside only with the lock held (not while another process holds it), then a blank series is served", JSON.stringify({ held: pollHeld.status, stillThere, free: [pollFree.status, pollFree.body?.version], corrupt: corrupt7() }));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

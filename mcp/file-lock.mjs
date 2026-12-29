@@ -13,9 +13,10 @@
 //   process is put back), and removed; then the lock is taken as usual.
 // - A process that waits more than WAIT_MS (5 s) gives up with LockBusy, and nothing is saved.
 // - Taking it again in the same process while it is held (a save inside a change) does not wait: it is counted.
-// - A folder where no file can be created (read-only, or creation denied) can't hold a lock file; the work then runs
-//   without one, and logs it once. Nothing can be saved there either (each save creates a new file first), so no change
-//   can be lost to another process.
+// - A folder where no file can be created (read-only, or creation denied: the lock file and a probe file under another
+//   name are both refused) can't hold a lock file; the work then runs without one, and logs it once. Nothing can be
+//   saved there either (each save creates a new file first), so no change can be lost to another process. A permission
+//   error on the lock file alone (the probe is created) counts as held, and the wait goes on.
 //
 // The waiting is synchronous (Atomics.wait in short steps): the connector's actions are synchronous, and a wait is rare
 // and bounded by WAIT_MS.
@@ -39,12 +40,21 @@ export function createLock(path, { staleMs = STALE_MS, waitMs = WAIT_MS, log = (
   let unlocked = false; // the last take ran without a lock file (the folder takes none)
   let lastNoFiles = null;
 
+  // A permission error on the lock file alone does not mean the folder takes no files: on some volumes (a network
+  // share, FAT, a virus scanner holding the file) a lock file being removed refuses a new one for a moment. A probe file
+  // under another name tells the two apart: if it can't be created either, no save can land in this folder.
+  function folderTakesNoFiles() {
+    const probe = `${path}.${process.pid}-${randomBytes(4).toString("hex")}.probe`;
+    try { closeSync(openSync(probe, "wx")); } catch (e) { return !!(e && NO_FILES.has(e.code)); } finally { rmSync(probe, { force: true }); }
+    return false;
+  }
+
   function take() {
     const mine = `${process.pid} ${new Date(now()).toISOString()} ${randomBytes(6).toString("hex")}`;
     let fd;
     try { fd = openSync(path, "wx"); } catch (e) {
       if (e && e.code === "EEXIST") return "held";
-      if (e && NO_FILES.has(e.code)) return "nofiles";
+      if (e && NO_FILES.has(e.code)) return folderTakesNoFiles() ? "nofiles" : "denied";
       throw e;
     }
     try { writeSync(fd, mine); } finally { closeSync(fd); }
@@ -92,8 +102,8 @@ export function createLock(path, { staleMs = STALE_MS, waitMs = WAIT_MS, log = (
         unlocked = true;
         break;
       }
-      if (reclaim()) continue;
       if (now() >= until) throw new LockBusy("Another assistant is saving; try again.");
+      if (r === "held" && reclaim()) continue; // a stale lock was removed: take it at once
       pause(STEP_MS);
     }
     depth = 1;

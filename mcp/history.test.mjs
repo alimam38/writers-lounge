@@ -214,8 +214,41 @@ const states = (() => {
   check(dec.map((d) => d.ok).join() === "true,true,true,false,false,false,true,true" && /does not fit/.test(dec[3].error) && /could not be read/.test(dec[4].error)
     && kept.history[3] === withWhole[3] && kept.history[4] === withWhole[4] && kept.history[5] === withWhole[5] && kept.history[6] === withWhole[6] && isDiffEntry(kept.history[7]),
   "a damaged diff: it and the diffs after it read as unreadable (not as a wrong series), entries before it and a whole one after still read, and compacting keeps the damaged ones as they were", show(dec.map((d) => d.ok)));
-  check(decodeHistory([null, { version: 1 }, { version: 0, diff: { op: "obj" } }]).map((d) => d.ok).join() === "false,true,true" && historyEntries("not a list").length === 0,
-    "an entry that is not an object is passed over as unreadable; a history that is not a list has no entries");
+  const v1 = { version: 1, board: { name: "A", answers: {} } };
+  check(decodeHistory([null, v1, encodeEntry(v1, { version: 0, board: { name: "B", answers: {} } })]).map((d) => d.ok).join() === "false,true,true"
+    && decodeHistory([v1, { version: 0, diff: { op: "obj" } }]).map((d) => d.ok).join() === "true,false" && historyEntries("not a list").length === 0,
+  "an entry that is not an object is passed over as unreadable; a diff entry with no base is unreadable; a history that is not a list has no entries");
+}
+{
+  // A diff is applied only to the entry it was stored against (its base, a fingerprint of that entry). Here the newest
+  // whole entry was lost (deleted by hand), so the diff entry left in front has nothing to rebuild from. The next change
+  // puts a new whole entry in front: the old diff must not be rebuilt against it (its board-only diff would fit any
+  // entry), so it and the diffs under it stay unreadable, and no restore can take a wrong series from them.
+  const board1 = { version: 1, board: { name: "One", answers: { tone: "Quiet" } }, episodes: [{ id: "e", text: "x".repeat(200) }] };
+  const board2 = { version: 2, board: { name: "Two", answers: { tone: "Quiet" } }, episodes: [{ id: "e", text: "x".repeat(200) }] };
+  const board3 = { version: 3, board: { name: "Three", answers: { tone: "Loud" } }, episodes: [{ id: "e", text: "y".repeat(201) }] };
+  const h = [board3, encodeEntry(board3, board2), encodeEntry(board2, board1)];
+  const lost = h.slice(1); // the newest whole entry deleted by hand
+  const pushed = pushHistory({ version: 4, board: { name: "Four", answers: { tone: "Loud" } }, episodes: board3.episodes }, lost, 20);
+  const dec = decodeHistory(pushed);
+  check(decodeHistory(h).every((d) => d.ok) && dec.map((d) => d.ok).join() === "true,false,false" && /another entry/.test(dec[1].error) && historyEntries(pushed).length === 1,
+    "a diff left in front with its base gone is not rebuilt against the new entry pushed in front of it: it and the diffs under it stay unreadable", show(dec.map((d) => [d.ok, d.error])));
+  const edited = [{ ...board3, board: { ...board3.board, name: "Three, edited" } }, ...h.slice(1)];
+  check(decodeHistory(edited).map((d) => d.ok).join() === "true,false,false", "an entry edited by hand above a diff makes that diff (and those under it) unreadable instead of rebuilding a wrong one");
+}
+{
+  // Keys named like Object's own properties are data: added, changed, removed and rebuilt like any other key.
+  const odd = (extra) => JSON.parse(`{"name":"Spring","rules":{"a":1${extra}}}`);
+  const pairs = [
+    [odd(""), odd(',"constructor":"x","toString":"y"')],
+    [odd(',"valueOf":"v","hasOwnProperty":"h"'), odd(',"valueOf":"w"')],
+    [odd(""), odd(',"__proto__":{"polluted":true}')],
+    [odd(',"__proto__":{"a":1}'), odd(',"__proto__":{"a":2}')],
+  ];
+  const bad = pairs.map(([a, b], i) => [i, roundTrips({ contest: a }, { contest: b }) && roundTrips({ contest: b }, { contest: a })]).filter(([, ok]) => !ok).map(([i]) => i);
+  const rebuilt = apply(JSON.parse(JSON.stringify(diff(pairs[2][0], pairs[2][1]))), pairs[2][0]);
+  check(bad.length === 0 && Object.getPrototypeOf(rebuilt.rules) === Object.prototype && Object.prototype.hasOwnProperty.call(rebuilt.rules, "__proto__") && ({}).polluted === undefined,
+    "keys named constructor, toString, valueOf, hasOwnProperty or __proto__ round trip as data (no key dropped, no prototype set)", show(bad));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
