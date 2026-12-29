@@ -1,0 +1,3 @@
+[mcp_servers.storyline]
+command = "node"
+args = ['C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs']

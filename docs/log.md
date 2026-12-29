@@ -340,3 +340,20 @@ Append-only. Newest entries at the bottom.
   [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]],
   [[0004-contest-brief-through-the-connector]], [[0005-ledger-restore-part]], [[a6-route-a-design]],
   [[co-writer-governance]], [[contest-brief]], [[recovery]], [[running]].
+
+## [2026-12-16] docs | connector setup for Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI, with ready-to-copy config files (branch `docs/connector-clients`)
+
+- `mcp/README.md` gains "Other assistants": the commands and config shapes for the four tools, taken from each tool's
+  own documentation (read 2026-12-16, sources cited there), plus the shared-file and one-link-holder notes read from
+  `mcp/storyline-mcp.mjs` (each client spawns its own process over one `series.json`; the first holds `:4723`, a later
+  one logs `EADDRINUSE` and runs over stdio; no file lock). [[running]] section 2 carries the same in brief.
+- New `docs/operations/clients/` with `gemini-settings.json`, `kimi-code-mcp.json`, `grok-config.toml`, `codex-config.toml` and the page
+  [[connector-clients]] saying where each goes, linked from the index (named so because a `README.md` would repeat the
+  stem of the decisions README, which docs-lint refuses).
+- Docs only, nothing rehearsed. State on 2026-12-16: every config file holds both servers (Craft Anything and Storyline). Codex CLI is installed and `codex mcp list` shows both; the Gemini, Grok and Kimi command-line tools are not installed yet (their config folders come from desktop apps), so those entries wait for an install. The connector answers a tool list (15 actions) when started with the configured command.
+  No command or file has been run against the connector (CONTRIBUTING rule 19). Grok's docs pages carry "SpaceXSI Docs"
+  branding and the host could not be fully verified as xAI's; the page says so.
+- Codex CLI added as the fourth assistant (OpenAI; `~/.codex/config.toml`, a `[mcp_servers.storyline]` table with
+  `command`, `args` and `startup_timeout_sec = 30`; `codex mcp add` and `codex mcp list`). Shape and commands checked
+  against https://developers.openai.com/codex/mcp, fetched 2026-12-16; install lines from the `openai/codex` README.
+  `codex-config.toml` parse-checked with `tomllib`. State as in the line above.

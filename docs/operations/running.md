@@ -2,7 +2,7 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-12-14
+updated: 2026-12-16
 sources:
   - code: package.json
   - code: app/lib/clipboard.test.mjs
@@ -30,7 +30,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 924072c
+verified_at: e848a53
 ---
 
 # Running Storyline
@@ -286,6 +286,17 @@ anywhere yet), not a repoint. The absolute path must match where the repo lives
     }
   }
   ```
+
+- **Gemini CLI, Kimi Code CLI, Grok Build, Codex CLI**: documented, not yet rehearsed. State on 2026-12-16: every config file holds both servers (Craft Anything and Storyline). Codex CLI is installed and `codex mcp list` shows both; the Gemini, Grok and Kimi command-line tools are not installed yet (their config folders come from desktop apps), so those entries wait for an install. The connector answers a tool list (15 actions) when started with the configured command.
+  No command here has been run against the connector. In brief:
+  Gemini `gemini mcp add -s user storyline node "<path>"` (writes `~/.gemini/settings.json`); Kimi has no add
+  command, so put the server in `~/.kimi-code/mcp.json` or use `/mcp-config`; Grok
+  `grok mcp add storyline -- node "<path>"` (config `~/.grok/config.toml`, check with `grok mcp doctor storyline`);
+  Codex `codex mcp add storyline -- node "<path>"` (config `~/.codex/config.toml`, check with `codex mcp list`).
+  Exact commands, install lines, sources and the one-link-holder note are in `mcp/README.md`, "Other assistants";
+  ready-to-copy config files are in `docs/operations/clients/`. With several assistants attached, each starts its
+  own connector over the same `series.json`, only the first holds `:4723` (a later one logs `EADDRINUSE` and
+  runs over stdio), and there is no file lock, so do not let two write at once.
 
 Registering the server is what spawns the connector; the `:4723` link rides along in the
 same process. Then open the studio editor, choose **⋮ → Connect AI assistant**, and turn

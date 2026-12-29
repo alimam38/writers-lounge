@@ -30,6 +30,42 @@ Lets an AI assistant read and edit your series, while the editor in your browser
 
 Then ask the assistant things like "Read my series and tighten the opening paragraph" or "Plan the vertical cut and tell me which clips end weakly".
 
+### Other assistants
+
+Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI start the connector the same way Claude does: each runs `node` on `mcp\storyline-mcp.mjs` and talks to it over stdio. These four are **documented, not yet rehearsed**: State on 2026-12-16: every config file holds both servers (Craft Anything and Storyline). Codex CLI is installed and `codex mcp list` shows both; the Gemini, Grok and Kimi command-line tools are not installed yet (their config folders come from desktop apps), so those entries wait for an install. The connector answers a tool list (15 actions) when started with the configured command. No command below has been run against the connector. The steps come from each tool's own documentation, read on 2026-12-16. Ready-to-copy config files are in `docs/operations/clients/` (see [`docs/operations/clients/connector-clients.md`](../docs/operations/clients/connector-clients.md)). As everywhere, if the project folder moves, update the path.
+
+- **Gemini CLI.** Install it with `npm install -g @google/gemini-cli` (not run here; https://github.com/google-gemini/gemini-cli), then run once in a terminal:
+
+  ```
+  gemini mcp add -s user storyline node "C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs"
+  ```
+
+  `-s user` writes it for every project to `~/.gemini/settings.json` as `mcpServers.storyline = { command: "node", args: [path] }`; you can paste `docs/operations/clients/gemini-settings.json` there instead (merge it with anything already under `mcpServers`). Inside Gemini, `/mcp` lists the servers. Source: https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/tools/mcp-server.md
+
+- **Kimi Code CLI.** The original `kimi-cli` is archived (its README says so); the current tool is Kimi Code CLI. On Windows, install it in PowerShell with `irm https://code.kimi.com/kimi-code/install.ps1 | iex` (not run here), then run `kimi`. It has no add command: put the server in `~/.kimi-code/mcp.json`, in the shape of `docs/operations/clients/kimi-code-mcp.json` (`{"mcpServers": {"storyline": {"command": "node", "args": [path]}}}`), or run `/mcp-config` inside the TUI. `/mcp` shows each server's status. Sources: https://raw.githubusercontent.com/MoonshotAI/kimi-cli/main/README.md and https://moonshotai.github.io/kimi-code/en/customization/mcp.md
+
+- **Grok Build (xAI).** The TUI is the `grok` command. On Windows, install it in PowerShell with `irm https://x.ai/cli/unified/install.ps1 | iex` (not run here); the first launch signs you in through the browser. Then:
+
+  ```
+  grok mcp add storyline -- node "C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs"
+  ```
+
+  `grok mcp list` shows the servers and `grok mcp doctor storyline` checks this one. The config file is `~/.grok/config.toml`, a `[mcp_servers.storyline]` table with `command = "node"` and `args = [path]` (`docs/operations/clients/grok-config.toml`). Grok also reads the `mcpServers` in `~/.claude.json` by default, so it may already see a server registered there. Sources: https://docs.grok.com/build/features/mcp-servers.md and https://docs.grok.com/build/agents-window/help/getting-started/install.md. Those pages carry "SpaceXSI Docs" branding, and it could not be fully verified that the docs host is xAI's, so check the install command against xAI's own site before running it.
+
+- **Codex CLI (OpenAI).** The command is `codex`. Install it with `npm install -g @openai/codex` (or, on Windows, `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"`), then run `codex`. Add the connector with:
+
+  ```
+  codex mcp add storyline -- node "C:\Users\alima\Code\writers-lounge\mcp\storyline-mcp.mjs"
+  ```
+
+  `codex mcp list` shows the configured servers. The config file is `~/.codex/config.toml`, which the Codex desktop app and IDE extension share; the server is a `[mcp_servers.storyline]` table with `command = "node"`, `args = [path]` (doubled backslashes inside the quotes) and `startup_timeout_sec = 30` (the default is 10 seconds), in `docs/operations/clients/codex-config.toml`. A project may also carry its own `.codex/config.toml` (trusted projects only). Sources, fetched 2026-12-16: https://developers.openai.com/codex/mcp (config file, `codex mcp add` and `codex mcp list`, `[mcp_servers.<name>]`, `command`, `args`, `env`, `startup_timeout_sec`) and https://raw.githubusercontent.com/openai/codex/main/README.md (install lines).
+
+**When more than one assistant is attached** (any mix of Claude, Gemini, Kimi, Grok and Codex):
+
+- Each client starts its own connector process. They all read and write the same `%USERPROFILE%\.storyline\series.json` unless `STORYLINE_DATA` points them at different folders (`mcp/storyline-mcp.mjs:35`).
+- The first process to start holds the editor link on `127.0.0.1:4723` (`STORYLINE_PORT`, `mcp/storyline-mcp.mjs:36`). A later one logs "Port 4723 is in use, so the editor link is off in this copy (the assistant's actions still work)" (`EADDRINUSE`, `mcp/storyline-mcp.mjs:1068`) and runs its actions over stdio only (`:1076-1086`).
+- There is no file lock. Writes that carry a version are checked against the current one, but two assistants should not write at the same moment: let one finish before the other starts.
+
 ## What the assistant can do
 
 | Action | What it does |

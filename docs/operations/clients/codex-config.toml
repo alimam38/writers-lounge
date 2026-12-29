@@ -1,0 +1,4 @@
+[mcp_servers.storyline]
+command = "node"
+args = ["C:\\Users\\alima\\Code\\writers-lounge\\mcp\\storyline-mcp.mjs"]
+startup_timeout_sec = 30

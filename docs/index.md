@@ -39,6 +39,7 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 
 - [[running]] -- process sheet: run the studio, the MCP connector, the eval harness, and the test gates.
 - [[recovery]] -- for the writer: every loss scenario with steps, the connector's files, and the sentences to type to Claude.
+- [[connector-clients]] (`operations/clients/`) -- ready-to-copy connector config for Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI, and where each file goes (documented, not yet rehearsed).
 
 ## history
 
