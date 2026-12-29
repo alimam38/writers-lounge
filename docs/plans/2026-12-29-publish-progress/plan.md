@@ -34,8 +34,9 @@ this branch, not dropped); **E2** an episode's published words are the words it 
 1. **One aggregate crosses, never a status.** The browser sends `publishProgress`
    `{ publishedWords, publishedEpisodes, startedOn }` beside the brief (`publishProgress`, `app/lib/brief-card.mjs`).
    Each episode's status stays in the browser; the co-writer cannot publish. `startedOn` is the local day of the
-   earliest `publishedAt`, or `null`; it is not moved to the opening date (the card does that, the connector has the
-   brief).
+   earliest `publishedAt` that makes a real day, or `null` (a backup edited by hand can hold any finite time, and the
+   aggregate must always pass the connector's check); it is not moved to the opening date (the card does that, the
+   connector has the brief).
 2. **The connector checks it with a real `cleanPublishProgress`** (`app/lib/packet.mjs`, `npm run test:packet`):
    exactly those three keys, both counts whole numbers 0 or more, `startedOn` a real `YYYY-MM-DD` day or `null`, and no
    published words or start day without a published episode (the scheduler refuses words with 0 episodes). Anything
@@ -76,7 +77,7 @@ this branch, not dropped); **E2** an episode's published words are the words it 
 - `mcp/storyline-mcp.mjs`: the field in the file comment, `CONTENT`, `hashKeys`, history entries, GET, PUT,
   `get_contest_brief` and its description.
 - Tests: `mcp/test.mjs` (8), `app/lib/packet.test.mjs` (6), `app/lib/series-doc.test.mjs` (17),
-  `app/lib/brief-card.test.mjs` (6), `app/lib/seriesmap.test.mjs` (2).
+  `app/lib/brief-card.test.mjs` (7), `app/lib/seriesmap.test.mjs` (2).
 
 ## Known risks and limits
 
@@ -89,6 +90,9 @@ this branch, not dropped); **E2** an episode's published words are the words it 
   status write has no stamp, so the count falls back to the words then). No migration and no pre-change copy are
   needed: nothing existing changes shape (CONTRIBUTING rule 12 applies to schema changes).
 - The editor list and the map rows still show each episode's words now; only the published totals use the stamp.
+- **A connector downgraded** to code from before this change keeps `publishProgress` in the file but hashes without
+  it, so a linked editor sees a hash change at the same version once and reconnects (the connect rule decides, as for
+  a file edited by hand). The same holds for the contest brief.
 
 ## Verification
 
@@ -97,7 +101,7 @@ this branch, not dropped); **E2** an episode's published words are the words it 
 | `npm run test:mcp` | 194 passed, 0 failed (hash, GET, PUT, 400s, tool, history, restore, clear) |
 | `npm run test:series` | 120 passed, 0 failed |
 | `npm run test:packet` | 61 passed, 0 failed |
-| `npm run test:briefcard` | 80 passed, 0 failed |
+| `npm run test:briefcard` | 81 passed, 0 failed |
 | `npm run test:map` | 58 passed, 0 failed |
 | Mutations | the 365776e-breaking hash rule, GET without the field, the note kept with progress, sending without the record, ignoring the stamp, dropping the words-without-episode rule: each made its suite fail |
 | Live and browser rehearsals | `rehearsal.md` beside this plan |

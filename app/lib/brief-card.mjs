@@ -148,12 +148,14 @@ export function briefWarnings(brief, today) {
 export function publishProgress(episodes) {
   const list = Array.isArray(episodes) ? episodes : [];
   const published = list.filter((e) => isObject(e) && isObject(e.status) && e.status.status === "published");
-  const times = published.map((e) => e.status.publishedAt).filter((t) => typeof t === "number" && Number.isFinite(t));
-  const startedOn = times.length ? localDate(new Date(Math.min(...times))) : undefined;
+  // Only times that make a real YYYY-MM-DD day (a backup edited by hand can hold any finite number), so the aggregate
+  // always passes the connector's check and never makes it refuse a PUT.
+  const days = published.map((e) => e.status.publishedAt).filter((t) => typeof t === "number" && Number.isFinite(t))
+    .map((t) => localDate(new Date(t))).filter(isIsoDate).sort();
   return {
     publishedWords: published.reduce((n, e) => n + publishedWordsOf(e), 0),
     publishedEpisodes: published.length,
-    startedOn: startedOn || null,
+    startedOn: days[0] || null,
   };
 }
 

@@ -527,8 +527,8 @@ Append-only. Newest entries at the bottom.
   field and would have changed every hash on update; two hashes from 365776e are now pinned in `test:mcp`.
 - Published count: `status.publishedWords` stamped at Publish (`publishedWordsOf`, `app/lib/series-doc.mjs`; schema
   stays 2); the card, the dashboard, the map totals and the progress use it.
-- Gates on 2026-12-29: sixteen `test:*` scripts, 1,134 checks, 0 failed (`test:mcp` 194, `test:series` 120,
-  `test:packet` 61, `test:briefcard` 80, `test:map` 58, the rest unchanged); `npm run build` exit 0; docs-lint ok.
+- Gates on 2026-12-29: sixteen `test:*` scripts, 1,135 checks, 0 failed (`test:mcp` 194, `test:series` 120,
+  `test:packet` 61, `test:briefcard` 81, `test:map` 58, the rest unchanged); `npm run build` exit 0; docs-lint ok.
   Live and browser rehearsals passed (verbatim in the rehearsal record).
 - Docs: [[contest-brief]], [[0004-contest-brief-through-the-connector]] (dated update), [[running]], `mcp/README.md`,
   `HANDOFF.md` (item 4, counts), `CLAUDE.md` and `AGENTS.md` (keys, counts), the two plans.

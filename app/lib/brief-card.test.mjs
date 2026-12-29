@@ -195,6 +195,9 @@ try {
     "the card's pace after the text is cut to 10 words is the pace for the 30,000 words published (setStatus stamped them)", show(cutCard.pace));
   check(publishProgress([stamp(ep("e1", 200, "draft"), 1650)]).publishedWords === 0 && publishProgress([stamp(ep("e1", 200, "published"), -1)]).publishedWords === 200,
     "a stamp on an episode that is no longer published counts nothing; a broken stamp falls back to the words now");
+  const oddTimes = publishProgress([ep("e1", 10, "published", 1e15), ep("e2", 10, "published", -1e14), ep("e3", 10, "published", noon("2026-11-05"))]);
+  check(oddTimes.startedOn === "2026-11-05" && cleanPublishProgress(oddTimes).ok && publishProgress([ep("e1", 10, "published", 1e15)]).startedOn === null,
+    "a publish time that makes no four-digit year (a hand-edited backup) is skipped for the start day, so the aggregate still passes the connector's check", show(oddTimes));
 
   // ---------- the contest page's form ----------
   const full = brief({ judging: ["theme fit", "steady publishing"], premises: ["coder denied credit"], disqualifiers: ["English character names"], forbiddenElements: ["magic"],

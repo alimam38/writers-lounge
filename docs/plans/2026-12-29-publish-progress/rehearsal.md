@@ -17,7 +17,9 @@ CONTRIBUTING rule 10, for `docs/plans/2026-12-29-publish-progress/plan.md` and
 `docs/plans/2026-12-14-contest-brief-save-warnings/plan.md`. Both runs on 2026-12-29, Node v24.22.1, at the code of
 commit 547358b (`out/` built from the same app code before the commit; the commit added no app change after the
 build), from scripts outside the repository. Neither touched `~/.storyline` or port 4723: each started its own
-connector on a fresh temp folder and a spare port and removed the folder at the end. Output is verbatim.
+connector on a fresh temp folder and a spare port and removed the folder at the end. Output is verbatim. A later
+commit on the branch changed only how `publishProgress` picks the start day (times that make no real day are
+skipped); every time in these runs is a real day, so the runs stand for it.
 
 ## Live connector
 

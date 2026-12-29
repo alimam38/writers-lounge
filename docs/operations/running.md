@@ -474,7 +474,7 @@ npm run test:pack     # 63 checks on the Export for Sherpa pack builder
 npm run test:packet   # 61 checks on the episode packet, ledger shape, row caps, the two-tab take, the take after a ledger restore, the reconnect record and the publish progress check
 npm run test:contest  # 68 checks on the Contest Brief record, validator and the co-writer's fields
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
-npm run test:briefcard # 80 checks on the Contest brief card (dashboard and series map), the contest page's form text, save-time warnings and the publish progress
+npm run test:briefcard # 81 checks on the Contest brief card (dashboard and series map), the contest page's form text, save-time warnings and the publish progress
 npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
 npm run test:prompts  # 31 checks on fillPrompt and prompts/premise.md
 npm run test:serve    # 68 checks on the static server's headers, redirect, path check and main-module check

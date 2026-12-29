@@ -48,7 +48,7 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `test:series` | Episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count: 120 |
 | `test:contest` | Contest Brief record, validator, summary and the co-writer's fields: 68 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
-| `test:briefcard` | Contest brief card on the dashboard and the series map, the contest page's form text, save-time warnings and the publish progress: 80 |
+| `test:briefcard` | Contest brief card on the dashboard and the series map, the contest page's form text, save-time warnings and the publish progress: 81 |
 | `test:clipboard` | Copy path (`copyText`): clipboard, old copy command, manual fallback, focus return: 14 |
 | `test:prompts` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused: 31 |
 | `test:serve` | Static server rules: cache and security headers, the directory redirect, the path check, the main-module check: 68 (PR #31) |

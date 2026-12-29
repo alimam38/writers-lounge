@@ -57,7 +57,7 @@ advisory (`contest-to-100k-plan.md`, section 5: the pace display exists so the w
 
 | Check | Result |
 |---|---|
-| `npm run test:briefcard` | 80 passed, 0 failed on 2026-12-29 (the 14 warning checks plus 6 for publish progress) |
+| `npm run test:briefcard` | 81 passed, 0 failed on 2026-12-29 (the 14 warning checks plus 7 for publish progress) |
 | `npm run test:contest`, `npm run test:schedule` | 68 and 58 passed |
 | Browser rehearsal | `docs/plans/2026-12-29-publish-progress/rehearsal.md`, step 1: a brief read on 1 Oct 2026 saved on 29 Dec 2026 shows "Saved with warnings" and the stale-page advice, and `storyline-contest` holds it |
 | Build, docs-lint, all suites | quoted in `docs/log.md` (2026-12-29) and the PR |
