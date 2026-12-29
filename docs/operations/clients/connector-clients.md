@@ -17,7 +17,7 @@ sources:
   - ext: https://docs.grok.com/build/agents-window/help/getting-started/install.md
   - ext: https://developers.openai.com/codex/mcp
   - ext: https://raw.githubusercontent.com/openai/codex/main/README.md
-verified_at: 90c1161
+verified_at: 0cb2f35
 ---
 
 # Connector config files for Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI

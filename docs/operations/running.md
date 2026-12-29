@@ -38,7 +38,7 @@ sources:
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
   - code: app/lib/doc-merge.mjs
-verified_at: 90c1161
+verified_at: 0cb2f35
 ---
 
 # Running Storyline
