@@ -8,7 +8,7 @@ import {
   openFromAddress, beforeLeave, crossTabChange, publishedWordsOf,
 } from "./series-doc.mjs";
 import { KEYS, serialize, validate } from "./store-core.mjs";
-import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, connectorProgress, progressToSend, progressHad, progressRefusal } from "./link-merge.mjs";
+import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, connectorProgress, progressToSend, progressHad, progressHadOnConnect, progressRefusal } from "./link-merge.mjs";
 import { createBrief } from "./contest.mjs";
 
 let failed = 0;
@@ -397,36 +397,70 @@ try {
       "a backup's episodes document is checked the same way on restore (store-core validate)");
   }
 
-  // ---------- publish progress over the link (progressToSend, progressHad, progressRefusal) ----------
+  // ---------- publish progress over the link (progressToSend, progressHad, progressHadOnConnect, progressRefusal) ----------
   {
-    const A = JSON.stringify({ publishedWords: 1650, publishedEpisodes: 1, startedOn: "2026-11-02" });
+    const A = JSON.stringify({ publishedWords: 1100, publishedEpisodes: 1, startedOn: "2026-11-02" });
     const A2 = JSON.stringify({ publishedWords: 3300, publishedEpisodes: 2, startedOn: "2026-11-02" });
     const X = JSON.stringify({ publishedWords: 9000, publishedEpisodes: 5, startedOn: "2026-11-01" });
+    const Z = JSON.stringify({ publishedWords: 0, publishedEpisodes: 0, startedOn: null });
     check(connectorProgress({ publishProgress: null }) === "null" && connectorProgress({ publishProgress: JSON.parse(A) }) === A && connectorProgress({ version: 3 }) === undefined && connectorProgress(null) === undefined,
       "connectorProgress: the connector's aggregate as JSON text, \"null\" for none, undefined for a connector with no publishProgress field");
-    check(!progressToSend({ mine: A, theirs: undefined, had: undefined }) && progressHad({ mine: A, theirs: undefined, had: A }) === undefined,
-      "an older connector (no publishProgress field) is left alone: nothing is sent and no record is kept");
-    check(!progressToSend({ mine: undefined, theirs: "null", had: undefined }), "an unreadable episodes document sends nothing");
+    check(!progressToSend({ mine: A, theirs: undefined, had: undefined }) && progressHad({ mine: A, theirs: undefined, had: A }) === A && progressHad({ mine: A, theirs: undefined, had: undefined }) === undefined,
+      "an older connector (no publishProgress field) is left alone: nothing is sent and the record stays as it was");
+    check(!progressToSend({ mine: undefined, theirs: "null", had: undefined }) && !progressToSend({ mine: undefined, theirs: A, had: A }), "an unreadable episodes document sends nothing");
     check(progressToSend({ mine: A, theirs: "null", had: undefined }) && progressToSend({ mine: A, theirs: X, had: undefined }) && !progressToSend({ mine: A, theirs: A, had: undefined })
       && progressHad({ mine: A, theirs: A, had: undefined }) === A,
-      "on a connect the browser wins: its aggregate goes when the connector holds another or none, and nothing goes when it already holds this one");
-    check(progressToSend({ mine: A2, theirs: A, had: A }) && !progressToSend({ mine: A, theirs: A, had: A }), "a publish here (the aggregate changed since the record) is sent; an unchanged one is not");
+      "a browser that has published and has no record sends its count over none or another, and nothing when the connector already holds it (then that is its record)");
+    check(!progressToSend({ mine: Z, theirs: A, had: undefined }) && !progressToSend({ mine: Z, theirs: "null", had: undefined }) && progressHad({ mine: Z, theirs: A, had: undefined }) === undefined,
+      "a fresh browser with nothing published sends nothing over the publishing browser's 1100/1 (nor over none) and keeps no record");
+    // A publishes more: one send, then the record is that count and nothing goes again.
+    check(progressToSend({ mine: A2, theirs: A, had: A }) && !progressToSend({ mine: A2, theirs: A2, had: A2 }) && !progressToSend({ mine: A, theirs: A, had: A }),
+      "a publish here (the count changed since the record) is sent once; an unchanged one is not");
+    // A unpublishes everything: the record shows a count of its own above zero, so the zeros go, once.
+    check(progressToSend({ mine: Z, theirs: A2, had: A2 }) && !progressToSend({ mine: Z, theirs: Z, had: Z }) && !progressToSend({ mine: Z, theirs: X, had: Z }),
+      "the author may lower its own count to zero (its record is above zero) and sends it once; after that a zero record sends nothing, even over another browser's count");
     check(!progressToSend({ mine: A, theirs: X, had: A }) && progressHad({ mine: A, theirs: X, had: A }) === A && progressToSend({ mine: A2, theirs: X, had: A }),
-      "another browser's different aggregate stands while this browser's has not changed, and this browser's next publish goes over it");
-    check(!progressToSend({ mine: A, theirs: "null", had: A, refused: A }) && progressToSend({ mine: A2, theirs: "null", had: A, refused: A }),
-      "an aggregate the connector refused is not sent again until it changes");
+      "another browser's different count stands while this browser's has not changed, and this browser's next publish goes over it");
+    // A reconnect for any reason but a file that went back keeps the record: an unchanged count is not sent again.
+    check(progressHadOnConnect(A, { version: 7, wentBack: false }) === A && !progressToSend({ mine: A, theirs: X, had: progressHadOnConnect(A, { version: 7, wentBack: false }) })
+      && !progressToSend({ mine: A, theirs: A, had: progressHadOnConnect(A, { version: 7, wentBack: false }) }),
+      "a reconnect with an unchanged count sends nothing (the record survives it)");
+    check(progressHadOnConnect(A, { version: 3, wentBack: true }) === undefined && progressHadOnConnect(A, { version: 0, wentBack: false }) === undefined
+      && progressToSend({ mine: A, theirs: "null", had: progressHadOnConnect(A, { version: 3, wentBack: true }) })
+      && !progressToSend({ mine: Z, theirs: A, had: progressHadOnConnect(Z, { version: 3, wentBack: true }) }),
+      "a connector file that went back (or starts blank) drops the record: a browser that has published sends again, one that has not still sends nothing");
+    check(!progressToSend({ mine: A, theirs: "null", had: undefined, refused: A }) && progressToSend({ mine: A2, theirs: "null", had: A, refused: A }),
+      "a count the connector refused is not sent again until it changes");
     check(progressRefusal(400, { error: "The publish progress was not saved. publishProgress.startedOn must be a date written YYYY-MM-DD, or null (it is \"soon\")." })?.startsWith("The publish progress was not saved.")
       && progressRefusal(400, { error: "The contest brief was not saved." }) === null && progressRefusal(409, { error: "The publish progress was not saved." }) === null && progressRefusal(400, null) === null,
       "progressRefusal: only a 400 whose error starts with the connector's progress refusal");
-    // Two browsers with different publish status, both linked: each sends once on its connect, then neither sends again.
-    const conn = { p: "null" };
-    const tab = (mine) => ({ mine, had: undefined, sends: 0 });
-    const tabs = [tab(A), tab(X)];
-    for (let round = 0; round < 10; round++) for (const t of tabs) {
-      t.had = progressHad({ mine: t.mine, theirs: conn.p, had: t.had });
-      if (progressToSend({ mine: t.mine, theirs: conn.p, had: t.had })) { conn.p = t.mine; t.had = t.mine; t.sends++; }
-    }
-    check(tabs[0].sends === 1 && tabs[1].sends === 1 && conn.p === X, "two linked browsers with different status do not send back and forth: one send each, the later stands", show(tabs.map((t) => t.sends)));
+    // Two linked browsers over 10 rounds, each reloading (a reconnect) before every round: the record is the one kept in
+    // storyline-link-sync, so it survives. version counts the connector's progress writes (one history entry each).
+    const rounds = (mines, { connector = "null", change } = {}) => {
+      const conn = { p: connector, version: 4 };
+      const tabs = mines.map((mine) => ({ mine, had: undefined, sends: 0 }));
+      for (let round = 0; round < 10; round++) {
+        if (change) change(round, tabs);
+        for (const t of tabs) {
+          t.had = progressHadOnConnect(t.had, { version: conn.version, wentBack: false });
+          t.had = progressHad({ mine: t.mine, theirs: conn.p, had: t.had });
+          if (progressToSend({ mine: t.mine, theirs: conn.p, had: t.had })) { conn.p = t.mine; conn.version++; t.had = t.mine; t.sends++; }
+        }
+      }
+      return { conn, sends: tabs.map((t) => t.sends) };
+    };
+    const ab = rounds([A, Z]);
+    check(same(ab.sends, [1, 0]) && ab.conn.p === A && ab.conn.version === 5,
+      "browser A (1100/1) and a fresh browser B with nothing published, both reloading every round: A sends once, B never, the connector keeps 1100/1", show(ab));
+    const ba = rounds([Z, A], { connector: A });
+    check(same(ba.sends, [0, 0]) && ba.conn.p === A && ba.conn.version === 4,
+      "B linking first over A's 1100/1 already on the connector: no browser sends and the version does not move", show(ba));
+    const two = rounds([A, X]);
+    check(same(two.sends, [1, 1]) && two.conn.p === X && two.conn.version === 6,
+      "two browsers that have both published, with reconnects between rounds: one send each, the later stands", show(two));
+    const lowered = rounds([A, Z], { change: (round, tabs) => { if (round === 5) tabs[0].mine = Z; } });
+    check(same(lowered.sends, [2, 0]) && lowered.conn.p === Z,
+      "A unpublishes to zero halfway: A sends the zeros once (2 sends in all), B never sends", show(lowered));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

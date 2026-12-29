@@ -148,8 +148,10 @@ export function briefWarnings(brief, today) {
 export function publishProgress(episodes) {
   const list = Array.isArray(episodes) ? episodes : [];
   const published = list.filter((e) => isObject(e) && isObject(e.status) && e.status.status === "published");
-  // Only times that make a real YYYY-MM-DD day (a backup edited by hand can hold any finite number), so the aggregate
-  // always passes the connector's check and never makes it refuse a PUT.
+  // Only times that make a real YYYY-MM-DD day (a backup edited by hand can hold any finite number), so startedOn
+  // always passes the connector's check. The words are not capped: two hand-edited publishedWords stamps can sum past
+  // the largest safe integer, and then the connector refuses the aggregate; the link's refusal path (progressRefusal)
+  // reports it once and holds that aggregate back until it changes, and the rest of the PUT still goes.
   const days = published.map((e) => e.status.publishedAt).filter((t) => typeof t === "number" && Number.isFinite(t))
     .map((t) => localDate(new Date(t))).filter(isIsoDate).sort();
   return {
