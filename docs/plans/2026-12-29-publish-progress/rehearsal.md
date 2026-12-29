@@ -8,14 +8,14 @@ sources:
   - code: app/assistant-link.js
   - code: app/create/contest/page.jsx
   - code: app/create/episode/page.jsx
-verified_at: 547358b
+verified_at: 1a3b5e5
 ---
 
 # Save-time warnings and publish progress, rehearsal record
 
 CONTRIBUTING rule 10, for `docs/plans/2026-12-29-publish-progress/plan.md` and
 `docs/plans/2026-12-14-contest-brief-save-warnings/plan.md`. Both runs on 2026-12-29, Node v24.22.1, at the code of
-commit 547358b (`out/` built from the same app code before the commit; the commit added no app change after the
+commit 547358b, rebased onto `main` as 16cd5ed with the same patch (`git patch-id` c07dae424d38) (`out/` built from the same app code before the commit; the commit added no app change after the
 build), from scripts outside the repository. Neither touched `~/.storyline` or port 4723: each started its own
 connector on a fresh temp folder and a spare port and removed the folder at the end. Output is verbatim. A later
 commit on the branch changed only how `publishProgress` picks the start day (times that make no real day are

@@ -532,3 +532,10 @@ Append-only. Newest entries at the bottom.
   Live and browser rehearsals passed (verbatim in the rehearsal record).
 - Docs: [[contest-brief]], [[0004-contest-brief-through-the-connector]] (dated update), [[running]], `mcp/README.md`,
   `HANDOFF.md` (item 4, counts), `CLAUDE.md` and `AGENTS.md` (keys, counts), the two plans.
+- Rebased onto `main` at 3b4dde7 (PR #29 shipped 924072c; PR #28, connector clients): the code commit's patch is
+  unchanged (`git patch-id`); conflicts only in docs, both sides kept (main's log entries ahead of this one).
+  [[recovery]] names the publish progress as never restored and in `series.json`. Stamp only, re-read against this
+  branch's diff with nothing in the prose changed by it: [[0001-rule-of-truth-for-series-data]],
+  [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]], [[0005-ledger-restore-part]], [[2026-12-07-update-handoff]],
+  [[a6-route-a-design]], [[co-writer-governance]], [[connector-clients]], [[engineering-brief-2026-12-07]],
+  [[writing-studio-parity-spec]].

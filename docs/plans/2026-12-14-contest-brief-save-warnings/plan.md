@@ -11,7 +11,7 @@ sources:
   - code: app/lib/brief-card.mjs
   - code: app/lib/brief-card.test.mjs
   - code: app/contest.css
-verified_at: 547358b
+verified_at: 1a3b5e5
 ---
 
 # Contest brief save warnings
