@@ -47,6 +47,21 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 - [[Handoff - Audio Fiction Style Gate (Vale + Stylometric Distance)]] -- the owner's handoff for the dual-layer style gate: Vale rules plus function-word stylometric distance, and how they combine into PASS, REVIEW or BLOCK.
 - [[Handoff - Serialized Audio & Superpower Framework Integration]] -- the owner's handoff for the serialized-audio and system-fiction upgrade to the wiki traps and the eval harness, and the downstream production handoff.
 
+## Review handoffs (December 2026)
+
+Independent reviews of the repository, written by other models and filed by the owner. Each is kept for the record and
+not updated; its frontmatter names the commit it reviewed. Their open checklists are the reviewers' suggestions, not
+accepted work.
+
+- [[Handoff - Baseline Review ao 12.14.26]] -- baseline review of `main` (the page names no model or commit), 14 December: bugs, edge cases and hygiene, recommendations, and what could be added.
+- [[Handoff - Baseline Review ao 12.14.26 (Fable 5.2)]] -- Claude (Fable 5.2), 14 December, at 365776e: what needs to change, recommendations, what could be added, and questions that change the priorities.
+- [[Handoff - Baseline Review ao 12.14.26 (Grok)]] -- Grok, 14 December: where the repo stands at 365776e and what is half finished in the local checkout.
+- [[Handoff - Baseline Review ao 12.14.26 (Kimi 3.1)]] -- Kimi Code 3.1 Pro, 14 December, at 365776e: nine ranked fixes (new series, connector versions, multi-tab saves, ledger reconnect, restore) and six additions.
+- [[Handoff - Baseline Review ao 12.17.26 (Astra 6.3)]] -- ChatGPT (Astra 6.3), 16 December, at 365776e: work items WL-01 to WL-04 (tab overwrite, publish save, ledger deletions on reconnect, what a published word counts toward).
+- [[Handoff - Writers-lounge-gemini-review 12.28.26]] -- ChatGPT, 28 December: the Gemini pipeline material against Storyline, starting with tying each review to the draft the reviewer read.
+- [[2026-12-28-pipeline-integration-handoff]] -- filed under Gemini, 28 December, at 924072c: the Additional Considerations packages against Storyline; the roadmap is `docs/plans/2026-12-28-craft-structure-ledger-roadmap/plan.md`.
+- [[STORYLINE_ENGINEERING_HANDOFF_2026-12-28]] -- Kimi, 28 December, at 365776e: engineering and development handoff with verified current-state findings and a proposed novel mode.
+
 ## Working together
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md) (repo root) -- how the development and engineering teams work together: branches, PR checks, the data-loss surface, secrets, roles.
