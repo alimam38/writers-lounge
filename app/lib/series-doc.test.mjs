@@ -5,10 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 import {
   SERIES_SCHEMA, emptyDoc, migrateToSeriesDoc, getEpisode, episodeByNumber, numberOf, resolveEpisode, upsertEpisode, patchEpisode,
   addEpisode, removeEpisode, reorder, setStatus, setCurrent, summarize, validateDoc, effectiveStatus, legacyView, countWords,
-  openFromAddress, beforeLeave, crossTabChange,
+  openFromAddress, beforeLeave, crossTabChange, publishedWordsOf,
 } from "./series-doc.mjs";
 import { KEYS, serialize, validate } from "./store-core.mjs";
-import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect } from "./link-merge.mjs";
+import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, connectorProgress, progressToSend, progressHad, progressHadOnConnect, progressRefusal } from "./link-merge.mjs";
 import { createBrief } from "./contest.mjs";
 
 let failed = 0;
@@ -362,6 +362,105 @@ try {
     check(contestRefusal(400, { error: "The contest brief was not saved. The contest needs a name." }) === "The contest brief was not saved. The contest needs a name."
       && contestRefusal(400, { error: "Something else." }) === null && contestRefusal(409, { error: "The contest brief was not saved." }) === null && contestRefusal(400, null) === null,
       "contestRefusal: only a 400 whose error starts with the connector's brief refusal");
+  }
+
+  // ---------- published words as of Publish (owner decision E2) ----------
+  {
+    const pubEp = (text, status) => ({ id: "p", title: "", text, status, plan: null, beat: "", arc: 0, createdAt: NOW, updatedAt: NOW });
+    check(publishedWordsOf(pubEp(words(200), { status: "published", publishedAt: 1, publishedWords: 1650 })) === 1650
+      && publishedWordsOf(pubEp(words(200), { status: "published", publishedAt: 1 })) === 200
+      && publishedWordsOf(pubEp(words(200), { status: "published", publishedAt: 1, publishedWords: 0 })) === 0
+      && publishedWordsOf(pubEp(words(200), { status: "published", publishedAt: 1, publishedWords: -3 })) === 200
+      && publishedWordsOf(pubEp(words(200), { status: "published", publishedAt: 1, publishedWords: "1650" })) === 200
+      && publishedWordsOf(pubEp(words(200), { status: "draft", publishedAt: null, publishedWords: 1650 })) === 0
+      && publishedWordsOf(null) === 0 && publishedWordsOf({ text: "a b" }) === 0,
+      "publishedWordsOf: the words stamped at Publish; an older episode without the stamp (or with a broken one) counts its words now; an episode that is not published counts 0");
+    let d = { schema: 2, episodes: [pubEp(words(1650), { status: "draft", publishedAt: null }), { ...pubEp(words(300), { status: "published", publishedAt: 5 }), id: "old" }], currentEpisodeId: "p", migratedAt: null };
+    const pub = setStatus(d, "p", "published", { now: NOW });
+    const stamped = getEpisode(pub.doc, "p").status;
+    check(pub.ok && same(stamped, { status: "published", publishedAt: Date.parse(NOW), publishedWords: 1650 }) && validateDoc(pub.doc).length === 0,
+      "setStatus published stamps the time and the episode's words now", show(stamped));
+    const shrunk = patchEpisode(pub.doc, "p", { text: words(40) }, { now: LATER }).doc;
+    check(summarize(shrunk).publishedWords === 1650 + 300 && summarize(shrunk).totalWords === 40 + 300,
+      "editing a published episode leaves its published words as they were at Publish; the episode list still shows its words now", show(summarize(shrunk)));
+    const again = setStatus(shrunk, "p", "published", { now: LATER });
+    check(summarize(again.doc).publishedWords === 40 + 300 && getEpisode(again.doc, "p").status.publishedWords === 40, "publishing again stamps the new count");
+    const back = setStatus(again.doc, "p", "complete", { now: LATER });
+    check(same(getEpisode(back.doc, "p").status, { status: "complete", publishedAt: null }) && summarize(back.doc).publishedWords === 300, "any other status drops the stamp");
+    const given = setStatus(d, "p", { status: "published", publishedAt: 7, publishedWords: 12 });
+    check(same(getEpisode(given.doc, "p").status, { status: "published", publishedAt: 7, publishedWords: 12 }), "setStatus keeps a given count");
+    const shape = (pw) => validateDoc({ ...d, episodes: [pubEp("", { status: "published", publishedAt: 1, publishedWords: pw })] });
+    check(shape(undefined).length === 0 && shape(null).length === 0 && shape(0).length === 0 && shape(1650).length === 0
+      && [-1, 1.5, "1650", Infinity, {}].every((pw) => shape(pw).some((p) => /status\.publishedWords must be a whole number, 0 or more, or absent/.test(p))),
+      "the episodes document accepts publishedWords absent, null or a whole number, and names anything else (schema stays 2)", show(shape(-1)));
+    check(validate(KEYS.series, pub.doc).length === 0 && validate(KEYS.series, { ...d, episodes: [pubEp("", { status: "published", publishedAt: 1, publishedWords: -1 })] }).length === 1,
+      "a backup's episodes document is checked the same way on restore (store-core validate)");
+  }
+
+  // ---------- publish progress over the link (progressToSend, progressHad, progressHadOnConnect, progressRefusal) ----------
+  {
+    const A = JSON.stringify({ publishedWords: 1100, publishedEpisodes: 1, startedOn: "2026-11-02" });
+    const A2 = JSON.stringify({ publishedWords: 3300, publishedEpisodes: 2, startedOn: "2026-11-02" });
+    const X = JSON.stringify({ publishedWords: 9000, publishedEpisodes: 5, startedOn: "2026-11-01" });
+    const Z = JSON.stringify({ publishedWords: 0, publishedEpisodes: 0, startedOn: null });
+    check(connectorProgress({ publishProgress: null }) === "null" && connectorProgress({ publishProgress: JSON.parse(A) }) === A && connectorProgress({ version: 3 }) === undefined && connectorProgress(null) === undefined,
+      "connectorProgress: the connector's aggregate as JSON text, \"null\" for none, undefined for a connector with no publishProgress field");
+    check(!progressToSend({ mine: A, theirs: undefined, had: undefined }) && progressHad({ mine: A, theirs: undefined, had: A }) === A && progressHad({ mine: A, theirs: undefined, had: undefined }) === undefined,
+      "an older connector (no publishProgress field) is left alone: nothing is sent and the record stays as it was");
+    check(!progressToSend({ mine: undefined, theirs: "null", had: undefined }) && !progressToSend({ mine: undefined, theirs: A, had: A }), "an unreadable episodes document sends nothing");
+    check(progressToSend({ mine: A, theirs: "null", had: undefined }) && progressToSend({ mine: A, theirs: X, had: undefined }) && !progressToSend({ mine: A, theirs: A, had: undefined })
+      && progressHad({ mine: A, theirs: A, had: undefined }) === A,
+      "a browser that has published and has no record sends its count over none or another, and nothing when the connector already holds it (then that is its record)");
+    check(!progressToSend({ mine: Z, theirs: A, had: undefined }) && !progressToSend({ mine: Z, theirs: "null", had: undefined }) && progressHad({ mine: Z, theirs: A, had: undefined }) === undefined,
+      "a fresh browser with nothing published sends nothing over the publishing browser's 1100/1 (nor over none) and keeps no record");
+    // A publishes more: one send, then the record is that count and nothing goes again.
+    check(progressToSend({ mine: A2, theirs: A, had: A }) && !progressToSend({ mine: A2, theirs: A2, had: A2 }) && !progressToSend({ mine: A, theirs: A, had: A }),
+      "a publish here (the count changed since the record) is sent once; an unchanged one is not");
+    // A unpublishes everything: the record shows a count of its own above zero, so the zeros go, once.
+    check(progressToSend({ mine: Z, theirs: A2, had: A2 }) && !progressToSend({ mine: Z, theirs: Z, had: Z }) && !progressToSend({ mine: Z, theirs: X, had: Z }),
+      "the author may lower its own count to zero (its record is above zero) and sends it once; after that a zero record sends nothing, even over another browser's count");
+    check(!progressToSend({ mine: A, theirs: X, had: A }) && progressHad({ mine: A, theirs: X, had: A }) === A && progressToSend({ mine: A2, theirs: X, had: A }),
+      "another browser's different count stands while this browser's has not changed, and this browser's next publish goes over it");
+    // A reconnect for any reason but a file that went back keeps the record: an unchanged count is not sent again.
+    check(progressHadOnConnect(A, { version: 7, wentBack: false }) === A && !progressToSend({ mine: A, theirs: X, had: progressHadOnConnect(A, { version: 7, wentBack: false }) })
+      && !progressToSend({ mine: A, theirs: A, had: progressHadOnConnect(A, { version: 7, wentBack: false }) }),
+      "a reconnect with an unchanged count sends nothing (the record survives it)");
+    check(progressHadOnConnect(A, { version: 3, wentBack: true }) === undefined && progressHadOnConnect(A, { version: 0, wentBack: false }) === undefined
+      && progressToSend({ mine: A, theirs: "null", had: progressHadOnConnect(A, { version: 3, wentBack: true }) })
+      && !progressToSend({ mine: Z, theirs: A, had: progressHadOnConnect(Z, { version: 3, wentBack: true }) }),
+      "a connector file that went back (or starts blank) drops the record: a browser that has published sends again, one that has not still sends nothing");
+    check(!progressToSend({ mine: A, theirs: "null", had: undefined, refused: A }) && progressToSend({ mine: A2, theirs: "null", had: A, refused: A }),
+      "a count the connector refused is not sent again until it changes");
+    check(progressRefusal(400, { error: "The publish progress was not saved. publishProgress.startedOn must be a date written YYYY-MM-DD, or null (it is \"soon\")." })?.startsWith("The publish progress was not saved.")
+      && progressRefusal(400, { error: "The contest brief was not saved." }) === null && progressRefusal(409, { error: "The publish progress was not saved." }) === null && progressRefusal(400, null) === null,
+      "progressRefusal: only a 400 whose error starts with the connector's progress refusal");
+    // Two linked browsers over 10 rounds, each reloading (a reconnect) before every round: the record is the one kept in
+    // storyline-link-sync, so it survives. version counts the connector's progress writes (one history entry each).
+    const rounds = (mines, { connector = "null", change } = {}) => {
+      const conn = { p: connector, version: 4 };
+      const tabs = mines.map((mine) => ({ mine, had: undefined, sends: 0 }));
+      for (let round = 0; round < 10; round++) {
+        if (change) change(round, tabs);
+        for (const t of tabs) {
+          t.had = progressHadOnConnect(t.had, { version: conn.version, wentBack: false });
+          t.had = progressHad({ mine: t.mine, theirs: conn.p, had: t.had });
+          if (progressToSend({ mine: t.mine, theirs: conn.p, had: t.had })) { conn.p = t.mine; conn.version++; t.had = t.mine; t.sends++; }
+        }
+      }
+      return { conn, sends: tabs.map((t) => t.sends) };
+    };
+    const ab = rounds([A, Z]);
+    check(same(ab.sends, [1, 0]) && ab.conn.p === A && ab.conn.version === 5,
+      "browser A (1100/1) and a fresh browser B with nothing published, both reloading every round: A sends once, B never, the connector keeps 1100/1", show(ab));
+    const ba = rounds([Z, A], { connector: A });
+    check(same(ba.sends, [0, 0]) && ba.conn.p === A && ba.conn.version === 4,
+      "B linking first over A's 1100/1 already on the connector: no browser sends and the version does not move", show(ba));
+    const two = rounds([A, X]);
+    check(same(two.sends, [1, 1]) && two.conn.p === X && two.conn.version === 6,
+      "two browsers that have both published, with reconnects between rounds: one send each, the later stands", show(two));
+    const lowered = rounds([A, Z], { change: (round, tabs) => { if (round === 5) tabs[0].mine = Z; } });
+    check(same(lowered.sends, [2, 0]) && lowered.conn.p === Z,
+      "A unpublishes to zero halfway: A sends the zeros once (2 sends in all), B never sends", show(lowered));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

@@ -22,7 +22,7 @@ import { continuityItems } from "../app/lib/continuity.mjs";
 import { shotsFrom, clipsFrom, wc } from "../app/lib/plan.mjs";
 import { castFrom } from "../app/lib/cast.mjs";
 import { MAX_SCENES, isText, isObject, planProblems, draftRequestProblems } from "../app/lib/shapes.mjs";
-import { cleanLedger, episodePacket, ledgerProblems } from "../app/lib/packet.mjs";
+import { cleanLedger, cleanPublishProgress, episodePacket, ledgerProblems } from "../app/lib/packet.mjs";
 import { briefForCoWriter, briefSummary, isIsoDate, validateBrief } from "../app/lib/contest.mjs";
 import { planSchedule } from "../app/lib/schedule.mjs";
 import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, preMigrationName, preRecoveryName, undoSentence } from "./restore.mjs";
@@ -56,6 +56,10 @@ const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
 // contest: the writer's Contest Brief (app/lib/contest.mjs), sent by the studio over the link and checked with
 //   validateBrief. The browser is its author: no tool writes it and a restore leaves it as it is. Its prizes never
 //   reach the co-writer: get_contest_brief reads it through briefForCoWriter (docs/decisions/0004). Optional.
+// publishProgress: the studio's publication aggregate, { publishedWords, publishedEpisodes, startedOn }, sent over the
+//   link and checked with cleanPublishProgress (app/lib/packet.mjs). Published words are counted as of each episode's
+//   Publish in the studio. The browser is its author: no tool writes it and a restore leaves it as it is.
+//   get_contest_brief plans from it. Optional; null or absent when the studio has sent none.
 // Series files saved before these existed lack them; load() fills them in, and every read below
 // still falls back to [] / null. A file saved before episodes is migrated by load() (see migrate below).
 const blank = () => ({ version: 0, updated: null, by: null, board: { name: "", answers: {} }, bible: [], episodes: [blankEpisode()], currentEpisodeId: BLANK_EPISODE_ID, draftRequest: null, history: [] });
@@ -201,12 +205,16 @@ function save(state) {
 }
 
 // What the series holds, as opposed to when and by whom it was last saved (and which episode is current).
-const CONTENT = ["board", "bible", "episodes", "draftRequest", "ledger", "contest"];
+const CONTENT = ["board", "bible", "episodes", "draftRequest", "ledger", "contest", "publishProgress"];
 const sameContent = (a, b) => CONTENT.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 // A cheap hash of that content (FNV-1a over its JSON, 8 hex digits). The link serves it, so the editor can tell a file
-// that changed without a new version number (restored or edited by hand) from one that did not change. With no contest
-// brief the hash is the one a connector from before the brief gives, so updating does not look like a changed file.
-export const contentHash = (s) => fingerprint(JSON.stringify((s.contest == null ? CONTENT.slice(0, -1) : CONTENT).map((k) => s[k] ?? null))).toString(16).padStart(8, "0");
+// that changed without a new version number (restored or edited by hand) from one that did not change. Each field
+// added since the first five is hashed only when it is set, so a file without it hashes exactly as a connector from
+// before it does and updating does not look like a changed file: no contest brief and no progress, the first five
+// (as before the brief); a brief and no progress, six (as before progress); progress, all seven (its brief's slot null
+// when there is none, so the list stays unambiguous). Pinned in npm run test:mcp ("hash:" checks).
+const hashKeys = (s) => (s.publishProgress != null ? CONTENT : s.contest != null ? CONTENT.slice(0, 6) : CONTENT.slice(0, 5));
+export const contentHash = (s) => fingerprint(JSON.stringify(hashKeys(s).map((k) => s[k] ?? null))).toString(16).padStart(8, "0");
 
 // Apply a change: keep the old version in history, raise the version, save. note adds fields to that
 // history entry (write_episode uses it to record which draft request it fulfilled). A change that leaves the
@@ -214,7 +222,7 @@ export const contentHash = (s) => fingerprint(JSON.stringify((s.contest == null 
 // Each history entry holds the whole series as it was (every episode), so it grows with the series: about 12 KB per
 // 2,000-word episode per entry.
 function commit(state, patch, by, note) {
-  const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, ledger: state.ledger || null, contest: state.contest || null, at: state.updated, by: state.by, ...(note || {}) };
+  const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, ledger: state.ledger || null, contest: state.contest || null, publishProgress: state.publishProgress ?? null, at: state.updated, by: state.by, ...(note || {}) };
   const next = { ...state, ...patch, version: state.version + 1, updated: new Date().toISOString(), by };
   next.history = note || !sameContent(state, next) ? [prev, ...(state.history || [])].slice(0, HISTORY) : state.history || [];
   save(next);
@@ -476,7 +484,7 @@ export const TOOLS = [
   {
     name: "get_contest_brief",
     title: "Read the contest brief",
-    description: "Read the writer's Contest Brief, the writing contest they mean to enter, as they filled it in at /create/contest/ in the studio: brief holds the contest's name, genre, required and forbidden elements, disqualifiers, content rating, word target, episode length band, dates, judging notes, rubric checklist and supplied premises (prizes are never included); summary is a few plain sentences. Pass today, the writer's local date as YYYY-MM-DD, to get schedule: the 100,000-word plan (episodes still needed, days left, the pace for joining today and on the join-by day, and milestones by episode and date), worked out from a standing start because the connector does not track published words (a note says so; ask the writer where they are before you speak about pace); without today there is no schedule. brief is null when the writer has none yet. Reading only: you cannot change the brief. Call it when the writer asks for premises for a contest.",
+    description: "Read the writer's Contest Brief, the writing contest they mean to enter, as they filled it in at /create/contest/ in the studio: brief holds the contest's name, genre, required and forbidden elements, disqualifiers, content rating, word target, episode length band, dates, judging notes, rubric checklist and supplied premises (prizes are never included); summary is a few plain sentences. Pass today, the writer's local date as YYYY-MM-DD, to get schedule: the 100,000-word plan (episodes still needed, days left, the pace for joining today and on the join-by day, and milestones by episode and date), worked out from progress when the studio has sent it, else from a standing start (a note says so; ask the writer where they are before you speak about pace); without today there is no schedule. progress, when present, is what the studio reports as published: publishedWords (each episode's words when the writer published it), publishedEpisodes and startedOn (the first publish day, or null); the co-writer never publishes. brief is null when the writer has none yet. Reading only: you cannot change the brief. Call it when the writer asks for premises for a contest.",
     inputSchema: { type: "object", properties: { today: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The writer's local date, YYYY-MM-DD. Optional; without it no schedule is returned." } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -704,6 +712,7 @@ function sourceParts(source, s) {
 // text, plan and review at the top for an older studio.
 const stateBody = (s) => ({
   version: s.version, updated: s.updated, by: s.by, board: s.board, bible: s.bible || [], draftRequest: s.draftRequest || null, ledger: s.ledger || null, contest: s.contest || null,
+  publishProgress: s.publishProgress ?? null, // always present: a studio reads its absence as a connector older than progress
   currentEpisodeId: s.currentEpisodeId,
   episodes: s.episodes.map((e, i) => ({ ...e, n: i + 1, words: wc(e.text), status: "unknown" })),
   ...withAliases(s),
@@ -765,17 +774,22 @@ function restoreSeries(s, args) {
 
 // get_contest_brief. The brief is read through briefForCoWriter (every field but prizes, by a list), so prizes never
 // enter the payload; summary and schedule are worked out from the stored brief and name no prize. The clock is never
-// read: the schedule needs today from the caller. The connector never learns publish status, so the schedule is worked
-// out from a standing start (nothing published) and says so; no published count is returned (decision 0004).
+// read: the schedule needs today from the caller. Publish status stays in the studio; what the connector knows is the
+// studio's aggregate, publishProgress, sent over the link. With it (checked again here: a file edited by hand may hold
+// anything) the schedule starts from those published words and episodes and progress returns them; without it the
+// schedule is worked out from a standing start (nothing published) with a note saying so (decision 0004).
 const NO_BRIEF = "No contest brief yet. The writer fills one in at /create/contest/ in the studio.";
 const STANDING_START = "Schedule from a standing start: the connector does not track published words. Progress lives in the studio's dashboard card.";
 function contestBrief(s, args) {
   if (args.today != null && !isIsoDate(args.today)) throw new ToolError(`today must be a real date written YYYY-MM-DD (got ${JSON.stringify(args.today)}).`);
   if (!isObject(s.contest)) return { brief: null, note: NO_BRIEF };
   const out = { brief: briefForCoWriter(s.contest), summary: briefSummary(s.contest) };
+  const p = s.publishProgress == null ? null : cleanPublishProgress(s.publishProgress);
+  const progress = p && p.ok ? p.value : null;
+  if (progress) out.progress = progress;
   if (args.today != null) {
-    out.schedule = planSchedule({ brief: s.contest, today: args.today, publishedWords: 0, publishedEpisodes: 0 });
-    out.note = STANDING_START;
+    out.schedule = planSchedule({ brief: s.contest, today: args.today, publishedWords: progress ? progress.publishedWords : 0, publishedEpisodes: progress ? progress.publishedEpisodes : 0 });
+    if (!progress) out.note = STANDING_START;
   }
   return out;
 }
@@ -1080,6 +1094,16 @@ export function startLink(port = PORT) {
               const v = validateBrief(body.contest);
               if (!v.ok) return send(400, { error: `The contest brief was not saved. ${v.problems.join(" ")}` });
               patch.contest = body.contest;
+            }
+          }
+          // The studio's publication aggregate: stored as cleanPublishProgress returns it, refused whole otherwise (400
+          // "The publish progress was not saved. ..." with every problem); null clears it. No tool writes it.
+          if ("publishProgress" in body) {
+            if (body.publishProgress === null) patch.publishProgress = null;
+            else {
+              const c = cleanPublishProgress(body.publishProgress);
+              if (!c.ok) return send(400, { error: c.error });
+              patch.publishProgress = c.value;
             }
           }
           if (!Object.keys(patch).length) return send(200, { version: s.version, hash: contentHash(s) });

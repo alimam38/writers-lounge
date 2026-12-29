@@ -10,7 +10,7 @@ sources:
   - code: app/lib/continuity.mjs
   - code: app/lib/packet.mjs
   - code: app/create/episode/page.jsx
-verified_at: b0fca41
+verified_at: bd6f6b1
 ---
 
 # Co-writer governance layer

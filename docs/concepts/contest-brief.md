@@ -5,6 +5,9 @@ created: 2026-12-13
 updated: 2026-12-29
 sources:
   - code: app/lib/contest.mjs
+  - code: app/lib/series-doc.mjs
+  - code: app/lib/packet.mjs
+  - code: app/create/episode/page.jsx
   - code: app/create/map/page.jsx
   - code: app/lib/brief-card.mjs
   - code: app/lib/contest.test.mjs
@@ -24,7 +27,7 @@ sources:
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: b0fca41
+verified_at: bd6f6b1
 ---
 
 # Contest Brief and the 100K scheduler
@@ -102,6 +105,18 @@ opening date; words a day round up and episodes a day never read below 0.1), and
 `summarize` in `app/lib/series-doc.mjs`), with the earliest `publishedAt` as `startedOn`, never earlier than the brief's opening date (an episode published
 before the contest opened starts the line on the opening date; with no opening date the earliest date stands).
 
+**Published words are counted as of Publish** (owner decision E2, 2026-12-29). Clicking Publish in the editor stores
+the episode's words at that moment as `status.publishedWords` (`app/create/episode/page.jsx` `doPublish`; `setStatus`
+in `app/lib/series-doc.mjs` stamps it too), and `publishedWordsOf` reads it: editing a published episode no longer
+changes the count until it is published again. The field is optional and the document stays schema 2; an episode
+published before it existed counts its words now, and so does one whose stored count is not a whole number. Any other
+status drops it. The dashboard totals, the series map's published totals (`app/lib/seriesmap.mjs`), the card and the
+progress sent to the connector all use it, so they agree.
+
+> ⚠️ **The editor list still shows an episode's words now.** Only the published totals use the publish-time count. A
+> published episode cut from 1,650 to 200 words reads 200 words on the map and counts 1,650 toward the target until it
+> is published again (`npm run test:briefcard`, "an episode cut after Publish").
+
 > ⚠️ **today is the local calendar day.** The dashboard builds it with `localDate` (`app/lib/brief-card.mjs`), from
 > `getFullYear`, `getMonth` and `getDate`; `toISOString` would give a writer late in the evening tomorrow's pace.
 
@@ -115,6 +130,21 @@ before the contest opened starts the line on the opening date; with no opening d
 > null in both. Otherwise a writer who has not started would read "Behind by ..." against a line from the opening date.
 > With published words but no opening date and no `publishedAt` on any published episode the line says pace shows once
 > the brief has an opening date or a published episode carries its publish date.
+
+## Saving the brief
+
+`Save brief` checks the required fields first. Missing or contradictory data is not saved and is explained as before.
+A valid brief is saved even when `briefWarnings` finds something to review (`app/lib/brief-card.mjs`): an entry or word
+deadline that has passed, a contest page last read more than 30 days ago, a chosen rubric with no checklist items, or
+a plan needing more than two episodes a day. The page (`app/create/contest/page.jsx` `onSave`) calls it only after the
+write succeeded, with the local day at the moment of Save, says "Saved with warnings. The dashboard card now shows this
+brief." and lists the advice in a panel under the form (`.cb-warnings`, `app/contest.css`, the purple token). Two
+episodes a day is the roadmap's expected last-day rate and does not trigger a warning; before a contest opens, its
+opening day sets the pace. Clear, and the next Save, remove the old advice. Plan:
+`docs/plans/2026-12-14-contest-brief-save-warnings/plan.md`.
+
+> ⚠️ **A warning never blocks a save.** Problems (`validateBrief`) stop the save; warnings are advice about a brief
+> that is already stored. A storage refusal still says "Not saved" and shows no warnings.
 
 ## The card on the dashboard and the series map
 
@@ -136,9 +166,25 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
   brief changed only on the connector, by another browser, is taken. Between two browsers the later link wins, not the
   later save. The record survives a reconnect because the open episode is missing on the connector, so a cleared brief
   stays cleared; it is dropped only when the connector's file went back or starts blank.
-- **`get_contest_brief`** (read only): the brief without prizes, `summary` (`briefSummary`), and `schedule`
-  (`planSchedule`, from a standing start: 0 words, 0 episodes) with a fixed `note` only when the co-writer passes
-  `today`; `{ brief: null, note }` with no brief. It returns no published counts.
+- **`get_contest_brief`** (read only): the brief without prizes, `summary` (`briefSummary`), `progress` when the
+  studio has sent it, and `schedule` (`planSchedule`) only when the co-writer passes `today`: from the stored progress
+  when there is some, else from a standing start (0 words, 0 episodes) with a fixed `note` saying so;
+  `{ brief: null, note }` with no brief.
+- **Publish progress over the link** (roadmap row 9; plan `docs/plans/2026-12-29-publish-progress/plan.md`). The
+  link sends `publishProgress`, `{ publishedWords, publishedEpisodes, startedOn }` worked out by `publishProgress`
+  (`app/lib/brief-card.mjs`) from the stored episodes (`progressToSend`, `app/lib/link-merge.mjs`): the browser is the
+  only author and there is no take. Its record (`progJ` in `storyline-link-sync`, like the brief's) is its own aggregate
+  as it last sent it or found the connector holding it; it survives reloads and reconnects and is dropped only when the
+  connector's file went back or starts blank (`progressHadOnConnect`). The aggregate goes only when it differs from the
+  connector's, changed since that record, and this browser has published something or its record shows a count of its
+  own above zero (so the author may lower or clear it). A browser with no record and nothing published never sends over
+  the connector's count, and a reload never resends an unchanged one. A connector whose GET has no `publishProgress`
+  field (older than this) is left alone; another browser's different aggregate stands until this browser's changes, so
+  two browsers never send theirs back and forth; one the connector refused (`progNo`) waits until it changes. The connector checks it with
+  `cleanPublishProgress` (`app/lib/packet.mjs`): two whole counts, 0 or more, and a real day or `null`, exactly those
+  keys; anything else is refused whole with 400 "The publish progress was not saved. ..." and every problem. `null`
+  clears it. It is served on GET (always, `null` when none), carried in every history entry, and left alone by
+  `restore_series`. `startedOn` is the real first publish day; the card moves it to the opening date itself.
 - **The premise prompt.** `prompts/premise.md` asks for exactly three premise variants, each with a rationale against
   the judging notes and the rubric, and ends by waiting for the writer's choice. `fillPrompt` (`app/lib/prompts.mjs`,
   `npm run test:prompts`) fills its variables from a brief: `name`, `genre`, `requiredElements`, `forbiddenElements`,
@@ -153,9 +199,18 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
 > whose check is stricter) is reported once with the connector's message and not sent again until the writer changes
 > it; the words, the plan and the draft request still go.
 
-> ⚠️ **The connector holds no publish status**, so `get_contest_brief` returns no published counts and its schedule
-> is worked out from a standing start (0 words, 0 episodes); the `note` beside the schedule says so. The dashboard
-> card, which reads the browser, is the place for pace; sending progress over the link is a later step (roadmap row 9).
+> ⚠️ **The connector holds no publish status, only the aggregate.** Each episode's status stays in the browser; the
+> co-writer cannot publish. Known limit: because publish status does not cross the link, the progress reflects the
+> browser that publishes. A second browser has every episode as Draft and sends nothing until it publishes there; if
+> it does, its count replaces the first browser's (the later change wins). Syncing the status itself is a later step. `get_contest_brief` plans from `publishProgress` as last sent, which is only as current as
+> the last linked editor: published in a tab with the link off, the connector learns it at the next link. A
+> `publishProgress` edited by hand into `series.json` that fails the check is ignored (a standing start again).
+
+> ⚠️ **The content hash must not move for a series without progress.** `contentHash` (`mcp/storyline-mcp.mjs`) adds
+> each field after the first five only when it is set: no brief and no progress hashes as before the brief; a brief and
+> no progress as before progress; progress, all seven fields. A hash that changed on update would look like a file
+> edited by hand and send every linked editor through a reconnect. `npm run test:mcp` pins two hashes computed by the
+> connector at 365776e ("hash:" checks).
 
 > ⚠️ **Prompt variables are a closed list.** `fillPrompt` refuses `{{prizes}}` by name and names any variable it does
 > not fill; a new variable needs a line in `promptValues` and in `PROMPT_VARIABLES`, and `npm run test:prompts` checks

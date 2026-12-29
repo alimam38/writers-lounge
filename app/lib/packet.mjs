@@ -5,6 +5,7 @@
 // whether a draft is good.
 
 import { isObject, isText } from "./shapes.mjs";
+import { isIsoDate } from "./contest.mjs";
 
 export const ENDING_WORDS = 150;
 export const STATE_MAX = 400;
@@ -362,4 +363,33 @@ export function episodePacket(series, episodeId) {
     state: [...latest.values()].map((row) => ({ name: row.name, asOf: row.asOf, n: at(episodes, row.asOf) + 1, text: row.text || "" })),
     threads: open,
   };
+}
+
+// ---------- publish progress over the link ----------
+// The studio's publication aggregate, publishProgress in a link PUT (app/lib/brief-card.mjs publishProgress makes it):
+// { publishedWords, publishedEpisodes, startedOn }. The connector stores it only through this check, so
+// get_contest_brief can plan from it (docs/decisions/0004). Exactly those three keys: both counts whole numbers, 0 or
+// more; startedOn a real calendar day YYYY-MM-DD or null. Published words need a published episode, and so does a
+// start day. Anything else is refused whole with PROGRESS_REFUSED and every problem named; nothing is repaired.
+export const PROGRESS_REFUSED = "The publish progress was not saved.";
+const PROGRESS_KEYS = ["publishedWords", "publishedEpisodes", "startedOn"];
+const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
+export function progressProblems(p) {
+  if (!isObject(p)) return ["publishProgress must be an object with publishedWords, publishedEpisodes and startedOn, or null"];
+  const problems = [];
+  const extra = Object.keys(p).filter((k) => !PROGRESS_KEYS.includes(k));
+  if (extra.length) problems.push(`publishProgress has fields it does not use: ${extra.join(", ")}`);
+  for (const k of ["publishedWords", "publishedEpisodes"]) if (!isCount(p[k])) problems.push(`publishProgress.${k} must be a whole number, 0 or more (it is ${JSON.stringify(p[k])})`);
+  if (!(p.startedOn === null || isIsoDate(p.startedOn))) problems.push(`publishProgress.startedOn must be a date written YYYY-MM-DD, or null (it is ${JSON.stringify(p.startedOn)})`);
+  if (isCount(p.publishedWords) && p.publishedWords > 0 && p.publishedEpisodes === 0) problems.push("publishProgress has published words but no published episode");
+  if (isIsoDate(p.startedOn) && p.publishedEpisodes === 0) problems.push("publishProgress has a start day but no published episode");
+  return problems;
+}
+// { ok: true, value } with value the stored copy ({ publishedWords, publishedEpisodes, startedOn }, in that order), or
+// { ok: false, error } with error PROGRESS_REFUSED and every problem progressProblems names. null is not progress here:
+// the link handles null (clear) itself.
+export function cleanPublishProgress(p) {
+  const problems = progressProblems(p);
+  if (problems.length) return { ok: false, error: `${PROGRESS_REFUSED} ${problems.join(". ")}.` };
+  return { ok: true, value: { publishedWords: p.publishedWords, publishedEpisodes: p.publishedEpisodes, startedOn: p.startedOn } };
 }

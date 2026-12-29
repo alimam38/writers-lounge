@@ -1463,6 +1463,22 @@ try {
       && contentHash({ ...base, episodes: [base.episodes[0], { ...base.episodes[1], plan: { idea: { title: "P" } } }] }) !== h0,
     "the content hash covers the board, the bible, every episode (a change to one that is not current, its title alone or its plan alone, or a new order) and the draft request, but not the current episode, the version or the time");
 
+    // hash: a series without publish progress hashes exactly as before the field existed. The expected values come from
+    // the connector at 365776e (CONTENT was board, bible, episodes, draftRequest, ledger, contest; with no brief its
+    // hash left contest out), worked out again here and pinned as that code printed them for these two series.
+    const fnvHex = (t) => { let x = 0x811c9dc5; for (let i = 0; i < t.length; i++) x = Math.imul(x ^ t.charCodeAt(i), 0x01000193); return (x >>> 0).toString(16).padStart(8, "0"); };
+    const oldHash = (f) => fnvHex(JSON.stringify((f.contest == null ? ["board", "bible", "episodes", "draftRequest", "ledger"] : ["board", "bible", "episodes", "draftRequest", "ledger", "contest"]).map((k) => f[k] ?? null)));
+    const F1 = { board: { name: "Pier Six", answers: { idea: "A lamp keeper" } }, bible: [{ name: "Mara" }], episodes: [{ id: "ep-1", title: "One", text: "Mara walks the pier." }], draftRequest: null, ledger: null, currentEpisodeId: "ep-1", version: 3 };
+    const F2 = { ...F1, contest: { name: "The Billionaire Next Door" } };
+    const FP = { publishedWords: 4, publishedEpisodes: 1, startedOn: null };
+    check(oldHash(F1) === "ea14cb0e" && oldHash(F2) === "eeeb0e6d" && contentHash(F1) === "ea14cb0e" && contentHash(F2) === "eeeb0e6d"
+      && contentHash({ ...F1, publishProgress: null }) === "ea14cb0e" && contentHash({ ...F2, publishProgress: null }) === "eeeb0e6d",
+      "hash: a series with no publish progress (absent or null) hashes as the connector at 365776e hashed it, with and without a contest brief (ea14cb0e, eeeb0e6d)", JSON.stringify([contentHash(F1), contentHash(F2), oldHash(F1), oldHash(F2)]));
+    check(contentHash({ ...F1, publishProgress: FP }) !== contentHash(F1) && contentHash({ ...F2, publishProgress: FP }) !== contentHash(F2)
+      && contentHash({ ...F1, publishProgress: FP }) !== contentHash({ ...F2, publishProgress: FP }) && contentHash({ ...F1, publishProgress: { ...FP, publishedWords: 5 } }) !== contentHash({ ...F1, publishProgress: FP })
+      && contentHash({ ...F1, contest: FP }) !== contentHash({ ...F1, publishProgress: FP }),
+      "hash: progress changes the hash, a different aggregate gives a different hash, and a brief and progress cannot stand in for each other");
+
     // 2 MB per request: a bigger PUT is refused (413) and nothing is saved.
     const big = await link3("PUT", undefined, "", JSON.stringify({ base_version: a21.version, episodes: [{ id: "ep-A", text: "x".repeat(2_000_001) }] })).catch(() => ({ status: 0 }));
     check((big.status === 413 || big.status === 0) && read3().version === a21.version && ep3(read3(), "ep-A").text === "Old studio words.",
@@ -1947,6 +1963,43 @@ try {
     const badDay = await call6("get_contest_brief", { today: "2027-02-30" });
     check(badDay?.isError === true && /today must be a real date written YYYY-MM-DD/.test(badDay.content?.[0]?.text || ""), "contest: a today that is not a real date is refused", JSON.stringify(badDay?.content));
 
+    // ---- Publish progress over the link (the studio's aggregate; docs/plans/2026-12-29-publish-progress/plan.md) ----
+    const PROGRESS = { publishedWords: 3300, publishedEpisodes: 2, startedOn: "2026-11-02" };
+    const p0 = (await link6("GET")).body;
+    const putP = await link6("PUT", { base_version: p0.version, publishProgress: PROGRESS });
+    const p1 = (await link6("GET")).body;
+    check(p0.publishProgress === null && putP.status === 200 && p1.version === p0.version + 1 && p1.hash !== p0.hash && isDeepStrictEqual(p1.publishProgress, PROGRESS)
+      && isDeepStrictEqual(read6().publishProgress, PROGRESS) && p1.hash === contentHash(read6()) && putP.body.hash === p1.hash,
+      "progress: GET serves publishProgress null before any; a PUT with it raises the version and changes the hash, and GET serves it back as sent", JSON.stringify({ p0: p0.publishProgress, putP, p1: p1.publishProgress }));
+    const badProgress = [
+      ["a list", [1, 2]], ["text", "lots"], ["a fraction", { ...PROGRESS, publishedWords: 10.5 }], ["a negative count", { ...PROGRESS, publishedEpisodes: -1 }],
+      ["a count as text", { ...PROGRESS, publishedWords: "3300" }], ["a day that is not real", { ...PROGRESS, startedOn: "2026-02-30" }],
+      ["a missing start", { publishedWords: 3300, publishedEpisodes: 2 }], ["an extra field", { ...PROGRESS, status: "published" }],
+      ["words with no episode", { publishedWords: 5, publishedEpisodes: 0, startedOn: null }],
+    ];
+    const refusedP = [];
+    for (const [what, value] of badProgress) {
+      const r = await link6("PUT", { base_version: p1.version, publishProgress: value });
+      if (!(r.status === 400 && typeof r.body?.error === "string" && r.body.error.startsWith("The publish progress was not saved. "))) refusedP.push([what, r.status, r.body]);
+    }
+    const withWords = await link6("PUT", { base_version: p1.version, episodes: [{ id: "ep-2", title: "Two", text: "Words that must not land alone." }], publishProgress: { ...PROGRESS, publishedWords: -5 } });
+    const p2 = (await link6("GET")).body;
+    check(refusedP.length === 0 && withWords.status === 400 && p2.version === p1.version && p2.hash === p1.hash && isDeepStrictEqual(p2.publishProgress, PROGRESS)
+      && p2.episodes.find((e) => e.id === "ep-2")?.text === "Mara finds the lamp." && /publishedWords must be a whole number/.test(withWords.body.error),
+      "progress: anything but whole counts and a real day or null (a list, text, fractions, negatives, a missing or extra field, words with no episode) is refused whole with 400 (The publish progress was not saved.), the words in the same PUT with it, and nothing changes", JSON.stringify({ refusedP, withWords }));
+    const r3 = (await call6("get_contest_brief", { today: "2026-12-04" }))?.structuredContent;
+    const r3n = (await call6("get_contest_brief"))?.structuredContent;
+    check(r3?.schedule?.ok === true && r3.schedule.publishedWords === 3300 && r3.schedule.publishedEpisodes === 2 && r3.schedule.remainingWords === 96700
+      && isDeepStrictEqual(r3.progress, PROGRESS) && !("note" in r3) && noPrize(r3) && isDeepStrictEqual(r3n.progress, PROGRESS) && !("schedule" in r3n),
+      "progress: get_contest_brief plans from the stored progress (3,300 words and 2 episodes published, 96,700 to go), returns it as progress and drops the standing-start note", JSON.stringify(r3 && { keys: Object.keys(r3), pw: r3.schedule?.publishedWords, rem: r3.schedule?.remainingWords }));
+    // A file edited by hand with progress that fails the check: the tool plans from a standing start again.
+    const fileText = readFileSync(file6, "utf8");
+    writeFileSync(file6, JSON.stringify({ ...JSON.parse(fileText), publishProgress: { publishedWords: "lots", publishedEpisodes: 2, startedOn: null } }, null, 2));
+    const r4 = (await call6("get_contest_brief", { today: "2026-12-04" }))?.structuredContent;
+    writeFileSync(file6, fileText);
+    check(r4?.schedule?.publishedWords === 0 && !("progress" in r4) && /standing start/.test(r4.note || "") && (await link6("GET")).body.hash === p2.hash,
+      "progress: a hand-edited progress that fails the check is not used: get_contest_brief plans from a standing start with the note", JSON.stringify(r4 && { keys: Object.keys(r4), note: r4.note }));
+
     // The co-writer's tools keep it, and history entries carry it.
     const w = await call6("write_episode", { text: "More pier.", mode: "append", episode: "ep-1" });
     const afterTools = read6();
@@ -1962,6 +2015,9 @@ try {
     check(!dry?.isError && afterDry.version === vNow && isDeepStrictEqual(afterDry.contest, BRIEF)
       && !real?.isError && real.structuredContent.restored === true && afterReal.version === vNow + 1 && isDeepStrictEqual(afterReal.contest, BRIEF),
       "contest: restore_series leaves it alone, on a dry run and on a real restore", JSON.stringify({ dry: dry?.content?.[0]?.text?.slice(0, 200), real: real?.content?.[0]?.text?.slice(0, 200) }));
+    check(isDeepStrictEqual(afterTools.publishProgress, PROGRESS) && isDeepStrictEqual(afterTools.history[0].publishProgress, PROGRESS) && afterTools.history.some((h) => h.publishProgress === null)
+      && isDeepStrictEqual(afterDry.publishProgress, PROGRESS) && isDeepStrictEqual(afterReal.publishProgress, PROGRESS) && (await link6("GET")).body.hash === contentHash(afterReal),
+      "progress: write_episode keeps it, history entries carry it (null before it was sent), and restore_series leaves it alone on a dry run and a real restore from before it existed", JSON.stringify({ h: afterTools.history.map((h) => [h.version, !!h.publishProgress]), real: afterReal.publishProgress }));
     // A restore refused on an old version returns the series to the co-writer: the brief there has no prizes either.
     const old = await call6("restore_series", { source: "history:1", parts: ["episodes"], expected_version: 0, dry_run: true });
     check(old?.isError === true && old.structuredContent?.contest?.name === BRIEF.name && !Object.prototype.hasOwnProperty.call(old.structuredContent.contest, "prizes") && noPrize(old.structuredContent.contest),
@@ -1973,6 +2029,10 @@ try {
     const gone = (await call6("get_contest_brief"))?.structuredContent;
     check(cleared.status === 200 && afterClear.version === g.version + 1 && afterClear.contest === null && read6().contest === null && gone?.brief === null,
       "contest: a PUT with contest null clears it; GET and get_contest_brief then read none", JSON.stringify({ cleared, c: afterClear.contest }));
+    const pc = await link6("PUT", { base_version: afterClear.version, publishProgress: null });
+    const afterPc = (await link6("GET")).body;
+    check(pc.status === 200 && afterPc.publishProgress === null && read6().publishProgress === null && afterPc.hash === contentHash(read6()),
+      "progress: a PUT with publishProgress null clears it; GET serves null", JSON.stringify({ pc, p: afterPc.publishProgress }));
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

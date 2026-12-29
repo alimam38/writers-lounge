@@ -1,6 +1,6 @@
 // Pure rules behind the Series map (app/seriesmap.jsx): episode status, published-word totals, the milestone scale,
 // the draft queue, sequence warnings and card layout. No DOM and no storage; the route page reads storage and passes it in.
-import { effectiveStatus } from "./series-doc.mjs";
+import { effectiveStatus, publishedWordsOf } from "./series-doc.mjs";
 
 export const DRAFT_LIMIT = 3;
 const MIN_COMPLETE_WORDS = 1000;
@@ -10,14 +10,15 @@ export function countWords(text) {
 }
 
 // The map's rows from the episodes document (lib/series-doc.mjs), in its order: the number is the position, the status
-// the one the map shows (effectiveStatus), hasText says whether the episode has any words (its status then follows them).
+// the one the map shows (effectiveStatus), hasText says whether the episode has any words (its status then follows them),
+// publishedWords the words it had when published (series-doc publishedWordsOf; 0 when not published).
 // The map's Contest brief card is briefCard (lib/brief-card.mjs) with this same document, so its published totals and
 // pace match the dashboard's; the page reads the saved brief and passes the local calendar day.
 export function episodesFromDoc(doc) {
   const eps = doc && Array.isArray(doc.episodes) ? doc.episodes : [];
   return eps.map((e, i) => {
     const words = countWords(e.text);
-    return { id: e.id, n: i + 1, title: e.title || "", beat: e.beat || "", arc: Number.isInteger(e.arc) ? e.arc : 0, status: effectiveStatus(e), words, hasText: words > 0 };
+    return { id: e.id, n: i + 1, title: e.title || "", beat: e.beat || "", arc: Number.isInteger(e.arc) ? e.arc : 0, status: effectiveStatus(e), words, publishedWords: publishedWordsOf(e), hasText: words > 0 };
   });
 }
 
@@ -59,10 +60,12 @@ export function buildEpisodes({ legacy, planned } = {}) {
   return [first, ...rest];
 }
 
+// A published row's words for the totals: its publish-time count when the row has one (episodesFromDoc), else its words.
+const pubWords = (e) => (Number.isSafeInteger(e.publishedWords) ? e.publishedWords : e.words || 0);
 // Running total of published words after each episode (unpublished episodes add nothing), and the overall total.
 export function cumulativePublished(episodes) {
   let sum = 0;
-  const running = episodes.map((e) => { if (e.status === "published") sum += e.words || 0; return sum; });
+  const running = episodes.map((e) => { if (e.status === "published") sum += pubWords(e); return sum; });
   return { running, total: sum };
 }
 
@@ -128,6 +131,6 @@ export function summarize(episodes) {
     drafting: count("drafting"),
     planned: count("planned"),
     totalWords: sum(episodes),
-    publishedWords: sum(episodes.filter((e) => e.status === "published")),
+    publishedWords: episodes.filter((e) => e.status === "published").reduce((t, e) => t + pubWords(e), 0),
   };
 }

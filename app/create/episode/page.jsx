@@ -144,7 +144,11 @@ function saveEpisodeResult(id, patch) {
 }
 const saveEpisode = (id, patch) => saveEpisodeResult(id, patch).ok;
 const EDITOR_STATUSES = ["draft", "review", "published"];
-const editorStatusOf = (s) => ({ status: s && EDITOR_STATUSES.includes(s.status) ? s.status : "draft", publishedAt: s && typeof s.publishedAt === "number" ? s.publishedAt : null });
+// publishedWords (the words at Publish, lib/series-doc.mjs publishedWordsOf) is kept when the stored status has it.
+const editorStatusOf = (s) => ({
+  status: s && EDITOR_STATUSES.includes(s.status) ? s.status : "draft", publishedAt: s && typeof s.publishedAt === "number" ? s.publishedAt : null,
+  ...(s && s.status === "published" && Number.isSafeInteger(s.publishedWords) && s.publishedWords >= 0 ? { publishedWords: s.publishedWords } : {}),
+});
 const navOf = (doc) => doc.episodes.map((e, i) => ({ n: i + 1, id: e.id, title: e.title }));
 // The episodes as the link reads them (app/assistant-link.js): the stored document's, or null when it can't be read
 // (then only the open episode is synced).
@@ -843,7 +847,7 @@ export default function EpisodePage() {
       if (incomingTitle !== titleRef.current) setTitle(incomingTitle);
     }
     const st = editorStatusOf(ep.status);
-    setEpStatus((cur) => (cur.status === st.status && cur.publishedAt === st.publishedAt ? cur : st));
+    setEpStatus((cur) => (cur.status === st.status && cur.publishedAt === st.publishedAt && cur.publishedWords === st.publishedWords ? cur : st));
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const changeSettings = (patch) => setSettings((cur) => {
     const next = { ...cur, ...patch };
@@ -1020,8 +1024,10 @@ export default function EpisodePage() {
   // it was and says why, so the page never shows Published for an episode the browser did not keep. The refusal is said by
   // the toast and the badge stays as it was, so it is not put in failedKeys (the NOT SAVED bar would stay up with nothing
   // on screen left to save); a save that lands clears an earlier failure of the status.
+  // The words at this click are the episode's published words (owner decision E2): later edits leave the count alone
+  // until the writer publishes again. The stamp rides in the status that is saved, so it is kept only when the save is.
   const doPublish = () => {
-    const next = { status: "published", publishedAt: Date.now() };
+    const next = { status: "published", publishedAt: Date.now(), publishedWords: words };
     const r = saveEpisodeResult(epIdRef.current, { status: next });
     const out = publishOutcome({ saved: r.ok, before: epStatus, next, reason: r.reason });
     if (r.ok) track("series:status", true);

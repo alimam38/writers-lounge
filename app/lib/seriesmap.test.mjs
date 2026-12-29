@@ -126,6 +126,15 @@ try {
   check(refusalMessage("that episode has text; removing it needs force", shown, shown) === "That episode has text; removing it needs force." && refusalMessage("This browser refused to save your episodes.", shown, shown) === "This browser refused to save your episodes.",
     "otherwise the refusal's own reason is shown as a sentence, not a generic message");
   check(refusalMessage("", shown, null) === "This browser refused to save the series map." && refusalMessage("the stored document can't be read", shown, null) === "The stored document can't be read.", "with no readable stored document the reason (or the generic one) is shown");
+  // ---------- published words as of Publish (owner decision E2) ----------
+  {
+    const E = (id, text, status) => ({ id, title: id, text, status, plan: null, beat: "", arc: 0 });
+    const rows = episodesFromDoc({ episodes: [E("a", words(200), { status: "published", publishedAt: 1, publishedWords: 1650 }), E("b", words(300), { status: "published", publishedAt: 2 }), E("c", words(50), { status: "draft", publishedAt: null, publishedWords: 999 })] });
+    check(rows[0].words === 200 && rows[0].publishedWords === 1650 && rows[1].publishedWords === 300 && rows[2].publishedWords === 0,
+      "rows carry the words now and the published words (stamped at Publish, else the words now; 0 when not published)", show(rows.map((r) => [r.words, r.publishedWords])));
+    check(same(cumulativePublished(rows), { running: [1650, 1950, 1950], total: 1950 }) && summarize(rows).publishedWords === 1950 && summarize(rows).totalWords === 550,
+      "the map's published totals use the publish-time count", show(cumulativePublished(rows)));
+  }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {

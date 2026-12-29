@@ -357,6 +357,7 @@ Append-only. Newest entries at the bottom.
   `command`, `args` and `startup_timeout_sec = 30`; `codex mcp add` and `codex mcp list`). Shape and commands checked
   against https://developers.openai.com/codex/mcp, fetched 2026-12-16; install lines from the `openai/codex` README.
   `codex-config.toml` parse-checked with `tomllib`. State as in the line above.
+
 ## [2026-12-29] fix | post_review names the version the reviewer read
 
 - The ChatGPT review of 2026-12-28 (finding 1) reproduced a gap: `post_review` stamped the review against whatever text
@@ -491,3 +492,90 @@ Append-only. Newest entries at the bottom.
   14 docs drift, 15 the hygiene branch, now merged) and this log (both sides kept, this branch last).
 - Gates on the rebased branch: eighteen `test:*` scripts, 1,215 checks, 0 failed (`test:mcp` 192, `test:gate` 93,
   `test:store` 70, `test:serve` 68, `test:harness` 29); `npm run lint:js` exit 0; `npm run build` exit 0.
+
+## [2026-12-14] build | Contest brief save warnings
+
+- Owner chose the next contest item after the reconnect and map work was committed at 924072c. Plan:
+  `docs/plans/2026-12-14-contest-brief-save-warnings/plan.md`. Uncommitted on `feat/ledger-reconnect-map-pace`.
+- New pure `briefWarnings(brief, today)` in `app/lib/brief-card.mjs` checks valid briefs for passed entry and word
+  dates, rules last read over 30 days ago, a chosen rubric with no items, and a pace above two episodes a day. Before
+  opening it measures from the opening day; a closed brief gets date advice rather than an impossible pace.
+- `/create/contest/` saves valid briefs with the advice below the form and says "Saved with warnings". Invalid briefs
+  still do not save; a refused browser write still says "Not saved". Clear removes the advice too. Warning styling
+  reuses the purple token. (Corrected 2026-12-29: this was not true of the tree it describes. The page imported
+  `briefWarnings` and never called it, and there was no warning style; see the entry of 2026-12-29.)
+- Gates on 2026-12-14: all sixteen `test:*` scripts, 1,095 checks, 0 failed. `test:briefcard` 74 (14 new checks),
+  `test:contest` 68, `test:schedule` 58. `npm run build` and docs-lint were not recorded. No browser rehearsal; the
+  pure rules and the static export were the verification.
+- Docs: [[contest-brief]] (the save rules), [[running]] (the page behaviour and counts), `HANDOFF.md` (the completed
+  contest item) and this plan.
+
+## [2026-12-29] build | Save-time warnings wired; publish progress over the link
+
+- Owner decisions: E1 "finish, do not park" (the two half-built features in the working tree after 924072c) and E2
+  (an episode's published words are the words it had when Publish was clicked). Branch
+  `feat/save-warnings-and-publish-progress` from 924072c, in its own worktree; the working-tree diff was applied there.
+  Plans: `docs/plans/2026-12-14-contest-brief-save-warnings/plan.md` (status corrected: the page never called the rule)
+  and `docs/plans/2026-12-29-publish-progress/plan.md`; rehearsals in `rehearsal.md` beside the second.
+- Save warnings: `/create/contest/` calls `briefWarnings` after a successful write, says "Saved with warnings" and
+  lists the advice (`.cb-warnings`, purple token); Clear and the next Save remove it.
+- Publish progress: `publishProgress` (`app/lib/brief-card.mjs`) crosses the link when it changed
+  (`progressToSend`, `progressHad`, `progressRefusal` in `app/lib/link-merge.mjs`; `remoteProgress` in
+  `app/assistant-link.js`, which was used undeclared); the connector checks it with `cleanPublishProgress`
+  (`app/lib/packet.mjs`; it was called but did not exist), serves it on GET, keeps it in history and on restore, and
+  `get_contest_brief` plans from it. The content hash adds it only when set: the working-tree version dropped the wrong
+  field and would have changed every hash on update; two hashes from 365776e are now pinned in `test:mcp`.
+- Published count: `status.publishedWords` stamped at Publish (`publishedWordsOf`, `app/lib/series-doc.mjs`; schema
+  stays 2); the card, the dashboard, the map totals and the progress use it.
+- Gates on 2026-12-29: sixteen `test:*` scripts, 1,135 checks, 0 failed (`test:mcp` 194, `test:series` 120,
+  `test:packet` 61, `test:briefcard` 81, `test:map` 58, the rest unchanged); `npm run build` exit 0; docs-lint ok.
+  Live and browser rehearsals passed (verbatim in the rehearsal record).
+- Docs: [[contest-brief]], [[0004-contest-brief-through-the-connector]] (dated update), [[running]], `mcp/README.md`,
+  `HANDOFF.md` (item 4, counts), `CLAUDE.md` and `AGENTS.md` (keys, counts), the two plans.
+- Rebased onto `main` at 3b4dde7 (PR #29 shipped 924072c; PR #28, connector clients): the code commit's patch is
+  unchanged (`git patch-id`); conflicts only in docs, both sides kept (main's log entries ahead of this one).
+  [[recovery]] names the publish progress as never restored and in `series.json`. Stamp only, re-read against this
+  branch's diff with nothing in the prose changed by it: [[0001-rule-of-truth-for-series-data]],
+  [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]], [[0005-ledger-restore-part]], [[2026-12-07-update-handoff]],
+  [[a6-route-a-design]], [[co-writer-governance]], [[connector-clients]], [[engineering-brief-2026-12-07]],
+  [[writing-studio-parity-spec]].
+
+## [2026-12-29] fix | publish progress record after the independent review (CONDITIONAL, one High)
+
+- High finding, reproduced by the reviewer in a browser: the progress record lived in memory and was cleared on every
+  connect, so a fresh browser with nothing published (publish status never crosses the link) sent `{ 0, 0, null }`
+  over the first browser's 1100/1, and each reload in either browser flipped it (a version and a history entry each).
+- Fix (code c675b0a): the record is `progJ` (and `progNo` for a refused count) in `storyline-link-sync`, kept across
+  reloads and reconnects and dropped only when the connector's file went back or starts blank
+  (`progressHadOnConnect`, the brief's rule). `progressToSend` sends only when the count differs from the connector's,
+  changed since the record, and this browser has published something or its record shows a count of its own above
+  zero (so the author may lower or clear it). `progressHad` no longer drops the record for an older connector.
+- Comment in `publishProgress` (`app/lib/brief-card.mjs`) corrected: two hand-edited `publishedWords` stamps can sum
+  past the safe integer; the connector then refuses and the link's refusal path holds that count back.
+- Known limit recorded in [[contest-brief]], [[0004-contest-brief-through-the-connector]] and the plan: progress
+  reflects the browser that publishes; syncing publish status is a later step.
+- Tests: `test:series` 120 to 127 (fresh browser over 1100/1, more publishes, lowering to zero, reconnects, went back,
+  two browsers over 10 rounds with a reconnect before every round). Mutations: no published gate (5 failed), the record
+  wiped on every connect (3), never dropped on went back (1), no lowering (2), no record check (3).
+- Browser rehearsal (verbatim in the rehearsal record): fresh B sends no progress and the connector keeps 1100/1;
+  three reloads each send no progress and add no history entry (the version moves on the pre-existing resume send of
+  the open episode); A clears its published episode and sends the zeros once.
+- Docs: [[contest-brief]], [[0004-contest-brief-through-the-connector]], [[running]] and `HANDOFF.md` (count), the plan
+  and the rehearsal record. Stamp only (verified_at to c675b0a), re-read against that diff with nothing in the prose
+  changed by it: [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]],
+  [[2026-12-07-update-handoff]], [[a6-route-a-design]], [[recovery]], [[engineering-brief-2026-12-07]] (it cites 0002,
+  so a follow-up commit moves its stamp past this one).
+- Not rebased or pushed: `main` will move (the editor-safety branch lands first).
+
+## [2026-12-29] chore | rebased onto main at 994cc11 (PRs #30 to #32 merged); publish path merged
+
+- Conflict in `app/create/episode/page.jsx` `doPublish`: kept PR #32's `saveEpisodeResult` and `publishOutcome`, and
+  put `publishedWords: words` into the `next` status they save, so the stamp is kept only when the save is (a refused
+  save leaves the status, and the badge, as they were). Docs conflicts (HANDOFF, log, running, brief, 0004,
+  `mcp/README.md`): both sides kept, this branch's entries last; counts re-measured.
+- Gates on the rebased branch: eighteen `test:*` scripts, 1,276 checks, 0 failed (`test:mcp` 200, `test:series` 127,
+  `test:briefcard` 81, `test:packet` 61, `test:map` 58, `test:gate` 93, `test:store` 70); `npm run lint:js` exit 0;
+  `npm run build` exit 0.
+- Browser rehearsal run again on the merged publish path (`docs/plans/2026-12-29-publish-progress/rehearsal.md`,
+  dated addition): 2a to 2c and 3a, 3b passed; the refused publish stamps nothing, shows no Published badge and sends
+  no progress.
