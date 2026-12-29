@@ -27,7 +27,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: 137ef40
+verified_at: ad21508
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -125,11 +125,13 @@ reconnect for a missing open episode, as the brief's does, and the series map sh
 (`ledgerHadOnConnect`, `app/lib/packet.mjs`; plan `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`).
 `test:packet` 55; sixteen suites, 1,081 checks.
 
-On branch `chore/hygiene-and-gates` (not merged, based on `main` at 3b4dde7, after PRs #28 and #29): a minimal ESLint gate (`npm run lint:js`,
+On branch `chore/hygiene-and-gates` (merged as PR #31, 09b59f2; based on `main` at 3b4dde7, after PRs #28 and #29): a minimal ESLint gate (`npm run lint:js`,
 `eslint.config.mjs`: `no-undef` and `no-unused-vars` only), the static server's headers and directory redirect as pure
 rules (`scripts/serve-core.mjs`, `npm run test:serve`, 68), and the browser harness (`npm run test:harness`, 29: the
 server's headers, then headless Chrome on the home page, the dashboard, the contest page and the editor). Eighteen
 suites, 1,184 checks. `engines` asks for Node `>=22.13`. See [[running]], section 4.
+
+On branch `fix/editor-safety` (rebased onto `main` at 09b59f2): the editor's Publish checks its save, Back, Previous, Next and the episode menu are guarded, the Fix on a span is Unicode-aware, and "New series" is "Replace storyboard" (`app/lib/gate.mjs`, `app/create/episode/page.jsx`, `app/create/dashboard/page.jsx`, `app/store.js`; plan `docs/plans/2026-12-29-editor-safety/plan.md`). `test:gate` 93 (was 64), `test:store` 70 (was 68); eighteen suites, 1,215 checks.
 
 ## 7 December snapshot (state at 50dfd6c)
 

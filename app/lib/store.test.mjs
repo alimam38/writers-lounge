@@ -182,7 +182,7 @@ try {
   check(!damaged.ok && damaged.damaged && big.map.get(KEYS.series) === '{"schema":2,"episodes":[]}' && damaged.doc.episodes[0].text === "Mara climbed the stairs.",
     "a damaged stored document is reported and left as it is (nothing is written over it)", show({ ok: damaged.ok, error: damaged.error }));
   const blockedSave = store.updateSeriesDoc((d) => ({ ok: true, doc: d }));
-  check(!blockedSave.ok && big.map.get(KEYS.series) === '{"schema":2,"episodes":[]}', "while the stored document is damaged, nothing saves over it");
+  check(!blockedSave.ok && blockedSave.reason === "damaged" && big.map.get(KEYS.series) === '{"schema":2,"episodes":[]}', "while the stored document is damaged, nothing saves over it, and the result says damaged");
   const tiny = fakeStorage(120);
   window.localStorage = tiny;
   tiny.map.set(KEYS.episode, "Words that fit.");
@@ -204,6 +204,13 @@ try {
   check(afterBoth.episodes[0].text === "Changed in another tab." && afterBoth.episodes[1].text === "The storm came at dusk.", "each save starts from the stored document, so another tab's change to a different episode survives");
   const invalid = store.updateSeriesDoc((d) => ({ ok: true, doc: { ...d, episodes: [] } }));
   const refusedFn = store.updateSeriesDoc(() => ({ ok: false, error: "no" }));
+  check(invalid.reason === "rejected" && refusedFn.reason === "rejected", "a rejected change says so (reason rejected), not that the browser refused it");
+  const snug = fakeStorage(KEYS.series.length + JSON.stringify(afterBoth).length + 5);
+  snug.map.set(KEYS.series, JSON.stringify(afterBoth));
+  window.localStorage = snug;
+  const grown = store.updateSeriesDoc((d) => ({ ok: true, doc: { ...d, episodes: [{ ...d.episodes[0], text: "x".repeat(200) }, d.episodes[1]] } }));
+  window.localStorage = big;
+  check(!grown.ok && grown.reason === "refused" && snug.map.get(KEYS.series) === JSON.stringify(afterBoth), "a write the browser refuses says so (reason refused) and leaves the stored document as it was", show(grown.reason));
   check(!invalid.ok && !refusedFn.ok && refusedFn.error === "no" && big.map.get(KEYS.series) === JSON.stringify(afterBoth), "a change that breaks the document's shape, or is refused, is not saved");
   check(store.readSeriesDoc().ok && store.readSeriesDoc().doc.episodes[0].id === id1, "readSeriesDoc reads the stored document");
 

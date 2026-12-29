@@ -138,18 +138,20 @@ export function ensureSeriesDoc({ now = new Date() } = {}) {
 // gets it and returns { ok, doc, error } (the lib/series-doc.mjs functions do), and the result is checked and stored.
 // With no document stored yet, fn gets opts.fallback when it is a sound document (the one the page showed from
 // viewSeriesDoc, so its ids are the ones the page knows), else the one made from the older keys.
-// Returns { ok, doc, error }; never throws.
+// Returns { ok, doc, error, reason }; never throws. reason (when not ok) says why: "damaged" (the stored document can't be
+// read), "rejected" (fn refused, or the result is not a sound document: for a save, the episode is gone) or "refused"
+// (the browser would not store it).
 export function updateSeriesDoc(fn, opts = {}) {
   const stored = readSeriesDoc();
-  if (!stored.ok) { warn(`episodes not saved: the stored document can't be read (${stored.error})`); return { ok: false, doc: null, error: stored.error }; }
+  if (!stored.ok) { warn(`episodes not saved: the stored document can't be read (${stored.error})`); return { ok: false, doc: null, error: stored.error, reason: "damaged" }; }
   const fallback = opts && opts.fallback;
   const base = stored.doc || (fallback && validateDoc(fallback).length === 0 ? fallback : migrateToSeriesDoc(legacySnapshot()));
   let out;
-  try { out = fn(base); } catch (e) { return { ok: false, doc: base, error: e && e.message ? e.message : String(e) }; }
-  if (!out || !out.ok) return { ok: false, doc: base, error: (out && out.error) || "not changed" };
+  try { out = fn(base); } catch (e) { return { ok: false, doc: base, error: e && e.message ? e.message : String(e), reason: "rejected" }; }
+  if (!out || !out.ok) return { ok: false, doc: base, error: (out && out.error) || "not changed", reason: "rejected" };
   const problems = validateDoc(out.doc);
-  if (problems.length) { warn(`episodes not saved: ${problems[0]}`); return { ok: false, doc: base, error: problems[0] }; }
-  return write(KEYS.series, out.doc) ? { ok: true, doc: out.doc, episode: out.episode } : { ok: false, doc: base, error: "This browser refused to save your episodes." };
+  if (problems.length) { warn(`episodes not saved: ${problems[0]}`); return { ok: false, doc: base, error: problems[0], reason: "rejected" }; }
+  return write(KEYS.series, out.doc) ? { ok: true, doc: out.doc, episode: out.episode } : { ok: false, doc: base, error: "This browser refused to save your episodes.", reason: "refused" };
 }
 
 // Changes made in another tab of this browser: fn({ key, oldValue, newValue }) for the studio's own keys.

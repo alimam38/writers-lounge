@@ -1,6 +1,6 @@
 # Writer's Lounge: handoff
 
-Updated 29 December 2026, from `main` at ea21518 (PR #30 merged), plus branch `chore/hygiene-and-gates` (not merged: the gates, the server headers, the browser harness and the review handoffs; open item 14). It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
+Updated 29 December 2026, from `main` at 09b59f2 (PRs #28, #29, #30 and #31 merged: the other assistants' connector setup, the ledger reconnect record and map pace card, the version check on `post_review`, and the gates, server headers, browser harness and review handoffs) plus branch `fix/editor-safety` (not merged). It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
 
 ## What the product is today
 
@@ -10,9 +10,9 @@ Updated 29 December 2026, from `main` at ea21518 (PR #30 merged), plus branch `c
 |---|---|
 | Home | Story-idea box, 57-day writing-contest cards, audio-drama rows, an invite panel |
 | Create and Chat | Takes your idea, asks five questions (main character, cast, world, tone, themes), builds a storyboard |
-| Dashboard | Storyboard and series cards: **Series map** (every episode, words, status, and the Contest brief card with its pace above the map), **Contest brief** (the saved brief, words to go, the rate for joining today and on the last join day, ahead, on pace or behind), **Backup** (download and restore), **Export for Sherpa** (a Markdown story pack) |
+| Dashboard | **Replace storyboard** (owner decision E3; shown once there is a storyboard): starts a new storyboard through the chat, which keeps the old one as the previous storyboard; the episodes, story bible, STATE ledger and contest brief stay, and the line under the action says so. There is no series library. Storyboard and series cards: **Series map** (every episode, words, status, and the Contest brief card with its pace above the map), **Contest brief** (the saved brief, words to go, the rate for joining today and on the last join day, ahead, on pace or behind), **Backup** (download and restore), **Export for Sherpa** (a Markdown story pack) |
 | Contest brief | `/create/contest/`: fill in a contest's rules, dates and word target by hand; saved only when it has no problems (`storyline-contest`) |
-| Episode editor | `/create/episode/?n=2` opens Episode 2. Write or draft, storyboard tab, **STATE** tab (character and power state, open threads), feedback review and the publish gate, voice picker, vertical-cut (9:16) plan, notes, settings |
+| Episode editor | `/create/episode/?n=2` opens Episode 2. Write or draft, storyboard tab, **STATE** tab (character and power state, open threads), feedback review and the publish gate, voice picker, vertical-cut (9:16) plan, notes, settings. Publish shows Published and the voice step only when the browser kept the status; a refused save says so and changes nothing. Back, Previous, Next and the episode menu save unsaved text first and stay on the page when they can't (as New episode does). Fix finds spans with curly quotes, accents or a closing period, and says "isn't in the draft" when the span is gone. Plan: `docs/plans/2026-12-29-editor-safety/plan.md` |
 | Where the copy buttons are | Chat: **Copy reply** under each reply. Episode editor: **Copy episode text** (menu), Copy idea, Copy outline, Copy reply, the assistant dialog's copy buttons, and **Copy shot list** in the vertical cut. All use one copy path (`app/clipboard.js`): the clipboard, then the older copy command, then a dialog (`app/copy-dialog.jsx`) with the text selected for Ctrl+C or Cmd+C. Plan: `docs/plans/2026-12-13-clipboard-copy/plan.md` |
 
 - **Many episodes per series** live in one browser document (`storyline-series`). The map adds, orders and removes them; any episode can be moved, Episode 1 included.
@@ -24,7 +24,7 @@ Updated 29 December 2026, from `main` at ea21518 (PR #30 merged), plus branch `c
 
 ## How to run it
 
-Run from the project root in a terminal. Node.js 22.13 or newer (`node --version`; `package.json` `engines` on branch `chore/hygiene-and-gates`). The connector alone runs on Node 20.
+Run from the project root in a terminal. Node.js 22.13 or newer (`node --version`; `package.json` `engines`, PR #31). The connector alone runs on Node 20.
 
 | Command | What it does |
 |---|---|
@@ -34,16 +34,16 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
-| `npm run lint:js` | Code lint: no undefined names, no unused variables (`eslint.config.mjs`); blocking in CI (branch `chore/hygiene-and-gates`) |
+| `npm run lint:js` | Code lint: no undefined names, no unused variables (`eslint.config.mjs`); blocking in CI (PR #31) |
 | `test:mcp` | Connector, episodes, restore, the ledger and the contest brief: 192 checks (191 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
-| `test:gate` | Publish-gate rules: 64 |
+| `test:gate` | Publish-gate rules, the Fix on a span and the publish outcome: 93 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
 | `test:eval` | Eval scorer: 158 |
 | `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
 | `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take, the take after a ledger restore and the reconnect record: 55 |
-| `test:store` | Browser storage registry: 68 |
+| `test:store` | Browser storage registry: 70 |
 | `test:backup` | Backup files and restore diff: 60 |
 | `test:series` | Episodes document, its migration and the link merge (the contest brief's link rule too): 103 |
 | `test:contest` | Contest Brief record, validator, summary and the co-writer's fields: 68 |
@@ -51,12 +51,12 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `test:briefcard` | Contest brief card on the dashboard and the series map, and the contest page's form text: 60 |
 | `test:clipboard` | Copy path (`copyText`): clipboard, old copy command, manual fallback, focus return: 14 |
 | `test:prompts` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused: 31 |
-| `test:serve` | Static server rules: cache and security headers, the directory redirect, the path check, the main-module check: 68 (branch `chore/hygiene-and-gates`) |
-| `test:harness` | Browser smoke: the server's headers, then headless Chrome on the home page, dashboard, contest page and editor with a throwaway connector: 29; needs `npm run build` first; SKIP without a browser on your computer, a failure on CI (branch `chore/hygiene-and-gates`) |
+| `test:serve` | Static server rules: cache and security headers, the directory redirect, the path check, the main-module check: 68 (PR #31) |
+| `test:harness` | Browser smoke: the server's headers, then headless Chrome on the home page, dashboard, contest page and editor with a throwaway connector: 29; needs `npm run build` first; SKIP without a browser on your computer, a failure on CI (PR #31) |
 
-Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today sixteen); the counts above are from the 2026-12-29 run on branch `fix/post-review-version-check` rebased onto `main` at 3b4dde7 (sixteen suites, 1,087 checks; `main` at 3b4dde7 had 1,081, with `test:mcp` 186). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`.
+Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today eighteen); the counts above are from the 2026-12-29 run on branch `fix/editor-safety` rebased onto `main` at 09b59f2 (eighteen suites, 1,215 checks; `main` at 09b59f2 had 1,184, and this branch adds `test:gate` 64 to 93 and `test:store` 68 to 70). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`.
 
-On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #24) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. On branch `chore/hygiene-and-gates` it also runs `npm run lint:js`, builds before the tests, installs Chromium for `test:harness`, and docs-lint blocks. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
+On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #24) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. Since PR #31 it also runs `npm run lint:js`, builds before the tests, installs Chromium for `test:harness`, and docs-lint blocks. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
 
 ## Where things live
 
@@ -121,9 +121,10 @@ On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #
 8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
 10. **Ledger: the row cap is merged (PR #20, decision record 0003); the restore part is merged (PR #26, decision record 0005).** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore brings the ledger back only when the part `ledger` is named (decision record 0005, `docs/plans/2026-12-13-ledger-restore-part/plan.md`); a restore of `episodes` alone still leaves rows naming removed episodes, which the browser holds. Every source has a ledger part, empty when it has no ledger (no key, null or empty), so an undo works on every series, including one that never had a ledger (the connector adds the key only when a write sets one, so such a series is keyless in every copy); the undo sentence names the parts a restore named; half-typed cards in a browser backup are left out and counted ("1 state row is unfinished and is left out.") instead of refusing the part (owner's decisions, 2026-12-13, decision record 0005). The reconnect follow-up is done (commit 924072c, PR #29, browser rehearsal in the plan): the STATE ledger record (`ledgerJ`) now survives an open-episode-missing reconnect, so a removed row is sent again rather than adopted back (plan `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`).
-11. **CI workflow and PR template are merged (PR #24).** Every PR runs every `test:*` script, the build and an advisory docs-lint; branch `chore/hygiene-and-gates` makes docs-lint blocking and adds `lint:js` and the browser harness (item 14).
+11. **CI workflow and PR template are merged (PR #24).** Every PR runs every `test:*` script, the build and an advisory docs-lint; PR #31 made docs-lint blocking and added `lint:js` and the browser harness (item 15).
 12. **Dropbox copy to delete.**
-13. **Docs drift:** merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`).
-14. **Branch `chore/hygiene-and-gates` (rebased onto `main` at ea21518, PR #30; not merged).** Measured on 29 December on Windows, Node 24.22.1: eighteen suites, 1,184 checks (the sixteen at 1,087, `test:mcp` 192, plus `test:serve` 68 and `test:harness` 29), `npm run lint:js` exit 0, `npm run build` exit 0, docs-lint 0 problems and 0 stale. What it adds: a root `README.md`; the package renamed `writers-lounge-storyline` with `engines` `>=22.13` and an `overrides` pin of `sharp` to `^0.35.6` (the lockfile moved sharp and its `@img` packages only; `next` stays 15.5.29); ESLint (`lint:js`, two rules) and the five dead-code fixes it found; `scripts/serve-core.mjs` (cache and security headers, no protocol-relative redirect); `scripts/harness.mjs` and `scripts/harness.smoke.mjs` (`playwright-core`); CI changes in item 11; the December review handoffs in `docs/handoffs/` (ChatGPT, Claude, Gemini, Grok, Kimi and an unnamed baseline) and the owner's plan `docs/plans/2026-12-28-craft-structure-ledger-roadmap/plan.md`. Plan: `docs/plans/2026-12-29-hygiene-and-gates/plan.md`.
+13. **Editor safety follow-ups** (branch `fix/editor-safety`, plan `docs/plans/2026-12-29-editor-safety/plan.md`, Known limits and Open for the owner): whether "Replace storyboard" should show with no storyboard (it is hidden then); the `/create/` page title and the chat's "Start a new series from this idea?" confirm still say new series; Clear episode still shows Draft before its save is known; the browser's own Back button and closing the tab are not guarded (the `pagehide` save only); the name check's tokenizer is still ASCII, and spans are not Unicode-normalised.
+14. **Docs drift:** merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`).
+15. **Hygiene and gates (PR #31, merged as 09b59f2).** Measured on 29 December on Windows, Node 24.22.1: eighteen suites, 1,184 checks (the sixteen at 1,087, `test:mcp` 192, plus `test:serve` 68 and `test:harness` 29), `npm run lint:js` exit 0, `npm run build` exit 0, docs-lint 0 problems and 0 stale. What it adds: a root `README.md`; the package renamed `writers-lounge-storyline` with `engines` `>=22.13` and an `overrides` pin of `sharp` to `^0.35.6` (the lockfile moved sharp and its `@img` packages only; `next` stays 15.5.29); ESLint (`lint:js`, two rules) and the five dead-code fixes it found; `scripts/serve-core.mjs` (cache and security headers, no protocol-relative redirect); `scripts/harness.mjs` and `scripts/harness.smoke.mjs` (`playwright-core`); CI changes in item 11; the December review handoffs in `docs/handoffs/` (ChatGPT, Claude, Gemini, Grok, Kimi and an unnamed baseline) and the owner's plan `docs/plans/2026-12-28-craft-structure-ledger-roadmap/plan.md`. Plan: `docs/plans/2026-12-29-hygiene-and-gates/plan.md`.
 
 For a new developer: start with `README.md` and `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations; its 13 December update section is the current state).

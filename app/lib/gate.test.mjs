@@ -1,12 +1,13 @@
 // Checks the pure rules behind the publish gate (app/lib/gate.mjs) against the real continuity check and the real
 // connector: which draft a co-writer's review is current for, the studio's own name check that keeps gating beside
-// that review, and what holds publishing under the hard gate and the soft one. Run: npm run test:gate
+// that review, what holds publishing under the hard gate and the soft one, the Fix on a span (applyFix, wordRe) and what
+// Publish shows after it tried to store the status (publishOutcome). Run: npm run test:gate
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { continuityItems } from "./continuity.mjs";
-import { fingerprint, forReview, sanctionOf, staleFor, slipKey, withFloor, wordRe, openBlockersOf } from "./gate.mjs";
+import { fingerprint, forReview, sanctionOf, staleFor, slipKey, withFloor, wordRe, applyFix, publishOutcome, openBlockersOf } from "./gate.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -143,7 +144,57 @@ try {
     check(wordRe("Marc").test("Marcus") === false && wordRe("arc").test("Marc") === false && wordRe("Marc").test("Marc and Marina") === true && wordRe("Marc").test("Hi, Marc.") === true,
       "wordRe matches whole words only: not the start of a longer word, not the end of one");
     check(wordRe("a.b").test("axb") === false && wordRe("a.b").test("a.b") === true && wordRe("a(b)c").test("abc") === false && wordRe("a(b)c").test("a(b)c") === true, "wordRe escapes regex characters inside the span");
-    check(wordRe("Marra", "g").flags === "g" && wordRe("Marra").flags === "", "wordRe passes its flags through");
+    check(wordRe("Marra", "g").flags === "gu" && wordRe("Marra").flags === "u" && wordRe("Marra", "gu").flags === "gu", "wordRe passes its flags through and always adds u (Unicode letters)", show([wordRe("Marra", "g").flags, wordRe("Marra").flags]));
+  }
+
+  // ---------- spans that start or end with punctuation or an accented letter (\b never matched these) ----------
+  {
+    const q = "She said “Hello” and left.";
+    check(wordRe("“Hello”").test(q) === true && wordRe("“Hello").test(q) === true && wordRe("Hello”").test(q) === true, "a span in curly quotes matches, with either quote or both", show(q));
+    check(wordRe("“Hello”").test("“Hello”, she said.") === true && wordRe("“Hello”").test("said:“Hello”") === true, "a curly-quoted span matches at the start of the draft and right after a colon");
+    check(wordRe("café").test("We met at the café.") === true && wordRe("café").test("café au lait") === true && wordRe("Zoë").test("Zoë ran.") === true, "a span ending in an accented letter matches as a whole word");
+    check(wordRe("caf").test("We met at the café.") === false && wordRe("Zo").test("Zoë ran.") === false, "mid-word still does not match: \"caf\" is not a word inside \"café\", nor \"Zo\" inside \"Zoë\"");
+    check(wordRe("cafe").test("café au lait") === false && wordRe("café").test("the café au lait") === true, "a combining accent counts as part of the word: \"cafe\" does not match the decomposed \"café\", the decomposed span does");
+    check(wordRe("Éloise").test("Then Éloise spoke.") === true && wordRe("loise").test("Then Éloise spoke.") === false, "a span starting with an accented capital matches; its tail alone does not");
+    check(wordRe("Mr.").test("Mr. Grant came in.") === true && wordRe("Mr.").test("It was Mr.") === true && wordRe("Mr.").test("Mrs. Grant") === false, "a span ending in a period (Mr.) matches before a space and at the end, and not inside Mrs.");
+    check(wordRe("Mr").test("Mrs. Grant") === false && wordRe("Mr").test("Mr. Grant") === true, "a span ending in a letter still needs a non-letter after it");
+    check(wordRe("Marc").test("Marc's coat") === true && wordRe("Marc").test("Jean-Marc") === true, "an apostrophe or a hyphen beside the span is a boundary, as before");
+    check(wordRe("Lu").test("Lu1") === false && wordRe("Lu").test("Lu_x") === false && wordRe("Lu").test("Lu!") === true, "digits and underscores beside a span are part of the word, as with \\b");
+    check(wordRe("😀").test("a 😀 b") === true && wordRe("𝒜b").test("x 𝒜b") === true && wordRe("𝒜b").test("x𝒜b") === false, "a plane-1 letter at an edge is one letter, not two halves: it needs a non-letter before it");
+    check(wordRe("“Hello”").test("x“Hello”") === true && wordRe("“Hello”").test("“Hello”x") === true && wordRe("“Hello”").test("a“Hello”b") === true, "a span that starts and ends with a quote matches glued to letters: lookarounds apply only where the span's own edge is a letter, digit or mark");
+    check(wordRe("Mr.").test("Mr.Grant") === true && wordRe("Mr.").test("xMr.") === false && wordRe("Mr.").test("Mrs.Grant") === false, "Mr. matches Mr.Grant (a period at the edge needs nothing after it), still not glued to a letter before it");
+    check(wordRe("$5").test("It cost $5 today.") === true && wordRe("a+b").test("a+b") === true && wordRe("a+b").test("aab") === false, "regex characters in the span are matched as themselves under the u flag");
+  }
+  {
+    const d = "She said “Hello” and “Hello” again.";
+    const one = applyFix(d, "“Hello”", "“Hi”", false);
+    check(one.ok && one.count === 1 && one.text === "She said “Hi” and “Hello” again.", "applyFix: a correction on a curly-quoted span changes its first place", show(one));
+    const all = applyFix(d, "“Hello”", "“Hi”", true);
+    check(all.ok && all.count === 2 && all.text === "She said “Hi” and “Hi” again.", "applyFix: with all (a name slip) every place changes, and the count says how many", show(all));
+    const gone = applyFix(d, "“Goodbye”", "“Bye”", false);
+    check(!gone.ok && gone.count === 0 && gone.text === d, "applyFix: a span that isn't in the draft changes nothing and says so (ok false)", show(gone));
+    const mid = applyFix("We met at the café.", "caf", "bar", true);
+    check(!mid.ok && mid.text === "We met at the café.", "applyFix: a span found only mid-word is not in the draft as a word, so nothing changes", show(mid));
+    check(applyFix("Marra ran.", "Marra", "$& and $$", false).text === "$& and $$ ran.", "applyFix: the right text goes in as written ($& and $$ are not replacement patterns)");
+    check(applyFix("Mr. Grant", "Mr.", "Mister", false).text === "Mister Grant", "applyFix: a span ending in a period is replaced");
+    check(!applyFix("x", "", "y", true).ok && !applyFix("x", null, "y", true).ok && !applyFix("x", "x", null, true).ok && applyFix(null, "x", "y", true).text === "", "applyFix: an empty or missing span or right text, or no draft, changes nothing");
+    const slipFix = applyFix(draft, "Marra", "Marina", true);
+    check(slipFix.count === 3 && continuityItems(slipFix.text, bible).length === 0, "applyFix on the real name slip clears it", show(slipFix));
+  }
+
+  // ---------- what Publish shows after it tried to store the status ----------
+  {
+    const before = { status: "draft", publishedAt: null };
+    const next = { status: "published", publishedAt: 1234 };
+    check(same(publishOutcome({ saved: true, before, next }), { status: next, voice: true, refused: false, story: false }), "publishOutcome: a kept save shows Published and goes on to the voice step");
+    check(same(publishOutcome({ saved: false, before, next }), { status: before, voice: false, refused: true, story: false }), "publishOutcome: a refused save leaves the status as it was, opens no voice step and says it was refused");
+    const odd = [undefined, null, 1, "true", {}, []].filter((s) => publishOutcome({ saved: s, before, next }).status !== before);
+    check(odd.length === 0, "publishOutcome fails closed: only saved === true counts as stored", show(odd));
+    const again = { status: "published", publishedAt: 99 };
+    check(publishOutcome({ saved: false, before: again, next }).status === again, "publishOutcome: republishing with storage refused keeps the earlier publish time, not the new one");
+    check(publishOutcome({ saved: false, before, next, reason: "refused" }).story === false && publishOutcome({ saved: false, before, next }).story === false, "publishOutcome: a write the browser refused (or no reason) blames the browser, not the stored story");
+    check(["damaged", "missing", "rejected"].every((r) => { const o = publishOutcome({ saved: false, before, next, reason: r }); return o.refused && o.story && o.status === before && !o.voice; }), "publishOutcome: a damaged or missing stored story (or an episode that is gone) refuses and says it is the story, not the browser");
+    check(publishOutcome({ saved: true, before, next, reason: "damaged" }).story === false, "publishOutcome: a kept save never reports a story problem, whatever reason came with it");
   }
 
   // ---------- what holds publishing ----------

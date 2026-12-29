@@ -8,6 +8,8 @@
 .dash-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 16px; }
 .dash-head h1, .dash-head h2 { font: 500 24px/1.2 var(--font-flare); color: #fff; margin: 0; letter-spacing: -0.2px; }
 .contests-head { margin-top: 64px; }
+/* The line under "Replace storyboard" saying what stays. */
+.dash-note { margin: calc(-1 * var(--sp-lg)) 0 var(--sp-2xl); font-size: var(--text-sm); line-height: var(--lead-sm); color: var(--c-secondary); text-align: right; }
 .dash-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; font: 600 13px/1 inherit; font-family: inherit; text-decoration: none; cursor: pointer; }
 .dash-pill:hover { background: rgba(255,255,255,.08); }
 .dash-series { border: 1px solid rgba(255,255,255,.14); border-radius: 14px; overflow: hidden; background: #141414; }

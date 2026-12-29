@@ -110,7 +110,7 @@ Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI start the connector the same
 
 From the project root: `npm run test:mcp` starts the connector, calls every action and checks the link's rules (192 checks with a non-loopback network address, or 191 without one, because one check is skipped). The restore rules (`mcp/restore.mjs`) and the episode rules (`mcp/series-file.mjs`) are pure functions, tested directly in the same run, and a third connector run checks the migration, the episode refusals and the link's episode PUT; a fourth checks the recovery of words an older connector left outside the episodes, including a pre-recovery copy that can't be written (staged by denying file creation in its folder; skipped where the account can still create files there). A fifth checks the episode ledger and a sixth the contest brief (the link PUT, `get_contest_brief` with no prizes, history and restore).
 
-`npm run test:gate` checks the rules behind the editor's publish gate (`app/lib/gate.mjs`): the name check that keeps gating beside the co-writer's review, which draft a review is current for, and what holds publishing (64 checks).
+`npm run test:gate` checks the rules behind the editor's publish gate (`app/lib/gate.mjs`): the name check that keeps gating beside the co-writer's review, which draft a review is current for, what holds publishing, the Fix on a span and what Publish shows after a refused save (93 checks).
 
 ## Limits of this version
 

@@ -14,7 +14,7 @@ import { AssistantDialog, linkLabel } from "../../assistant";
 import { Storyboard, FullStoryboard } from "../../storyboard";
 import { reviewFor, FeedbackRail } from "../../feedback";
 import { continuityItems } from "../../lib/continuity.mjs";
-import { fingerprint, withFloor, sanctionOf, staleFor, wordRe, openBlockersOf } from "../../lib/gate.mjs";
+import { fingerprint, withFloor, sanctionOf, staleFor, applyFix, publishOutcome, openBlockersOf } from "../../lib/gate.mjs";
 import { StoryBible } from "../../bible";
 import { EpisodeLedger } from "../../ledger";
 import { mergeLedgerIn } from "../../lib/packet.mjs";
@@ -135,9 +135,14 @@ function saveSanction(id, v) {
    tab working on another episode keeps its work. The editor shows draft, review or published; a status the series
    map set on an episode with no text yet (planned, drafting, complete) reads as Draft and is kept until a publish or
    a clear. */
-function saveEpisode(id, patch) {
-  return !!id && updateSeriesDoc((d) => patchEpisode(d, id, patch)).ok;
+// saveEpisodeResult says why a save failed (reason: "missing" for no episode id, else what updateSeriesDoc reported:
+// "damaged", "rejected" or "refused"); saveEpisode is the yes or no.
+function saveEpisodeResult(id, patch) {
+  if (!id) return { ok: false, reason: "missing" };
+  const r = updateSeriesDoc((d) => patchEpisode(d, id, patch));
+  return { ok: r.ok, reason: r.ok ? null : r.reason || null };
 }
+const saveEpisode = (id, patch) => saveEpisodeResult(id, patch).ok;
 const EDITOR_STATUSES = ["draft", "review", "published"];
 const editorStatusOf = (s) => ({ status: s && EDITOR_STATUSES.includes(s.status) ? s.status : "draft", publishedAt: s && typeof s.publishedAt === "number" ? s.publishedAt : null });
 const navOf = (doc) => doc.episodes.map((e, i) => ({ n: i + 1, id: e.id, title: e.title }));
@@ -147,9 +152,17 @@ function storedEpisodes() {
   const r = readSeriesDoc();
   return r.ok && r.doc ? r.doc.episodes : null;
 }
-// Said when New episode would leave text this tab has not stored (a refused write, a draft streaming in, the episode
-// removed in another tab): nothing is added and the page stays.
+// A span in curly quotes for a notice, unless it already starts and ends with a quote of its own (“Hello”).
+const quoted = (s) => (/^[“"‘']/.test(s) && /[”"’']$/.test(s) ? s : `“${s}”`);
+// Said when leaving this episode (Back, Previous, Next, the episode menu, New episode) would leave text or a title this
+// tab has not stored (a refused write, a draft streaming in, the episode removed in another tab): the page stays.
 const UNSAVED_LEAVE = "This episode has unsaved text; copy it first";
+const UNSAVED_TITLE_LEAVE = "This episode's title is not saved; copy it first";
+// Said when Publish could not store the status because the stored story is damaged or the episode is not in it (not the
+// browser's refusal, which REFUSED_SAVE says).
+const STORY_UNSAVABLE = "Not published. This episode could not be saved (the stored story is damaged or missing). Download a backup from the dashboard.";
+// Said by the NOT SAVED badge, and by Publish when the browser refused to store the published status.
+const REFUSED_SAVE = "This browser refused to save. Copy your text, or download a backup from the dashboard, before closing this page.";
 
 /* The draft request is kept in this browser as an object, or not at all. */
 function loadObject(key) {
@@ -783,8 +796,8 @@ export default function EpisodePage() {
   // text would be lost with it. If the page comes back (back-forward cache), the stream's end saves the whole draft.
   useEffect(() => {
     const flush = () => {
-      if (savedText.current === null || textRef.current === savedText.current) return;
-      if (saveField("text", textRef.current)) savedText.current = textRef.current;
+      if (savedText.current === null) return;
+      if (textRef.current !== savedText.current && saveField("text", textRef.current)) savedText.current = textRef.current;
       if (titleRef.current !== savedTitle.current && saveField("title", titleRef.current)) savedTitle.current = titleRef.current;
     };
     const hidden = () => { if (document.visibilityState === "hidden") flush(); };
@@ -933,14 +946,15 @@ export default function EpisodePage() {
   const fixItem = (it) => {
     if (!it.right || !it.wrong) return;
     const cur = textRef.current;
-    // The counted review takes its span from the draft itself. The co-writer's may be a phrase that
-    // isn't in the draft (any more): changing nothing and marking it fixed would clear a blocker for nothing.
-    if (aiShown && !wordRe(it.wrong).test(cur)) { setToast(`“${it.wrong}” isn't in the draft, so nothing changed. Keep it, or ask your co-writer.`); return; }
     // A studio name slip is one wrong spelling wherever it appears, so its Fix changes every one and the slip goes
-    // with them. A correction changes the one spot it names (the first).
-    const re = wordRe(it.wrong, it.floor ? "g" : "");
-    const next = cur.replace(re, it.right);
-    setText((t) => t.replace(re, it.right));
+    // with them. A correction changes the one spot it names (the first). The span must be in the draft as a whole word
+    // (applyFix, lib/gate.mjs): the co-writer's may be a phrase that isn't there (any more), and a counted review's may
+    // have been edited away since it ran. Changing nothing and marking it fixed would clear a blocker for nothing, so
+    // the writer is told instead, for every kind of item.
+    const fix = applyFix(cur, it.wrong, it.right, !!it.floor);
+    if (!fix.ok) { setToast(`${quoted(it.wrong)} isn't in the draft, so nothing changed. ${it.floor ? "Fix it in the text, or add this spelling to the story bible." : "Keep it, or ask your co-writer."}`); return; }
+    const next = fix.text;
+    setText((t) => (t === cur ? next : applyFix(t, it.wrong, it.right, !!it.floor).text));
     if (!it.floor) setItem("tier2", it.id, { status: "fixed" }); // a slip has no status: it is gone once the draft stops drifting
     // Applying a co-writer correction as suggested keeps its review current, but only if the review was current just
     // before it: with an edit of the writer's own already in the draft, moving the sanctioned draft would carry that
@@ -949,8 +963,8 @@ export default function EpisodePage() {
       const s = { forHash: aiReview.reviewedHash, forAt: aiReview.at ?? null, hash: fingerprint(next), len: next.length };
       setSanction(s); track("series:review", saveSanction(epIdRef.current, s));
     }
-    const n = it.floor ? (cur.match(re) || []).length : 1;
-    setToast(`Changed “${it.wrong}” to “${it.right}”${n > 1 ? ` in ${n} places` : ""}.`);
+    const n = fix.count;
+    setToast(`Changed ${quoted(it.wrong)} to ${quoted(it.right)}${n > 1 ? ` in ${n} places` : ""}.`);
   };
   // The assistant link is the only way the co-writer reaches this draft, and nothing the writer marks
   // here travels with it (the connector keeps review items open). So these say where to take an item
@@ -967,7 +981,7 @@ export default function EpisodePage() {
       "Turn on the assistant link (More menu) and your co-writer can write the real episode, which will appear here.");
   // A studio name slip (floor) has no Keep and no Discuss: it is settled by Fix, or by adding the draft's spelling to
   // the bible. The rail doesn't offer them; the guard keeps it that way if anything else calls these.
-  const keepItem = (it) => { if (it.floor) return; setItem("tier2", it.id, { status: "keep" }); setToast(it.span ? `Kept “${it.wrong}”.` : "Kept as written."); };
+  const keepItem = (it) => { if (it.floor) return; setItem("tier2", it.id, { status: "keep" }); setToast(it.span ? `Kept ${quoted(it.wrong)}.` : "Kept as written."); };
   // Routing takes an item to the co-writer; it is not a way to clear it. Under the hard gate only a person's Fix or Keep
   // (tier 2) or Mark reviewed (tier 3) does, so the note says so there.
   const routedNote = () => (settings.hardGate ? "Routed, but it still needs your sign-off. " : "Routed. ");
@@ -1002,10 +1016,18 @@ export default function EpisodePage() {
     : settings.hardGate && stale ? "The draft changed since the last review. Review again before publishing"
     : settings.hardGate && openBlockers ? `${openBlockers} item${openBlockers === 1 ? " holds" : "s hold"} publishing; a human must clear ${openBlockers === 1 ? "it" : "them"}`
     : "";
+  // The badge and the voice step follow the save (publishOutcome in lib/gate.mjs): a refused write leaves the status as
+  // it was and says why, so the page never shows Published for an episode the browser did not keep. The refusal is said by
+  // the toast and the badge stays as it was, so it is not put in failedKeys (the NOT SAVED bar would stay up with nothing
+  // on screen left to save); a save that lands clears an earlier failure of the status.
   const doPublish = () => {
-    const s = { status: "published", publishedAt: Date.now() };
-    setEpStatus(s); saveField("status", s);
-    setVoiceStep("intro");
+    const next = { status: "published", publishedAt: Date.now() };
+    const r = saveEpisodeResult(epIdRef.current, { status: next });
+    const out = publishOutcome({ saved: r.ok, before: epStatus, next, reason: r.reason });
+    if (r.ok) track("series:status", true);
+    setEpStatus(out.status);
+    if (out.voice) setVoiceStep("intro");
+    if (out.refused) setToast(out.story ? STORY_UNSAVABLE : "Not published. " + REFUSED_SAVE);
   };
   const publish = () => {
     if (!canPublish) return;
@@ -1212,15 +1234,43 @@ export default function EpisodePage() {
     );
   }
 
-  // New episode: what this one still waits to save is saved first (beforeLeave, lib/series-doc.mjs). When that save is
-  // refused or can't be made (a draft is streaming in, the episode was removed in another tab), no episode is added and
-  // the page stays, so the text is not lost. Then the new episode is added at the end and opened.
-  const newEpisode = () => {
-    setEpMenu(false);
+  // Before the page leaves this episode on the writer's click, what it still waits to save is saved first (beforeLeave,
+  // lib/series-doc.mjs), the text and then the title. When either save is refused or can't be made (a draft is streaming
+  // in, the episode was removed in another tab), the page stays and says which, so nothing is lost. True when the page
+  // may go: nothing unsaved, or both saves landed.
+  const saveBeforeLeaving = () => {
     const leave = beforeLeave({ current: textRef.current, saved: savedText.current, streaming: !!streamRef.current }, (t) => saveField("text", t));
     if (leave.saved) savedText.current = textRef.current;
-    if (!leave.ok) { setToast(UNSAVED_LEAVE); return; }
-    if (titleRef.current !== savedTitle.current && saveField("title", titleRef.current)) savedTitle.current = titleRef.current;
+    if (!leave.ok) { setToast(UNSAVED_LEAVE); return false; }
+    if (titleRef.current !== savedTitle.current) {
+      if (!saveField("title", titleRef.current)) { setToast(UNSAVED_TITLE_LEAVE); return false; }
+      savedTitle.current = titleRef.current;
+    }
+    return true;
+  };
+  // Back, Previous, Next and the episode menu leave this episode too, so they pass the same guard first. They stay links
+  // (Enter opens them from the keyboard, and the address shows on hover); a click opening a new tab or window
+  // (Ctrl, Cmd, Shift or Alt, or not the main button) is left to the browser, since this page stays open then. The
+  // episode menu's items (role menuitem) also open on Space, as a menu item does (leaveKey); a link opens on Enter alone.
+  const goTo = (href) => {
+    setEpMenu(false);
+    if (saveBeforeLeaving()) window.location.assign(href);
+  };
+  const leaveTo = (href) => (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    goTo(href);
+  };
+  const leaveKey = (href) => (e) => {
+    if (e.key !== " " || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); // Space would scroll the page
+    goTo(href);
+  };
+  // New episode: the same guard, then the new episode is added at the end and opened (nothing is added when the guard
+  // keeps the page).
+  const newEpisode = () => {
+    setEpMenu(false);
+    if (!saveBeforeLeaving()) return;
     const r = updateSeriesDoc((d) => addEpisode(d));
     if (!r.ok) { setToast("Could not add an episode: this browser refused to save it."); return; }
     window.location.assign(`/create/episode/?n=${r.doc.episodes.length}`);
@@ -1234,7 +1284,7 @@ export default function EpisodePage() {
       <div className="cw-bg" aria-hidden="true" />
       <header className="ed-top">
         <div className="ed-top-left">
-          <a className="back-circle" href="/create/chat/" aria-label="Back to chat"><ChevronLeft /></a>
+          <a className="back-circle" href="/create/chat/" onClick={leaveTo("/create/chat/")} aria-label="Back to chat"><ChevronLeft /></a>
           <span className="ed-logo">storyline</span>
           <span className="beta">IN BETA</span>
           <span className="ed-top-tools">
@@ -1246,19 +1296,19 @@ export default function EpisodePage() {
         <div className="ed-top-mid">
           <nav className="ep-switch" aria-label="Episodes">
             {epN > 1
-              ? <a className="icon-btn" href={`/create/episode/?n=${epN - 1}`} aria-label={`Previous: episode ${epN - 1}`} title={`Episode ${epN - 1}`}><ChevronLeft /></a>
+              ? <a className="icon-btn" href={`/create/episode/?n=${epN - 1}`} onClick={leaveTo(`/create/episode/?n=${epN - 1}`)} aria-label={`Previous: episode ${epN - 1}`} title={`Episode ${epN - 1}`}><ChevronLeft /></a>
               : <span className="icon-btn off" aria-hidden="true"><ChevronLeft /></span>}
             <div className="menu-wrap">
               <button type="button" className="ep-switch-list" aria-expanded={epMenu} aria-haspopup="menu" onClick={() => setEpMenu((v) => !v)}>Episode {epN || 1} of {nav.length || 1} <ChevronDown /></button>
               {epMenu && (
                 <div className="recent-menu" role="menu">
-                  {nav.map((e) => <a key={e.id} role="menuitem" href={`/create/episode/?n=${e.n}`} aria-current={e.n === epN ? "page" : undefined}>{e.n}. {e.title || "Untitled Episode"}</a>)}
+                  {nav.map((e) => <a key={e.id} role="menuitem" href={`/create/episode/?n=${e.n}`} onClick={leaveTo(`/create/episode/?n=${e.n}`)} onKeyDown={leaveKey(`/create/episode/?n=${e.n}`)} aria-current={e.n === epN ? "page" : undefined}>{e.n}. {e.title || "Untitled Episode"}</a>)}
                   <button type="button" role="menuitem" onClick={newEpisode}>New episode</button>
                 </div>
               )}
             </div>
             {epN > 0 && epN < nav.length
-              ? <a className="icon-btn" href={`/create/episode/?n=${epN + 1}`} aria-label={`Next: episode ${epN + 1}`} title={`Episode ${epN + 1}`}><ChevronRight /></a>
+              ? <a className="icon-btn" href={`/create/episode/?n=${epN + 1}`} onClick={leaveTo(`/create/episode/?n=${epN + 1}`)} aria-label={`Next: episode ${epN + 1}`} title={`Episode ${epN + 1}`}><ChevronRight /></a>
               : <span className="icon-btn off" aria-hidden="true"><ChevronRight /></span>}
           </nav>
           <img className="ep-thumb" alt="" src="/placeholders/cover.svg" />
@@ -1270,7 +1320,7 @@ export default function EpisodePage() {
         </div>
         <div className="ed-top-right">
           {linkLive && <button type="button" className={"save-state link-state " + linkStatus} onClick={() => setAssistantOpen(true)} title="AI assistant link">{linkLabel(linkStatus)}</button>}
-          {saved && <span className={"save-state" + (saved === "NOT SAVED" ? " bad" : "")} aria-live="polite" title={saved === "NOT SAVED" ? "This browser refused to save. Copy your text, or download a backup from the dashboard, before closing this page." : undefined}>{saved}</span>}
+          {saved && <span className={"save-state" + (saved === "NOT SAVED" ? " bad" : "")} aria-live="polite" title={saved === "NOT SAVED" ? REFUSED_SAVE : undefined}>{saved}</span>}
           <div className="menu-wrap">
             <button type="button" className="icon-btn" aria-label="More" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><Kebab /></button>
             {menu && (
