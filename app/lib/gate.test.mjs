@@ -161,6 +161,8 @@ try {
     check(wordRe("Marc").test("Marc's coat") === true && wordRe("Marc").test("Jean-Marc") === true, "an apostrophe or a hyphen beside the span is a boundary, as before");
     check(wordRe("Lu").test("Lu1") === false && wordRe("Lu").test("Lu_x") === false && wordRe("Lu").test("Lu!") === true, "digits and underscores beside a span are part of the word, as with \\b");
     check(wordRe("😀").test("a 😀 b") === true && wordRe("𝒜b").test("x 𝒜b") === true && wordRe("𝒜b").test("x𝒜b") === false, "a plane-1 letter at an edge is one letter, not two halves: it needs a non-letter before it");
+    check(wordRe("“Hello”").test("x“Hello”") === true && wordRe("“Hello”").test("“Hello”x") === true && wordRe("“Hello”").test("a“Hello”b") === true, "a span that starts and ends with a quote matches glued to letters: lookarounds apply only where the span's own edge is a letter, digit or mark");
+    check(wordRe("Mr.").test("Mr.Grant") === true && wordRe("Mr.").test("xMr.") === false && wordRe("Mr.").test("Mrs.Grant") === false, "Mr. matches Mr.Grant (a period at the edge needs nothing after it), still not glued to a letter before it");
     check(wordRe("$5").test("It cost $5 today.") === true && wordRe("a+b").test("a+b") === true && wordRe("a+b").test("aab") === false, "regex characters in the span are matched as themselves under the u flag");
   }
   {
@@ -184,12 +186,15 @@ try {
   {
     const before = { status: "draft", publishedAt: null };
     const next = { status: "published", publishedAt: 1234 };
-    check(same(publishOutcome({ saved: true, before, next }), { status: next, voice: true, refused: false }), "publishOutcome: a kept save shows Published and goes on to the voice step");
-    check(same(publishOutcome({ saved: false, before, next }), { status: before, voice: false, refused: true }), "publishOutcome: a refused save leaves the status as it was, opens no voice step and says it was refused");
+    check(same(publishOutcome({ saved: true, before, next }), { status: next, voice: true, refused: false, story: false }), "publishOutcome: a kept save shows Published and goes on to the voice step");
+    check(same(publishOutcome({ saved: false, before, next }), { status: before, voice: false, refused: true, story: false }), "publishOutcome: a refused save leaves the status as it was, opens no voice step and says it was refused");
     const odd = [undefined, null, 1, "true", {}, []].filter((s) => publishOutcome({ saved: s, before, next }).status !== before);
     check(odd.length === 0, "publishOutcome fails closed: only saved === true counts as stored", show(odd));
     const again = { status: "published", publishedAt: 99 };
     check(publishOutcome({ saved: false, before: again, next }).status === again, "publishOutcome: republishing with storage refused keeps the earlier publish time, not the new one");
+    check(publishOutcome({ saved: false, before, next, reason: "refused" }).story === false && publishOutcome({ saved: false, before, next }).story === false, "publishOutcome: a write the browser refused (or no reason) blames the browser, not the stored story");
+    check(["damaged", "missing", "rejected"].every((r) => { const o = publishOutcome({ saved: false, before, next, reason: r }); return o.refused && o.story && o.status === before && !o.voice; }), "publishOutcome: a damaged or missing stored story (or an episode that is gone) refuses and says it is the story, not the browser");
+    check(publishOutcome({ saved: true, before, next, reason: "damaged" }).story === false, "publishOutcome: a kept save never reports a story problem, whatever reason came with it");
   }
 
   // ---------- what holds publishing ----------

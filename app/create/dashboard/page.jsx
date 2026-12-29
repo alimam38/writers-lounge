@@ -28,6 +28,7 @@ const Plus = () => (
 export default function Dashboard() {
   const [user, setUser] = useState(null);
   const [series, setSeries] = useState(null);
+  const [keptEpisodes, setKeptEpisodes] = useState(false); // episodes with writing are stored although there is no storyboard
   const [toast, setToast] = useState("");
   const [sherpaOpen, setSherpaOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
@@ -40,8 +41,9 @@ export default function Dashboard() {
     const ens = viewSeriesDoc();
     if (ens.damaged) setToast("Your episodes could not be read. Restore a backup to bring them back.");
     const board = loadBoard();
+    const s = summarize(ens.doc);
+    setKeptEpisodes(s.written > 0);
     if (board?.answers?.idea) {
-      const s = summarize(ens.doc);
       setSeries({
         title: titleFrom(board.answers.idea), words: s.totalWords, episodes: s.count, finished: s.finished, published: s.published,
         publishedWords: s.publishedWords, firstPublished: s.episodes[0]?.status === "published",
@@ -158,7 +160,7 @@ export default function Dashboard() {
           ) : (
             <>
               <div className="dash-empty">
-                <p>You haven&apos;t started a series yet.</p>
+                <p>{keptEpisodes ? "No storyboard yet. Your episodes are kept." : "You haven't started a series yet."}</p>
                 <a className="dash-go" href="/create/">Start your first series</a>
               </div>
               <div className="dash-series dash-backup-only">{contestCard}{backupCard}</div>

@@ -63,10 +63,15 @@ export function applyFix(text, wrong, right, all) {
 }
 
 /* What Publish shows once it has tried to store the published status. Only a save the browser kept (saved === true)
-   shows the new status and goes on to the voice step; a refused one (quota full, storage blocked, the episode gone
-   from the series) leaves the status as it was, opens nothing and says the browser refused. */
-export function publishOutcome({ saved, before, next }) {
-  return saved === true ? { status: next, voice: true, refused: false } : { status: before, voice: false, refused: true };
+   shows the new status and goes on to the voice step; a refused one leaves the status as it was, opens nothing and says
+   so. reason is what the save reported (app/store.js updateSeriesDoc, or "missing" for an episode with no id): when the
+   stored story itself could not take the change ("damaged", "missing", "rejected") the page must not blame the browser,
+   so story is true then; for a write the browser refused (quota full, storage blocked) it is false. */
+const STORY_REASONS = ["damaged", "missing", "rejected"];
+export function publishOutcome({ saved, before, next, reason }) {
+  return saved === true
+    ? { status: next, voice: true, refused: false, story: false }
+    : { status: before, voice: false, refused: true, story: STORY_REASONS.includes(reason) };
 }
 
 /* How many items hold publishing on the review shown (0 when none is). Blocking items hold the gate: tier-3 claims

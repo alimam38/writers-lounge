@@ -135,9 +135,14 @@ function saveSanction(id, v) {
    tab working on another episode keeps its work. The editor shows draft, review or published; a status the series
    map set on an episode with no text yet (planned, drafting, complete) reads as Draft and is kept until a publish or
    a clear. */
-function saveEpisode(id, patch) {
-  return !!id && updateSeriesDoc((d) => patchEpisode(d, id, patch)).ok;
+// saveEpisodeResult says why a save failed (reason: "missing" for no episode id, else what updateSeriesDoc reported:
+// "damaged", "rejected" or "refused"); saveEpisode is the yes or no.
+function saveEpisodeResult(id, patch) {
+  if (!id) return { ok: false, reason: "missing" };
+  const r = updateSeriesDoc((d) => patchEpisode(d, id, patch));
+  return { ok: r.ok, reason: r.ok ? null : r.reason || null };
 }
+const saveEpisode = (id, patch) => saveEpisodeResult(id, patch).ok;
 const EDITOR_STATUSES = ["draft", "review", "published"];
 const editorStatusOf = (s) => ({ status: s && EDITOR_STATUSES.includes(s.status) ? s.status : "draft", publishedAt: s && typeof s.publishedAt === "number" ? s.publishedAt : null });
 const navOf = (doc) => doc.episodes.map((e, i) => ({ n: i + 1, id: e.id, title: e.title }));
@@ -147,11 +152,15 @@ function storedEpisodes() {
   const r = readSeriesDoc();
   return r.ok && r.doc ? r.doc.episodes : null;
 }
-// Said when New episode would leave text this tab has not stored (a refused write, a draft streaming in, the episode
-// removed in another tab): nothing is added and the page stays.
 // A span in curly quotes for a notice, unless it already starts and ends with a quote of its own (“Hello”).
 const quoted = (s) => (/^[“"‘']/.test(s) && /[”"’']$/.test(s) ? s : `“${s}”`);
+// Said when leaving this episode (Back, Previous, Next, the episode menu, New episode) would leave text or a title this
+// tab has not stored (a refused write, a draft streaming in, the episode removed in another tab): the page stays.
 const UNSAVED_LEAVE = "This episode has unsaved text; copy it first";
+const UNSAVED_TITLE_LEAVE = "This episode's title is not saved; copy it first";
+// Said when Publish could not store the status because the stored story is damaged or the episode is not in it (not the
+// browser's refusal, which REFUSED_SAVE says).
+const STORY_UNSAVABLE = "Not published. This episode could not be saved (the stored story is damaged or missing). Download a backup from the dashboard.";
 // Said by the NOT SAVED badge, and by Publish when the browser refused to store the published status.
 const REFUSED_SAVE = "This browser refused to save. Copy your text, or download a backup from the dashboard, before closing this page.";
 
@@ -787,8 +796,8 @@ export default function EpisodePage() {
   // text would be lost with it. If the page comes back (back-forward cache), the stream's end saves the whole draft.
   useEffect(() => {
     const flush = () => {
-      if (savedText.current === null || textRef.current === savedText.current) return;
-      if (saveField("text", textRef.current)) savedText.current = textRef.current;
+      if (savedText.current === null) return;
+      if (textRef.current !== savedText.current && saveField("text", textRef.current)) savedText.current = textRef.current;
       if (titleRef.current !== savedTitle.current && saveField("title", titleRef.current)) savedTitle.current = titleRef.current;
     };
     const hidden = () => { if (document.visibilityState === "hidden") flush(); };
@@ -1008,13 +1017,17 @@ export default function EpisodePage() {
     : settings.hardGate && openBlockers ? `${openBlockers} item${openBlockers === 1 ? " holds" : "s hold"} publishing; a human must clear ${openBlockers === 1 ? "it" : "them"}`
     : "";
   // The badge and the voice step follow the save (publishOutcome in lib/gate.mjs): a refused write leaves the status as
-  // it was and says the browser refused, so the page never shows Published for an episode the browser did not keep.
+  // it was and says why, so the page never shows Published for an episode the browser did not keep. The refusal is said by
+  // the toast and the badge stays as it was, so it is not put in failedKeys (the NOT SAVED bar would stay up with nothing
+  // on screen left to save); a save that lands clears an earlier failure of the status.
   const doPublish = () => {
     const next = { status: "published", publishedAt: Date.now() };
-    const out = publishOutcome({ saved: saveField("status", next), before: epStatus, next });
+    const r = saveEpisodeResult(epIdRef.current, { status: next });
+    const out = publishOutcome({ saved: r.ok, before: epStatus, next, reason: r.reason });
+    if (r.ok) track("series:status", true);
     setEpStatus(out.status);
     if (out.voice) setVoiceStep("intro");
-    if (out.refused) setToast("Not published. " + REFUSED_SAVE);
+    if (out.refused) setToast(out.story ? STORY_UNSAVABLE : "Not published. " + REFUSED_SAVE);
   };
   const publish = () => {
     if (!canPublish) return;
@@ -1222,24 +1235,36 @@ export default function EpisodePage() {
   }
 
   // Before the page leaves this episode on the writer's click, what it still waits to save is saved first (beforeLeave,
-  // lib/series-doc.mjs). When that save is refused or can't be made (a draft is streaming in, the episode was removed in
-  // another tab), the page stays and says so, so the text is not lost. True when the page may go: nothing unsaved, or
-  // the save landed (the title is saved too).
+  // lib/series-doc.mjs), the text and then the title. When either save is refused or can't be made (a draft is streaming
+  // in, the episode was removed in another tab), the page stays and says which, so nothing is lost. True when the page
+  // may go: nothing unsaved, or both saves landed.
   const saveBeforeLeaving = () => {
     const leave = beforeLeave({ current: textRef.current, saved: savedText.current, streaming: !!streamRef.current }, (t) => saveField("text", t));
     if (leave.saved) savedText.current = textRef.current;
     if (!leave.ok) { setToast(UNSAVED_LEAVE); return false; }
-    if (titleRef.current !== savedTitle.current && saveField("title", titleRef.current)) savedTitle.current = titleRef.current;
+    if (titleRef.current !== savedTitle.current) {
+      if (!saveField("title", titleRef.current)) { setToast(UNSAVED_TITLE_LEAVE); return false; }
+      savedTitle.current = titleRef.current;
+    }
     return true;
   };
   // Back, Previous, Next and the episode menu leave this episode too, so they pass the same guard first. They stay links
   // (Enter opens them from the keyboard, and the address shows on hover); a click opening a new tab or window
-  // (Ctrl, Cmd, Shift or Alt, or not the main button) is left to the browser, since this page stays open then.
+  // (Ctrl, Cmd, Shift or Alt, or not the main button) is left to the browser, since this page stays open then. The
+  // episode menu's items (role menuitem) also open on Space, as a menu item does (leaveKey); a link opens on Enter alone.
+  const goTo = (href) => {
+    setEpMenu(false);
+    if (saveBeforeLeaving()) window.location.assign(href);
+  };
   const leaveTo = (href) => (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    setEpMenu(false);
-    if (saveBeforeLeaving()) window.location.assign(href);
+    goTo(href);
+  };
+  const leaveKey = (href) => (e) => {
+    if (e.key !== " " || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); // Space would scroll the page
+    goTo(href);
   };
   // New episode: the same guard, then the new episode is added at the end and opened (nothing is added when the guard
   // keeps the page).
@@ -1277,7 +1302,7 @@ export default function EpisodePage() {
               <button type="button" className="ep-switch-list" aria-expanded={epMenu} aria-haspopup="menu" onClick={() => setEpMenu((v) => !v)}>Episode {epN || 1} of {nav.length || 1} <ChevronDown /></button>
               {epMenu && (
                 <div className="recent-menu" role="menu">
-                  {nav.map((e) => <a key={e.id} role="menuitem" href={`/create/episode/?n=${e.n}`} onClick={leaveTo(`/create/episode/?n=${e.n}`)} aria-current={e.n === epN ? "page" : undefined}>{e.n}. {e.title || "Untitled Episode"}</a>)}
+                  {nav.map((e) => <a key={e.id} role="menuitem" href={`/create/episode/?n=${e.n}`} onClick={leaveTo(`/create/episode/?n=${e.n}`)} onKeyDown={leaveKey(`/create/episode/?n=${e.n}`)} aria-current={e.n === epN ? "page" : undefined}>{e.n}. {e.title || "Untitled Episode"}</a>)}
                   <button type="button" role="menuitem" onClick={newEpisode}>New episode</button>
                 </div>
               )}
