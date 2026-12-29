@@ -357,6 +357,7 @@ Append-only. Newest entries at the bottom.
   `command`, `args` and `startup_timeout_sec = 30`; `codex mcp add` and `codex mcp list`). Shape and commands checked
   against https://developers.openai.com/codex/mcp, fetched 2026-12-16; install lines from the `openai/codex` README.
   `codex-config.toml` parse-checked with `tomllib`. State as in the line above.
+
 ## [2026-12-29] fix | post_review names the version the reviewer read
 
 - The ChatGPT review of 2026-12-28 (finding 1) reproduced a gap: `post_review` stamped the review against whatever text
@@ -491,3 +492,43 @@ Append-only. Newest entries at the bottom.
   14 docs drift, 15 the hygiene branch, now merged) and this log (both sides kept, this branch last).
 - Gates on the rebased branch: eighteen `test:*` scripts, 1,215 checks, 0 failed (`test:mcp` 192, `test:gate` 93,
   `test:store` 70, `test:serve` 68, `test:harness` 29); `npm run lint:js` exit 0; `npm run build` exit 0.
+
+## [2026-12-14] build | Contest brief save warnings
+
+- Owner chose the next contest item after the reconnect and map work was committed at 924072c. Plan:
+  `docs/plans/2026-12-14-contest-brief-save-warnings/plan.md`. Uncommitted on `feat/ledger-reconnect-map-pace`.
+- New pure `briefWarnings(brief, today)` in `app/lib/brief-card.mjs` checks valid briefs for passed entry and word
+  dates, rules last read over 30 days ago, a chosen rubric with no items, and a pace above two episodes a day. Before
+  opening it measures from the opening day; a closed brief gets date advice rather than an impossible pace.
+- `/create/contest/` saves valid briefs with the advice below the form and says "Saved with warnings". Invalid briefs
+  still do not save; a refused browser write still says "Not saved". Clear removes the advice too. Warning styling
+  reuses the purple token. (Corrected 2026-12-29: this was not true of the tree it describes. The page imported
+  `briefWarnings` and never called it, and there was no warning style; see the entry of 2026-12-29.)
+- Gates on 2026-12-14: all sixteen `test:*` scripts, 1,095 checks, 0 failed. `test:briefcard` 74 (14 new checks),
+  `test:contest` 68, `test:schedule` 58. `npm run build` and docs-lint were not recorded. No browser rehearsal; the
+  pure rules and the static export were the verification.
+- Docs: [[contest-brief]] (the save rules), [[running]] (the page behaviour and counts), `HANDOFF.md` (the completed
+  contest item) and this plan.
+
+## [2026-12-29] build | Save-time warnings wired; publish progress over the link
+
+- Owner decisions: E1 "finish, do not park" (the two half-built features in the working tree after 924072c) and E2
+  (an episode's published words are the words it had when Publish was clicked). Branch
+  `feat/save-warnings-and-publish-progress` from 924072c, in its own worktree; the working-tree diff was applied there.
+  Plans: `docs/plans/2026-12-14-contest-brief-save-warnings/plan.md` (status corrected: the page never called the rule)
+  and `docs/plans/2026-12-29-publish-progress/plan.md`; rehearsals in `rehearsal.md` beside the second.
+- Save warnings: `/create/contest/` calls `briefWarnings` after a successful write, says "Saved with warnings" and
+  lists the advice (`.cb-warnings`, purple token); Clear and the next Save remove it.
+- Publish progress: `publishProgress` (`app/lib/brief-card.mjs`) crosses the link when it changed
+  (`progressToSend`, `progressHad`, `progressRefusal` in `app/lib/link-merge.mjs`; `remoteProgress` in
+  `app/assistant-link.js`, which was used undeclared); the connector checks it with `cleanPublishProgress`
+  (`app/lib/packet.mjs`; it was called but did not exist), serves it on GET, keeps it in history and on restore, and
+  `get_contest_brief` plans from it. The content hash adds it only when set: the working-tree version dropped the wrong
+  field and would have changed every hash on update; two hashes from 365776e are now pinned in `test:mcp`.
+- Published count: `status.publishedWords` stamped at Publish (`publishedWordsOf`, `app/lib/series-doc.mjs`; schema
+  stays 2); the card, the dashboard, the map totals and the progress use it.
+- Gates on 2026-12-29: sixteen `test:*` scripts, 1,134 checks, 0 failed (`test:mcp` 194, `test:series` 120,
+  `test:packet` 61, `test:briefcard` 80, `test:map` 58, the rest unchanged); `npm run build` exit 0; docs-lint ok.
+  Live and browser rehearsals passed (verbatim in the rehearsal record).
+- Docs: [[contest-brief]], [[0004-contest-brief-through-the-connector]] (dated update), [[running]], `mcp/README.md`,
+  `HANDOFF.md` (item 4, counts), `CLAUDE.md` and `AGENTS.md` (keys, counts), the two plans.

@@ -9,6 +9,7 @@ sources:
   - code: scripts/serve-core.mjs
   - code: scripts/harness.mjs
   - code: scripts/harness.smoke.mjs
+  - code: app/create/contest/page.jsx
   - code: app/lib/clipboard.test.mjs
   - code: app/create/map/page.jsx
   - code: app/lib/seriesmap.mjs
@@ -74,13 +75,13 @@ Plus the **test gates** that prove a change is sound.
   | `test:scaffold` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/scaffold.test.mjs` | Offline scaffold in `app/story.js` (Node 22.7 or newer). |
   | `test:eval` | `node app/lib/eval/eval.test.mjs` | Eval-scorer self-test. |
   | `test:pack` | `node app/lib/sherpa-pack.test.mjs` | Export for Sherpa pack builder checks. |
-  | `test:packet` | `node app/lib/packet.test.mjs` | Episode packet and ledger shape checks. |
+  | `test:packet` | `node app/lib/packet.test.mjs` | Episode packet, ledger shape checks and the publish progress check. |
   | `test:store` | `node app/lib/store.test.mjs` | Browser storage registry and write checks. |
   | `test:backup` | `node app/lib/backup.test.mjs` | Backup file builder, reader and restore diff checks. |
   | `test:series` | `node app/lib/series-doc.test.mjs` | Episodes document and its migration. |
   | `test:contest` | `node app/lib/contest.test.mjs` | Contest Brief defaults, validation and summary ([[contest-brief]]). |
   | `test:schedule` | `node app/lib/schedule.test.mjs` | 100K scheduler: episodes, pace, milestones, pace status ([[contest-brief]]). |
-  | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Contest brief card on the dashboard and the series map, and the contest page's form text ([[contest-brief]]). |
+  | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Contest brief card on the dashboard and the series map, the contest page's form text, save-time warnings and the publish progress ([[contest-brief]]). |
   | `test:clipboard` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/clipboard.test.mjs` | Copy path in `app/clipboard.js`: clipboard, old copy command, manual fallback. |
   | `test:prompts` | `node app/lib/prompts.test.mjs` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused ([[contest-brief]]). |
   | `test:serve` | `node scripts/serve-core.test.mjs` | The static server's rules (`scripts/serve-core.mjs`): cache and security headers, the directory redirect, the path check. |
@@ -139,8 +140,8 @@ npx next dev -p 3000
 ### Episodes
 
 A series holds many episodes. They are kept together in one browser key, `storyline-series` (schema 2:
-`{ schema, episodes: [{ id, title, text, status: { status, publishedAt }, plan, beat, arc, aiReview, createdAt,
-updatedAt }], currentEpisodeId, migratedAt }`, rules in `app/lib/series-doc.mjs`, `npm run test:series`). An episode's
+`{ schema, episodes: [{ id, title, text, status: { status, publishedAt, publishedWords? }, plan, beat, arc, aiReview,
+createdAt, updatedAt }], currentEpisodeId, migratedAt }`, rules in `app/lib/series-doc.mjs`, `npm run test:series`). An episode's
 number is its place in the list (first is Episode 1); it is never stored, so reordering renumbers.
 
 - **The first time** the updated studio opens (dashboard, editor, map or the Sherpa panel), it builds the document from
@@ -157,14 +158,19 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
 - **Save:** the editor saves only the episode that is open. Each save reads the stored document again and replaces that
   one episode, so an edit made to another episode in another tab is kept.
 - **Publish and Clear** act on the open episode only. Each episode's published status, plan and review decisions are
-  its own.
+  its own. Publish also stores the episode's words at that moment (`status.publishedWords`): the published totals
+  count those, so editing a published episode changes them only when it is published again ([[contest-brief]]).
 - **The series map** (`/create/map/`) lists every episode with **Open**, its words and status. Every episode can be
   renamed, given a beat and an arc, moved **Up** and **Down**, or removed (it asks first, and says how many words of
   text go with it). The first episode can't move up, and the last one left can't be removed. The **Contest brief**
   card sits above the map: the same `briefCard` call as the dashboard, with the saved brief, the episodes document
   and the local calendar day, so the words to go and the pace agree on both pages. It links to the contest page.
+- **Saving a brief:** `validateBrief` blocks missing or contradictory data. A valid brief still saves when
+  `briefWarnings` finds passed dates, rules last read over 30 days ago, a rubric without checklist items, or a pace
+  above two episodes a day. The note says "Saved with warnings" and the advice is listed under the form; Clear and the
+  next Save remove it.
 - **The dashboard** counts every episode: words, episodes, how many are published, and on the journey line how many are
-  finished (complete or published) and how many words are published.
+  finished (complete or published) and how many words are published (as of each Publish).
 - **STATE tab:** the episode editor's STATE tab (`app/ledger.jsx`) records character and power state
   and open threads as of an episode. They are stored in `storyline-ledger` (durable, `app/lib/store-core.mjs`).
   Complete rows sync on the connector as `ledger`. Half-typed cards stay in this browser.
@@ -378,15 +384,19 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   series-wide: a bible save or another post also asks for a fresh read. The studio's own staleness check (the
   fingerprint against the review's stamp, `app/lib/gate.mjs`) is unchanged.
 - **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
-  board, draftRequest, ledger?, contest?, currentEpisodeId }`. `contest` is the Contest Brief: checked with
-  `validateBrief` and refused whole with 400, `null` clears it ([[0004-contest-brief-through-the-connector]]). Only the episodes it carries change; an unknown id is added at the end,
+  board, draftRequest, ledger?, contest?, publishProgress?, currentEpisodeId }`. `contest` is the Contest Brief: checked with
+  `validateBrief` and refused whole with 400, `null` clears it ([[0004-contest-brief-through-the-connector]]).
+  `publishProgress` is `{ publishedWords, publishedEpisodes, startedOn }` (whole numbers, a YYYY-MM-DD day or null):
+  checked with `cleanPublishProgress` and refused whole with 400 "The publish progress was not saved. ...", `null`
+  clears it; GET always serves it (`null` when none), and `get_contest_brief` plans from it ([[contest-brief]]). Only the episodes it carries change; an unknown id is added at the end,
   or where `order` puts it. `rekey` (`{ connectorId: studioId }`) gives the provisional episode the studio's id;
   `remove` drops episodes by id (never the last one). An older studio's top-level `title` and `text` go to the current
   episode. A refused PUT (409, the version moved) answers with the whole series, so the studio can merge. A PUT over
   2 MB is refused with 413 and nothing saved.
 - **History** keeps the whole series in each of its 20 entries, so the file grows with the number of episodes (about
   12 KB per entry for every 2,000-word episode). The `hash` covers the storyboard, the bible, every episode, the
-  draft request, the ledger and the contest brief (with no brief, the hash is the one an older connector gives).
+  draft request, the ledger, the contest brief and the publish progress (each of the last two only when set, so a
+  series without them hashes as an older connector hashes it).
 - **Tests only:** the browser key `storyline-link-url` can point the studio's link at another port on this computer
   (`http://127.0.0.1:<port>/series`); anything else is ignored. The rehearsals use it to reach a connector on 4753
   without touching a running one on 4723. Leave it unset in daily use.
@@ -461,10 +471,10 @@ npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 158 checks, eval-scorer self-test
 npm run test:style    # 23 checks on the audio style gate (fake Vale and Python runner, nothing installed needed)
 npm run test:pack     # 63 checks on the Export for Sherpa pack builder
-npm run test:packet   # 55 checks on the episode packet, ledger shape, row caps, the two-tab take, the take after a ledger restore and the reconnect record
+npm run test:packet   # 61 checks on the episode packet, ledger shape, row caps, the two-tab take, the take after a ledger restore, the reconnect record and the publish progress check
 npm run test:contest  # 68 checks on the Contest Brief record, validator and the co-writer's fields
 npm run test:schedule # 58 checks on the 100K scheduler and pace status
-npm run test:briefcard # 60 checks on the Contest brief card (dashboard and series map) and the contest page's form text
+npm run test:briefcard # 80 checks on the Contest brief card (dashboard and series map), the contest page's form text, save-time warnings and the publish progress
 npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
 npm run test:prompts  # 31 checks on fillPrompt and prompts/premise.md
 npm run test:serve    # 68 checks on the static server's headers, redirect, path check and main-module check

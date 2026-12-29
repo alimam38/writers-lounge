@@ -2,15 +2,18 @@
 title: "0004: The Contest Brief crosses to the connector over the link, without its prizes"
 type: decision
 created: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-29
 sources:
+  - code: app/lib/packet.mjs
+  - code: app/lib/brief-card.mjs
+  - code: app/lib/series-doc.mjs
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
   - code: app/lib/link-merge.mjs
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: b4c8e3f
+verified_at: 547358b
 ---
 
 # 0004: The Contest Brief crosses to the connector over the link, without its prizes
@@ -24,6 +27,19 @@ Correction, 2026-12-13 (after the independent review): the Consequences bullet o
 save is kept. That is not what the rule does: the later link wins. The rule compares each browser's brief with what its
 link last had, so a brief changed in one browser while its link was off is sent when that link comes back, over a brief
 another browser saved (and sent) in the meantime. The bullet below now says so; the Decision is unchanged.
+
+Update, 2026-12-29 (owner decisions E1 "finish, do not park" and E2; plan
+`docs/plans/2026-12-29-publish-progress/plan.md`): **progress now crosses the link.** The bullet "Progress is not on
+the connector" below is superseded. The studio sends `publishProgress` (`{ publishedWords, publishedEpisodes,
+startedOn }`) as another optional top-level field; the connector checks it with `cleanPublishProgress`
+(`app/lib/packet.mjs`, 400 "The publish progress was not saved." for anything else), serves it, carries it in history
+and leaves it on restore, and `get_contest_brief` plans from it (with `progress` in the payload and no standing-start
+note). The browser is its only author: no take, an older connector is left alone, and a different aggregate from
+another browser stands until this browser's changes (`progressToSend`, `app/lib/link-merge.mjs`). **Hash rule:** the
+field is hashed only when set, so a series without progress keeps the hash it had (pinned against 365776e in
+`npm run test:mcp`). **Published count (E2):** an episode's published words are the words it had when Publish was
+clicked, stored as the optional `status.publishedWords` (schema stays 2; older episodes fall back to their words now),
+so editing a published episode does not change the count until it is published again.
 
 ## Context
 
@@ -83,7 +99,7 @@ Bad, accepted:
   brief saved on `/create/contest/` with no editor open goes across the next time one links.
 - **A restore cannot bring an older brief back** (the ledger can come back, when named: [[0005-ledger-restore-part]]): it survives in `series.bak`, the snapshots and
   the history entries only as JSON. The browser's backup holds `storyline-contest`.
-- **Progress is not on the connector.** The connector holds no publish status (it stays in the studio), so
+- **Progress is not on the connector** (superseded on 2026-12-29, see the update above). The connector holds no publish status (it stays in the studio), so
   `get_contest_brief` returns no published counts, and its schedule is worked out from a standing start (0 words, 0
   episodes) with a fixed note saying so. The owner took this over sending counts that would always read 0. The
   co-writer cannot see pace against what is published; the dashboard card is the place for that. Sending progress
