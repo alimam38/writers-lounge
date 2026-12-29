@@ -2112,9 +2112,20 @@ try {
     writeFileSync(file7, wholeText);
     const preHistory = () => readdirSync(data7).filter((n) => /^series\.pre-history-.*\.json$/.test(n));
 
+    // Files a connector that stopped mid-step left beside the lock: a lock moved aside (.stale) and a probe file, one of
+    // each older than 10 s, and a .stale one just made (another process may be checking it right now).
+    const leftOld = ["series.lock.4321-0a1b2c3d.stale", "series.lock.4321-0a1b2c3e.probe"];
+    const leftNew = "series.lock.4322-0a1b2c3f.stale";
+    const longAgo = new Date(Date.now() - 60_000);
+    for (const n of leftOld) { writeFileSync(join(data7, n), "4321 2026-12-01T00:00:00.000Z gone"); utimesSync(join(data7, n), longAgo, longAgo); }
+    writeFileSync(join(data7, leftNew), "4322 just moved aside");
+
     const A = await start7(true);
     const B = await start7(false);
     check(A.err.includes("Editor link on") && B.err.includes("Editor link on"), "scale: two connector processes run on one series folder, each with its own link", A.err + B.err);
+    check(leftOld.every((n) => !existsSync(join(data7, n))) && existsSync(join(data7, leftNew)) && /removed 2 files older than 10 s left beside the lock/.test(A.err) && leftOld.every((n) => A.err.includes(n)),
+      "scale: on start the connector removes a moved-aside lock (.stale) and a probe file older than 10 s, logs their names, and leaves a .stale file just made", JSON.stringify({ files: readdirSync(data7), err: A.err.slice(0, 600) }));
+    rmSync(join(data7, leftNew), { force: true });
 
     // Reading changes nothing on disk: the rewrite lands with the next save.
     const listed = (await A.call("list_restore_points"))?.structuredContent;
@@ -2228,6 +2239,59 @@ try {
       && reading && !reading.isError && heldAfter === heldBefore && p.status === 200,
     "scale: with the lock held over 5 s, a PUT gets 503 \"Another assistant is saving; try again.\", the co-writer's write is a plain error, list_episodes still answers, nothing is saved, and the save goes through once the lock is gone",
     JSON.stringify({ put: [busyPut.status, busyPut.body], tool: busyTool?.content, waited, same: heldAfter === heldBefore, after: p.status }));
+
+    // Another program holds series.json open without letting it be replaced (an antivirus scan, a backup or sync tool):
+    // on Windows the rename over it fails EPERM. A reader that lets go within the retries (about 1.5 s) costs only a
+    // wait; one that holds on longer gets a 503 with its sentence, a tool a plain refusal, nothing saved and no
+    // temporary file left. The reader is a PowerShell process opening the file with FileShare.Read only.
+    if (process.platform === "win32") {
+      const holdFile = (ms, path = file7) => new Promise((res, rej) => {
+        const ps = `$f=[System.IO.File]::Open($env:HOLD_FILE,'Open','Read','Read'); [Console]::Out.WriteLine('open'); [Console]::Out.Flush(); Start-Sleep -Milliseconds ${ms}; $f.Close()`;
+        const c = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { env: { ...process.env, HOLD_FILE: path }, stdio: ["ignore", "pipe", "pipe"] });
+        const done = new Promise((r) => c.on("exit", r));
+        c.on("error", rej);
+        c.stdout.on("data", (d) => { if (String(d).includes("open")) res({ done }); });
+      });
+      const tmps = () => readdirSync(data7).filter((n) => /\.tmp$/.test(n));
+      g = await A.link("GET");
+      const short = await holdFile(600);
+      const t2 = Date.now();
+      p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Saved while a reader held the file." }] });
+      const tookShort = Date.now() - t2;
+      await short.done;
+      check(p.status === 200 && read7().version === g.body.version + 1 && read7().episodes.find((e) => e.id === "ep-2").text === "Saved while a reader held the file." && tookShort >= 200 && tmps().length === 0 && !/could not replace/.test(A.err),
+        "scale: a program holding series.json open (no delete sharing) for 0.6 s while the editor saves: the rename is tried again and the save lands (200), with no temporary file left", JSON.stringify({ status: p.status, body: p.body, tookShort, tmps: tmps() }));
+
+      g = await A.link("GET");
+      const before7 = readFileSync(file7, "utf8");
+      const long = await holdFile(5000);
+      const t3 = Date.now();
+      const longPut = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Never saved past a reader." }] });
+      const tookLong = Date.now() - t3;
+      const longTool = await A.call("write_episode", { episode: "ep-1", mode: "append", text: "Never appended past a reader." }, 15000);
+      const during = readFileSync(file7, "utf8");
+      const tmpsDuring = tmps();
+      await long.done;
+      p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Saved once the reader let go." }] });
+      check(longPut.status === 503 && longPut.body?.error === "Another program is reading the story; try again." && tookLong >= 1000
+        && longTool?.isError === true && longTool.content?.[0]?.text === "Another program has the series file open, so it could not be replaced; try again in a moment. Nothing was changed."
+        && during === before7 && tmpsDuring.length === 0 && !existsSync(lock7) && /could not replace .*EPERM after 10 tries/.test(A.err) && p.status === 200,
+        "scale: a program holding series.json open for 5 s: after 10 tries the PUT gets 503 \"Another program is reading the story; try again.\", the co-writer's write a plain refusal, the file is unchanged, no temporary file or lock is left, and the save lands once it lets go",
+        JSON.stringify({ put: [longPut.status, longPut.body], tookLong, tool: longTool?.content, same: during === before7, tmpsDuring, after: p.status }));
+
+      // series.bak held open the same way: the copy is tried again, then the save goes ahead without it, and the log
+      // counts the failure.
+      const bak7 = join(data7, "series.bak");
+      const bakBefore = readFileSync(bak7, "utf8");
+      g = await A.link("GET");
+      const bakHold = await holdFile(3000, bak7);
+      p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Saved while series.bak was held." }] });
+      const bakDuring = readFileSync(bak7, "utf8");
+      await bakHold.done;
+      check(p.status === 200 && read7().episodes.find((e) => e.id === "ep-2").text === "Saved while series.bak was held." && bakDuring === bakBefore
+        && /could not copy the series to .*series\.bak \((EBUSY|EPERM|EACCES), after 10 tries\); 1 such failure since this connector started/.test(A.err),
+        "scale: series.bak held open by another program: the copy is tried 10 times, the save still lands, and the log counts the failure", JSON.stringify({ status: p.status, err: A.err.slice(-400) }));
+    } else console.log("SKIP  a program holding series.json open while the connector saves (only Windows refuses a rename over an open file)");
 
     // An older connector (from before the history as changes) saves: it puts a whole entry in front of the history,
     // so two whole entries lead. The next save here rewrites the second as a diff, with no second pre-history copy

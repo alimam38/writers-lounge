@@ -1,7 +1,7 @@
 // The history as changes (mcp/history.mjs): diff and apply, and the history kept newest whole with older entries as
 // diffs. Run: npm run test:history
 import { isDeepStrictEqual } from "node:util";
-import { same, diff, apply, encodeEntry, decodeHistory, historyEntries, needsCompaction, compactHistory, pushHistory, isDiffEntry } from "./history.mjs";
+import { same, diff, apply, encodeEntry, decodeHistory, historyEntries, needsCompaction, compactHistory, pushHistory, isDiffEntry, entryMeta } from "./history.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -176,8 +176,15 @@ const states = (() => {
     && decoded.length === 20 && decoded.every((e, i) => isDeepStrictEqual(e, full[i])),
   "compactHistory: a history of 20 whole entries becomes the newest whole and 19 diffs, and rebuilding gives back every entry exactly", show(decoded.map((e, i) => isDeepStrictEqual(e, full[i]))));
   const meta = c.history[15];
-  check(meta.version === full[15].version && meta.by === full[15].by && meta.at === full[15].at && !("episodes" in meta) && c.history.find((h) => h.version === 5)?.note === "restored from history:2",
-    "a diff entry keeps its version, by, at and note beside the diff (the list and the unchecked-edit warning read them without rebuilding)", show(Object.keys(meta)));
+  check(meta.of === full[15].version && meta.by === full[15].by && meta.at === full[15].at && !("episodes" in meta) && c.history.find((h) => h.of === 5)?.note === "restored from history:2"
+    && isDeepStrictEqual(entryMeta(meta), { version: full[15].version, at: full[15].at, by: full[15].by }) && entryMeta(c.history[0]).version === full[0].version,
+    "a diff entry keeps its version (as of), by, at and note beside its patch, and entryMeta reads them from a diff entry or a whole one without rebuilding", show(Object.keys(meta)));
+  // A connector from before this change reads only history entries with an integer version (dc7afec,
+  // listRestorePoints and sourceParts), so a diff entry must have none at the top: it is passed over, not read as an
+  // entry with no episodes and no ledger that a restore could take.
+  check(c.history.slice(1).every((h) => h.kind === "diff" && !("version" in h) && !("diff" in h) && Number.isInteger(h.of) && typeof h.base === "string" && typeof h.patch?.op === "string")
+    && c.history.filter((h) => Number.isInteger(h.version)).length === 1,
+  "a diff entry is { kind: \"diff\", of, at, by, note, base, patch } with no top-level version, so only the newest (whole) entry has one", show(Object.keys(c.history[1])));
   const again = compactHistory(c.history);
   check(!again.changed && isDeepStrictEqual(again.history, c.history), "compacting a compacted history changes nothing");
   const before = JSON.stringify(full).length;
@@ -207,7 +214,7 @@ const states = (() => {
   // A damaged diff: that entry and the diffs after it are not ok (their base is unknown), the ones before still read,
   // and a whole entry further down reads again. compactHistory keeps what it can't rebuild as it was.
   const c = compactHistory(states.slice(0, 8)).history.map((h) => ({ ...h }));
-  c[3] = { ...c[3], diff: { op: "obj", set: { episodes: { op: "arr", n: 999, p: 0, s: 0, put: [] } } } };
+  c[3] = { ...c[3], patch: { op: "obj", set: { episodes: { op: "arr", n: 999, p: 0, s: 0, put: [] } } } };
   const withWhole = [...c.slice(0, 6), states[6], encodeEntry(states[6], states[7])];
   const dec = decodeHistory(withWhole);
   const kept = compactHistory(withWhole);
@@ -216,7 +223,7 @@ const states = (() => {
   "a damaged diff: it and the diffs after it read as unreadable (not as a wrong series), entries before it and a whole one after still read, and compacting keeps the damaged ones as they were", show(dec.map((d) => d.ok)));
   const v1 = { version: 1, board: { name: "A", answers: {} } };
   check(decodeHistory([null, v1, encodeEntry(v1, { version: 0, board: { name: "B", answers: {} } })]).map((d) => d.ok).join() === "false,true,true"
-    && decodeHistory([v1, { version: 0, diff: { op: "obj" } }]).map((d) => d.ok).join() === "true,false" && historyEntries("not a list").length === 0,
+    && decodeHistory([v1, { kind: "diff", of: 0, patch: { op: "obj" } }]).map((d) => d.ok).join() === "true,false" && decodeHistory([v1, { version: 0, diff: { op: "obj" } }]).map((d) => d.ok).join() === "true,false" && historyEntries("not a list").length === 0,
   "an entry that is not an object is passed over as unreadable; a diff entry with no base is unreadable; a history that is not a list has no entries");
 }
 {
@@ -249,6 +256,30 @@ const states = (() => {
   const rebuilt = apply(JSON.parse(JSON.stringify(diff(pairs[2][0], pairs[2][1]))), pairs[2][0]);
   check(bad.length === 0 && Object.getPrototypeOf(rebuilt.rules) === Object.prototype && Object.prototype.hasOwnProperty.call(rebuilt.rules, "__proto__") && ({}).polluted === undefined,
     "keys named constructor, toString, valueOf, hasOwnProperty or __proto__ round trip as data (no key dropped, no prototype set)", show(bad));
+}
+
+{
+  // The shape this branch first wrote (version at the top, the patch under diff) is read, and compactHistory rewrites
+  // it to diff entries with no top-level version, rebuilding every entry exactly.
+  const draft = compactHistory(states.slice(0, 8)).history.map((h, i) => {
+    if (i === 0) return h;
+    const { kind: _k, of, patch, ...rest } = h;
+    return { version: of, ...rest, diff: patch };
+  });
+  const fixed = compactHistory(draft);
+  check(historyEntries(draft).every((e, i) => isDeepStrictEqual(e, states[i])) && needsCompaction(draft) && fixed.changed
+    && fixed.history.slice(1).every((h) => h.kind === "diff" && !("version" in h)) && historyEntries(fixed.history).every((e, i) => isDeepStrictEqual(e, states[i])) && !needsCompaction(fixed.history),
+  "a history in the first diff shape ({ version, base, diff }) reads, and compactHistory rewrites it to diff entries with no top-level version, every entry rebuilt exactly");
+}
+{
+  // The exactness check: a rewrite that would not rebuild every entry as it was is never used. Here the encoder drops
+  // one episode's words from the stored change; compactHistory must keep the whole history as it was.
+  const full = states.slice(0, 6);
+  const lossy = (newer, older) => encodeEntry(newer, { ...older, episodes: older.episodes.map((e, i) => (i === 0 ? { ...e, text: `${e.text} (lost)` } : e)) });
+  const r = compactHistory(full, lossy);
+  const good = compactHistory(full);
+  check(!r.changed && r.history === full && r.history.every((h) => !isDiffEntry(h)) && good.changed,
+    "compactHistory keeps every whole entry as it was when a rewritten entry would not rebuild exactly (here a lossy encoder)", show({ changed: r.changed, kinds: r.history.map((h) => (isDiffEntry(h) ? "d" : "w")).join("") }));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

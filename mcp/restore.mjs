@@ -21,7 +21,7 @@ import { parseBackup, APP as BACKUP_APP } from "../app/lib/backup.mjs";
 import { KEYS } from "../app/lib/store-core.mjs";
 import { cleanLedger, ledgerProblems, STATE_PER_EPISODE, THREADS_PER_EPISODE, STATES_MAX, THREADS_MAX } from "../app/lib/packet.mjs";
 import { BLANK_EPISODE_ID, DEFAULT_TITLE, isEpisodeId, isFlat } from "./series-file.mjs";
-import { decodeHistory } from "./history.mjs";
+import { decodeHistory, entryMeta } from "./history.mjs";
 
 export const PARTS = Object.freeze(["text", "title", "board", "bible", "plan", "episodes", "ledger"]);
 const EPISODE_FIELDS = ["text", "title", "plan"];
@@ -71,8 +71,8 @@ export function historyPoints(history) {
   return decodeHistory(list).flatMap((d, i) => {
     const raw = list[i];
     if (d.ok) return Number.isInteger(d.entry.version) ? [{ ok: true, entry: d.entry }] : [];
-    if (!isObject(raw) || !Number.isInteger(raw.version)) return [];
-    const { version, at, by, note } = raw;
+    const { version, at, by, note } = entryMeta(raw); // a diff entry keeps its version as of
+    if (!Number.isInteger(version)) return [];
     return [{ ok: false, entry: { version, at, by, note }, error: `it could not be rebuilt from the history (${d.error})` }];
   });
 }

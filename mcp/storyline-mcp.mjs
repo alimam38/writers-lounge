@@ -26,8 +26,8 @@ import { cleanLedger, cleanPublishProgress, episodePacket, ledgerProblems } from
 import { briefForCoWriter, briefSummary, isIsoDate, validateBrief } from "../app/lib/contest.mjs";
 import { planSchedule } from "../app/lib/schedule.mjs";
 import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, PRE_HISTORY_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, preMigrationName, preRecoveryName, preHistoryName, undoSentence, historyPoints, historyPoint } from "./restore.mjs";
-import { needsCompaction, compactHistory, pushHistory } from "./history.mjs";
-import { createLock, LockBusy } from "./file-lock.mjs";
+import { needsCompaction, compactHistory, pushHistory, entryMeta } from "./history.mjs";
+import { createLock, LockBusy, retryBusy, sweepLeftovers, BUSY_CODES, RETRY_TRIES } from "./file-lock.mjs";
 import { BLANK_EPISODE_ID, blankEpisode, isFlat, migrateFlat, recoverStray, normalizeSeries, currentEpisode, episodeList, pickEpisode, patchEpisode, applyLinkEpisodes, withAliases, isEpisodeId } from "./series-file.mjs";
 
 const NAME = "storyline";
@@ -48,6 +48,10 @@ const TRACE = process.env.STORYLINE_TRACE === "1";
 const LOCK = join(DATA_DIR, "series.lock");
 const lock = createLock(LOCK, { log });
 const BUSY = "Another assistant is saving; try again.";
+// The new file could not replace series.json because another program kept it open (save, below): nothing was saved.
+const READER_BUSY = "Another program is reading the story; try again.";
+const READER_BUSY_TOOL = "Another program has the series file open, so it could not be replaced; try again in a moment. Nothing was changed.";
+class FileBusy extends Error {}
 
 // ---------- the series file ----------
 // The rules for the episodes are in mcp/series-file.mjs. The series' own fields:
@@ -225,14 +229,20 @@ function quarantine(why) {
 
 // Before each save: the file as it was goes to series.bak (one rolling copy), and the first save of each day also
 // copies it to snapshots/series-YYYY-MM-DD.json (this computer's date), keeping the newest SNAPSHOTS of those.
-// A copy that fails is logged and the save goes ahead: the copies are a safety net, not a condition.
+// A copy that fails is logged and the save goes ahead: the copies are a safety net, not a condition. The copy to
+// series.bak is tried again while another program holds one of the two files open (retryBusy), and each copy that
+// still fails is counted in its log line, so a series.bak that keeps falling behind shows.
 const BAK = join(DATA_DIR, "series.bak");
 const SNAP_DIR = join(DATA_DIR, "snapshots");
 const SNAPSHOTS = 14;
 const SNAP_NAME = SNAPSHOT_NAME;
+let bakFailures = 0;
 function keepCopies() {
   if (!existsSync(FILE)) return;
-  try { copyFileSync(FILE, BAK); } catch (e) { log(`could not copy the series to ${BAK} (${(e && (e.code || e.message)) || e})`); }
+  try { retryBusy(() => copyFileSync(FILE, BAK)); } catch (e) {
+    bakFailures++;
+    log(`could not copy the series to ${BAK} (${(e && (e.code || e.message)) || e}${e && BUSY_CODES.has(e.code) ? `, after ${RETRY_TRIES} tries` : ""}); ${bakFailures} such failure${bakFailures === 1 ? "" : "s"} since this connector started, so series.bak may be older than the file before this save`);
+  }
   try {
     const d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -247,8 +257,25 @@ function keepCopies() {
 
 // The new file is written under a name of this process's own (series.json.<pid>.tmp), then renamed over series.json in
 // one step, so a reader sees the old file or the new one, never half of one, and two processes never share a temporary
-// file. The save holds the lock (a change already holds it from its read; see withSeriesLock).
+// file. The save holds the lock (a change already holds it from its read; see withSeriesLock). On Windows the rename is
+// refused (EPERM, EBUSY or EACCES) while another program has series.json open without letting it be replaced; it is
+// tried again (retryBusy, about 1.5 s in all), and if it still fails the temporary file is removed, series.json is as
+// it was, and the save fails with FileBusy (the link answers 503, a tool a plain refusal). A series.json marked
+// read-only is not busy: that fails at once, as any other error does.
 const tmpFile = () => `${FILE}.${process.pid}.tmp`;
+const readOnly = (path) => { try { return (statSync(path).mode & 0o200) === 0; } catch { return false; } };
+function replaceFile(tmp) {
+  try {
+    retryBusy(() => renameSync(tmp, FILE), { onRetry: (e) => { if (readOnly(FILE)) throw e; } });
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    if (e && BUSY_CODES.has(e.code) && !readOnly(FILE)) {
+      log(`could not replace ${FILE} (${e.code} after ${RETRY_TRIES} tries: another program has it open); nothing was saved`);
+      throw new FileBusy(READER_BUSY);
+    }
+    throw e;
+  }
+}
 function save(state) {
   if (state[UNREADABLE]) throw new Error(`${FILE} could not be read, so it was not replaced`);
   if (state[RECOVERY_BLOCKED]) throw new Error(state[RECOVERY_BLOCKED]);
@@ -263,7 +290,7 @@ function save(state) {
     keepCopies();
     const tmp = tmpFile();
     writeFileSync(tmp, JSON.stringify(state, null, 2));
-    renameSync(tmp, FILE);
+    replaceFile(tmp);
     pollCache = null; // the next poll reads the new file once
   });
 }
@@ -274,15 +301,17 @@ function save(state) {
 const withSeriesLock = (fn) => { mkdirSync(DATA_DIR, { recursive: true }); return lock.withLock(fn); };
 
 // The link's polls. The editor asks every second whether anything is new; reading and parsing a 100,000-word series
-// with its history each time is wasted work. The series last read is kept with the file's identity, size and
-// modification time; a poll reads the file again only when one of those changed (another process saved, or the file was
-// edited by hand), and otherwise answers from what it has. The identity is taken before the read, so a file replaced
-// during the read is read again at the next poll. A save by this process clears it (the next poll reads once). A
-// series that is not the file as it is (unreadable, a recovery or migration not yet saved) is never kept.
+// with its history each time is wasted work. The series last read is kept with the file's identity, size, modification
+// time and change time; a poll reads the file again only when one of those changed (another process saved, or the file
+// was edited by hand), and otherwise answers from what it has. They are read with statSync bigint (the times in
+// nanoseconds), so no part of the key is rounded through a float; the change time also moves when a file is renamed
+// over this one. The key is taken before the read, so a file replaced during the read is read again at the next poll.
+// A save by this process clears it (the next poll reads once). A series that is not the file as it is (unreadable, a
+// recovery or migration not yet saved) is never kept.
 let pollCache = null; // { key, state, hash }
 function pollState() {
   let key = null;
-  try { const st = statSync(FILE); if (st.isFile()) key = `${st.ino}:${st.size}:${st.mtimeMs}`; } catch { /* missing or unreadable: load() says which */ }
+  try { const st = statSync(FILE, { bigint: true }); if (st.isFile()) key = `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`; } catch { /* missing or unreadable: load() says which */ }
   if (key && pollCache && pollCache.key === key) return pollCache;
   const state = load();
   const entry = { key, state, hash: contentHash(state) };
@@ -324,7 +353,7 @@ const UNCHECKED = "written without a version check; the writer changed the serie
 function writerChangedSinceRead(s) {
   const since = lastReadVersion ?? -1;
   if (s.by === "writer" && s.version > since) return true;
-  return (s.history || []).some((h) => h && h.by === "writer" && typeof h.version === "number" && h.version > since);
+  return (s.history || []).map(entryMeta).some((h) => h.by === "writer" && typeof h.version === "number" && h.version > since);
 }
 
 // get_series: the series, the episode list, and one episode in full (the one named, else the current one), with its
@@ -902,6 +931,7 @@ const BUSY_TOOL = "Another assistant is saving the series; try again in a moment
 export function callTool(name, args = {}) {
   try { return WRITES.has(name) ? withSeriesLock(() => runTool(name, args)) : runTool(name, args); } catch (e) {
     if (e instanceof LockBusy) throw new ToolError(BUSY_TOOL);
+    if (e instanceof FileBusy) throw new ToolError(READER_BUSY_TOOL);
     throw e;
   }
 }
@@ -1225,6 +1255,7 @@ export function startLink(port = PORT) {
           return send(code, out);
         } catch (e) {
           if (e instanceof LockBusy) { log(`a save from the editor waited more than 5 s for another connector process and was refused (503)`); if (!res.headersSent) send(503, { error: BUSY }); return; }
+          if (e instanceof FileBusy) { if (!res.headersSent) send(503, { error: READER_BUSY }); return; }
           log("error", e.stack || e);
           if (!res.headersSent) send(500, { error: "Could not save the story." });
         }
@@ -1242,6 +1273,7 @@ export function startLink(port = PORT) {
 const isMain = !!process.argv[1] && import.meta.url.toLowerCase() === pathToFileURL(process.argv[1]).href.toLowerCase();
 if (isMain) {
   if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+  sweepLeftovers(LOCK, { log }); // a lock moved aside, or a probe file, that a stopped connector left (mcp/file-lock.mjs)
   if (process.env.STORYLINE_NO_LINK !== "1") startLink();
   startStdio();
 }

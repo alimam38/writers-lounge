@@ -18,11 +18,20 @@
 //   saved there either (each save creates a new file first), so no change can be lost to another process. A permission
 //   error on the lock file alone (the probe is created) counts as held, and the wait goes on.
 //
+// - A lock moved aside (series.lock.<pid>-<hex>.stale) or a probe file (series.lock.<pid>-<hex>.probe) is removed by
+//   the process that made it. One left behind (the process stopped between the two steps) and older than STALE_MS is
+//   removed when a connector starts (sweepLeftovers), and logged.
+//
 // The waiting is synchronous (Atomics.wait in short steps): the connector's actions are synchronous, and a wait is rare
 // and bounded by WAIT_MS.
+//
+// retryBusy is for the steps of a save that Windows can refuse for a moment while another program has the file open
+// without letting it be replaced (an antivirus scan, a backup or sync tool, an editor; reviewer's two-connector run: 1
+// of 107 saves): renaming the new file over series.json, and copying it to series.bak.
 
-import { closeSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, linkSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { basename, dirname, join } from "node:path";
 
 export const STALE_MS = 10_000;
 export const WAIT_MS = 5_000;
@@ -32,6 +41,44 @@ export class LockBusy extends Error {}
 
 const NO_FILES = new Set(["EACCES", "EPERM", "EROFS"]);
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// The errors another program holding a file open gives on Windows. RETRY_TRIES tries, the pauses between them doubling
+// from 20 ms to at most 200 ms (about 1.5 s in all).
+export const BUSY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+export const RETRY_TRIES = 10;
+const retryPause = (i) => Math.min(200, 20 * 2 ** i);
+// fn() until it does not throw one of BUSY_CODES, at most tries times; the last error is thrown. onRetry(e, i) is told
+// of each retried failure. Any other error is thrown at once.
+export function retryBusy(fn, { tries = RETRY_TRIES, onRetry = () => {} } = {}) {
+  for (let i = 0; ; i++) {
+    try { return fn(); } catch (e) {
+      if (!(e && BUSY_CODES.has(e.code)) || i >= tries - 1) throw e;
+      onRetry(e, i);
+      pause(retryPause(i));
+    }
+  }
+}
+
+// A moved-aside lock or a probe file left by a process that stopped between making it and removing it, older than
+// staleMs: removed. Returns the names removed (and logs them, once, in one line).
+export function sweepLeftovers(path, { staleMs = STALE_MS, log = () => {}, now = Date.now } = {}) {
+  const dir = dirname(path);
+  const base = `${basename(path)}.`;
+  const left = /^\d+-[0-9a-f]+\.(stale|probe)$/;
+  let names;
+  try { names = readdirSync(dir); } catch { return []; }
+  const removed = [];
+  for (const n of names) {
+    if (!n.startsWith(base) || !left.test(n.slice(base.length))) continue;
+    try {
+      if (now() - statSync(join(dir, n)).mtimeMs <= staleMs) continue;
+      rmSync(join(dir, n), { force: true });
+      removed.push(n);
+    } catch { /* gone already, or can't be removed: left for the next start */ }
+  }
+  if (removed.length) log(`removed ${removed.length} file${removed.length === 1 ? "" : "s"} older than ${Math.round(staleMs / 1000)} s left beside the lock by a connector that stopped mid-step: ${removed.join(", ")}`);
+  return removed;
+}
 
 // path: the lock file. opts: staleMs, waitMs, log (one line), now (for tests).
 export function createLock(path, { staleMs = STALE_MS, waitMs = WAIT_MS, log = () => {}, now = Date.now } = {}) {
