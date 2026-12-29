@@ -9,7 +9,7 @@ sources:
   - code: app/create/episode/page.jsx
   - code: app/lib/series-doc.mjs
   - code: app/lib/store-core.mjs
-verified_at: 365776e
+verified_at: 1f0d1d9
 ---
 
 # 0006: Two tabs of one browser merge by episode and field, and Notes by appending
