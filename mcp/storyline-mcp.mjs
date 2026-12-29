@@ -423,7 +423,7 @@ export const TOOLS = [
   {
     name: "post_review",
     title: "Post a co-writer review",
-    description: "Write your review of one episode into the series (name the episode; required when the series has more than one), so the studio's Feedback tab shows it as the real co-writer review. Use the same three tiers as review_episode. tier1 is what holds up. tier2 is corrections the writer can apply, each with the wrong text, the right text, a why and a source. tier3 is what a person must check, each with the line, a why and a source (where the concern comes from, or what to check it against): any claim, or any narrative or continuity question, you cannot ground belongs here, not in tier2. A tier2 or tier3 item without a source is refused, and so is a review where two items in one tier share an id. The studio runs the deterministic name-drift check against the writer's bible itself and shows its unresolved slips alongside your review, so you need not fold check_continuity's name corrections into the tier2 you post; spend your review on what that check cannot catch. check_continuity (with no argument it checks the writer's stored bible) is still there to see the current drift state. Every item is stored as open: you cannot mark anything fixed, kept, routed or reviewed, because only the writer clears an item, in the studio. This never changes the draft (use write_episode or replace_passage for that). Posting again replaces your earlier review.",
+    description: "Write your review of one episode into the series (name the episode; required when the series has more than one), so the studio's Feedback tab shows it as the real co-writer review. Use the same three tiers as review_episode. tier1 is what holds up. tier2 is corrections the writer can apply, each with the wrong text, the right text, a why and a source. tier3 is what a person must check, each with the line, a why and a source (where the concern comes from, or what to check it against): any claim, or any narrative or continuity question, you cannot ground belongs here, not in tier2. A tier2 or tier3 item without a source is refused, and so is a review where two items in one tier share an id. The studio runs the deterministic name-drift check against the writer's bible itself and shows its unresolved slips alongside your review, so you need not fold check_continuity's name corrections into the tier2 you post; spend your review on what that check cannot catch. check_continuity (with no argument it checks the writer's stored bible) is still there to see the current drift state. Every item is stored as open: you cannot mark anything fixed, kept, routed or reviewed, because only the writer clears an item, in the studio. This never changes the draft (use write_episode or replace_passage for that). Posting again replaces your earlier review. Pass base_version, the version get_series returned when you read the episode: the review is stamped against the text at that version, so if the series has changed since (the writer typed, or anything else was saved), nothing is posted and you are told to read it again. A post without base_version is refused.",
     inputSchema: {
       type: "object",
       properties: {
@@ -461,8 +461,9 @@ export const TOOLS = [
           additionalProperties: false,
         },
         episode: episodeArg(true),
+        base_version: { type: "integer", minimum: 0, description: "The version you read the episode at (get_series returns it as version). Required. If the series has changed since, nothing is posted: read the episode again, then post." },
       },
-      required: ["review"], additionalProperties: false,
+      required: ["review", "base_version"], additionalProperties: false,
     },
   },
   {
@@ -518,6 +519,32 @@ function checkVersion(state, args, required) {
   }
   if (args.expected_version !== state.version)
     throw new ToolError(`The story changed since version ${args.expected_version} (it is now version ${state.version}${state.by ? `, last changed by the ${state.by}` : ""}). Call get_series, then make the edit again.`);
+  lastReadVersion = state.version; // it knew the current version
+}
+// post_review's version check. The review is stamped (baseVersion, reviewedLen, reviewedHash) against a draft, and
+// that must be the draft the reviewer read, not whatever is stored when the post arrives: a review read at version 1
+// and posted at version 2 would otherwise read as current for text the reviewer never saw. So base_version, the
+// version the reviewer read, is required, and a post at any other version is refused with nothing stored. The check
+// is series-wide (any save raises the version, a bible save included, which also changes what the review checks
+// names against): it may refuse a post whose episode text did not change, never accept one whose text did. code
+// mirrors the link's statuses: 400 for a missing or malformed base_version, 409 for a version that is not current,
+// and a 409 carries the episode's current title and text. The check cannot prove the co-writer read anything: a client
+// that echoes the version without reading is not caught by any connector.
+function checkReviewVersion(state, args, ep, n) {
+  const v = args.base_version;
+  if (v == null)
+    throw new ToolError("base_version is needed: pass the version you read the episode at (get_series returns it). Nothing was posted.", { code: 400 });
+  if (!Number.isInteger(v) || v < 0)
+    throw new ToolError(`base_version must be the version number you read the episode at, a whole number (got ${JSON.stringify(v)}; get_series returns it). Nothing was posted.`, { code: 400 });
+  if (v > Number.MAX_SAFE_INTEGER)
+    throw new ToolError("base_version must be the version number you read the episode at, and this number is far too large to be one (get_series returns it). Nothing was posted.", { code: 400 });
+  if (v !== state.version) {
+    // The refusal hands the current text back, so a retry has read it (the connector cannot prove a reading, but a
+    // careful co-writer now has what it needs without another call).
+    const data = { code: 409, base_version: v, version: state.version, episode: ep.id, n, title: ep.title, text: ep.text };
+    if (v > state.version) throw new ToolError(`base_version ${v} is newer than the story (version ${state.version}). The current text is included; read it, then post with base_version ${state.version}.`, data);
+    throw new ToolError(`The series changed since you read it (version ${v} to ${state.version}). The current text is included; read it, then post with base_version ${state.version}.`, data);
+  }
   lastReadVersion = state.version; // it knew the current version
 }
 // The result of an edit made without expected_version, with the warning when the writer changed the series since the
@@ -856,6 +883,9 @@ export function callTool(name, args = {}) {
     }
     case "post_review": {
       const { ep, n: num } = episodeFor(s, args, true);
+      // Refused unless base_version is the current version, so the text stamped below (the stored text now) is the
+      // text at base_version, the one the reviewer read.
+      checkReviewVersion(s, args, ep, num);
       const aiReview = cleanReview(args.review, ep, s.version);
       const n = commit(s, changeEpisode(s, ep, { aiReview }), "assistant");
       return { version: n.version, episode: ep.id, n: num, aiReview };
@@ -891,7 +921,7 @@ const INSTRUCTIONS = [
   "Storyline holds one series the writer is working on, with one or more episodes. Always call list_episodes or get_series first, before any edit, read the episode you will change with get_series and its episode argument, pass its version as expected_version, and prefer replace_passage for small changes so the writer's own words stay intact. Name the episode (its id, or its number from 1) in every write: set_episode_title, write_episode, replace_passage, set_plan and post_review are refused when the series has more than one episode and none is named. A draft request names its episode (episodeId); write into that one. The writer sees your edits live in their editor.",
   "You are the writer's co-writer, and the studio shows your work to the writer and gates publishing on it. Draft only from the plan, the story bible and what the writer gave you. Never invent facts, names, places or history the bible does not contain; if something is missing, write around it or ask, do not fill it in. Write in the voice and tone the bible and storyboard establish. A draft is a starting point for the writer to revise, never a finished episode.",
   "In post_review, ground every tier2 correction in a concrete source (a bible entry, a spelling standard, a specific line of the draft); if you cannot ground it, it is not a tier2 correction. The studio already runs a deterministic name-drift check against the bible, so you need not hunt mechanical name slips; spend your judgment on what that check cannot see: narrative continuity, timeline, tone drift, and a claim that contradicts an earlier episode. Anything you cannot verify yourself, such as a factual claim or a continuity question you are unsure of, goes to tier3 for a human, never an invented tier2 correction. Never fabricate a correction to look thorough. Write honest tier1 strengths; if little holds up, say little. Never flatter.",
-  "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text, and re-read the draft before you post if it has changed since you read it.",
+  "Your review informs; the writer approves every change. On the fact track (the hard gate), routing a claim to you does NOT clear it; only the writer's own verification does. When you take up a claim the writer routed to you, help them verify it; never imply that reaching you has cleared it. Post every item as open. You never mark an item fixed, kept, routed or reviewed; those are the writer's decisions, made in the studio, and nothing you post is applied to the draft without the writer's click. A correction the writer applies exactly as you suggested keeps your review current; any other edit makes it stale, so suggest precise, applicable `right` text. Post a review with base_version, the version get_series returned when you read the episode you reviewed; if the series has changed since, the post is refused and nothing is stored: re-read the episode, review what is there now, then post.",
   "When draftRequest is set, that is the writer's ask: fulfil it with write_episode, then stop. Read get_series.packet first. It holds this episode's plan, the previous episode's last 150 words, character and power state as of this episode only, and threads still open. Do not use a state or a thread from a later episode. Do not invent a power, a cooldown, or a closed thread the packet does not list. Write into the episode its episodeId names, and name that episode. A full episode runs 1,500 to 1,800 words unless the request's range says otherwise, and never under 1,000. Follow the plan: its scenes in order, each beat dramatised in action and dialogue, named characters from the bible, no summary sentences of what a scene is about. Open inside the first scene, not with a preface. End on the plan's cliffhanger. Keep the storyboard's tone. Paragraphs are separated by blank lines. Do not include scene headings or beat notes in the prose. When the request's mode is scene, write only the scenes it lists, continuing from the episode text already there, and use append; the length rules apply to the whole episode, so a scene takes its share of the range.",
   "When the writer asks for premises for a contest, call get_contest_brief first (pass today, the writer's date, if you will speak about pace). Offer exactly three premise variants, each with a one-paragraph rationale against the brief's judging notes and rubric, keep every required element and avoid everything not allowed and every disqualifier, then wait for the writer's choice before writing anything: no bible, plan or episode until they choose. The brief never holds prizes; do not ask for them or guess them.",
   "Restores: offer a restore only when the writer asks for one, and never restore on your own initiative. When they ask, run list_restore_points, then restore_series with dry_run true for the point they choose, and show them the summary lines (what changes, the words, title, bible entries and plan scenes before and after). Ask the writer to type RESTORE; only after they do, call restore_series again with confirm \"RESTORE\" and the same expected_version. Then tell them the name of the pre-restore copy and the undo it returns.",

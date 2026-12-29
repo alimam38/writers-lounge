@@ -114,6 +114,7 @@ try {
     "never imply it cleared": /never imply/i,
     "other edits make the review stale": /stale/i,
     "re-read before posting": /re-read/i,
+    "post a review with the version read": /Post a review with base_version, the version get_series returned when you read/,
     "suggest precise right text": /precise/i,
   }).filter(([, rule]) => !rule.test(told)).map(([name]) => name);
   check(told.trim() !== "" && unmet.length === 0,
@@ -253,11 +254,13 @@ try {
   // numbers in the checks before this block are untouched.
   const putLink = (body) => http("PUT", "/series", { headers: { ...H, "content-type": "application/json" }, body });
   const getLink = (query = "") => http("GET", "/series" + query, { headers: H });
+  // The version now, read over the link (not get_series, so the assistant's last-read version is left as it was).
+  const at = async () => (await getLink()).body.version;
 
   const tool = list.result.tools.find((t) => t.name === "post_review");
-  check(!!tool && tool.annotations?.readOnlyHint !== true && tool.inputSchema.required?.includes("review") && tool.inputSchema.additionalProperties === false
+  check(!!tool && tool.annotations?.readOnlyHint !== true && tool.inputSchema.required?.includes("review") && tool.inputSchema.required?.includes("base_version") && tool.inputSchema.properties.base_version?.type === "integer" && tool.inputSchema.additionalProperties === false
     && ["tier1", "tier2", "tier3"].every((k) => tool.inputSchema.properties.review.properties[k]?.type === "array"),
-  "post_review is a mutating action that takes a review with the three tier lists");
+  "post_review is a mutating action that takes a review with the three tier lists and requires base_version, the version read");
 
   // The bible: the writer's canon, saved and served by the link.
   const bible = [
@@ -301,7 +304,7 @@ try {
     tier3: [{ id: "cw-open-1", line: "I knew it was coming, Theo said.", why: "Whether Theo could know this depends on events outside this episode that I can't confirm.", source: "Needs your co-writer" }],
     words: 77,
   };
-  r = await call("post_review", { review: honest });
+  r = await call("post_review", { review: honest, base_version: 8 });
   const posted = r.structuredContent?.aiReview;
   check(r.structuredContent?.version === 9 && posted?.by === "assistant" && posted.baseVersion === 8 && Math.abs(Date.now() - posted.at) < 60_000 && posted.words === 77
     && posted.tier1.length === 1 && posted.tier2.length === 1 && posted.tier3.length === 1 && posted.tier2[0].source === "Story bible: Marina Quinn" && posted.tier2[0].blocks === true,
@@ -320,7 +323,7 @@ try {
     ],
     by: "writer", at: 1, baseVersion: 0, extra: "dropped",
   };
-  r = await call("post_review", { review: sneaky });
+  r = await call("post_review", { review: sneaky, base_version: 9 });
   const postOk = !r.isError;
   h = await getLink();
   const stored = h.body.aiReview;
@@ -333,17 +336,17 @@ try {
   const bare = { id: "x", wrong: "a", right: "b", why: "A reason." };
   const refusals = [];
   for (const item of [bare, ...["", "   ", 7, null].map((source) => ({ ...bare, source }))]) {
-    const q = await call("post_review", { review: { tier2: [item] } });
+    const q = await call("post_review", { review: { tier2: [item] }, base_version: 10 });
     refusals.push(q.isError === true && /source/.test(q.content[0].text));
   }
-  const beside = await call("post_review", { review: { tier2: [{ ...bare, source: "Standard spelling" }, { id: "bad", why: "No source." }] } });
+  const beside = await call("post_review", { review: { tier2: [{ ...bare, source: "Standard spelling" }, { id: "bad", why: "No source." }] }, base_version: 10 });
   refusals.push(beside.isError === true && /tier2\[1\]/.test(beside.content[0].text));
   check(refusals.every(Boolean), "post_review refuses a tier-2 item with no source (missing, blank or not text), even beside a good one", JSON.stringify(refusals));
 
   const malformed = [{}, { review: null }, { review: "a review" }, { review: [] }, { review: {} }, { review: { words: 5 } }, { review: { tier2: "nope" } }, { review: { tier1: [], tier3: {} } }, { review: { tier3: [null] } }, { review: { tier1: ["text"] } }];
   const clear = [];
   for (const a of malformed) {
-    const q = await call("post_review", a);
+    const q = await call("post_review", { ...a, base_version: 10 });
     clear.push(q.isError === true && !/Something went wrong/.test(q.content[0].text));
   }
   check(clear.every(Boolean), "post_review answers a missing or malformed review with a clear message, not a crash", JSON.stringify(clear));
@@ -407,7 +410,7 @@ try {
   };
   h = await putLink({ base_version: 11, bible: kept });
   const canonSaved = h.status === 200 && h.body.version === 12;
-  r = await call("post_review", { review: { ...full, reviewedLen: 1, reviewedHash: 1 } });
+  r = await call("post_review", { review: { ...full, reviewedLen: 1, reviewedHash: 1 }, base_version: 12 });
   const stamp1 = r.structuredContent?.aiReview;
   r = await call("get_series");
   const gs = r.structuredContent;
@@ -423,7 +426,7 @@ try {
 
   // The fingerprint follows the draft: an added line changes it, the same draft repeats it, and a
   // same-length edit (a typo fix) still changes it, which the length alone would miss.
-  const post = async () => (await call("post_review", { review: full })).structuredContent.aiReview;
+  const post = async () => (await call("post_review", { review: full, base_version: await at() })).structuredContent.aiReview;
   await call("write_episode", { text: "A new line.", mode: "append" });
   const afterAppend = await post();
   const again = await post();
@@ -451,25 +454,25 @@ try {
   const beforeRefusals = (await getLink()).body;
   const named = [];
   for (const [tier, field] of [["tier1", "id"], ["tier2", "id"], ["tier3", "id"], ["tier1", "label"], ["tier1", "why"], ["tier2", "why"], ["tier3", "line"], ["tier3", "why"]]) {
-    const q = await call("post_review", { review: withoutField(tier, field) });
+    const q = await call("post_review", { review: withoutField(tier, field), base_version: await at() });
     named.push(q.isError === true && q.content[0].text.includes(`${tier}[0].${field}`));
   }
   for (const [tier, field, value] of [["tier2", "id", 5], ["tier1", "id", ""], ["tier3", "id", "   "], ["tier1", "label", 7], ["tier3", "line", null], ["tier2", "why", ""]]) {
-    const q = await call("post_review", { review: withField(tier, field, value) });
+    const q = await call("post_review", { review: withField(tier, field, value), base_version: await at() });
     named.push(q.isError === true && q.content[0].text.includes(`${tier}[0].${field}`));
   }
   check(named.every(Boolean), "post_review refuses an item with no id, a tier-1 item with no label or why, a tier-2 item with no why, a tier-3 item with no line or why (or one blank or not text), naming the tier and field", JSON.stringify(named));
 
   // Refusals store nothing, and a fully formed review still goes through (tier-1 items too, stored open).
   const afterRefusals = (await getLink()).body;
-  r = await call("post_review", { review: full });
+  r = await call("post_review", { review: full, base_version: await at() });
   h = await getLink();
   check(afterRefusals.version === beforeRefusals.version && isDeepStrictEqual(afterRefusals.aiReview, beforeRefusals.aiReview)
     && !r.isError && r.structuredContent.version === beforeRefusals.version + 1 && h.body.aiReview.tier1[0].id === "g1" && h.body.aiReview.tier1[0].status === "open" && h.body.aiReview.tier3[0].line === full.tier3[0].line,
   "refused items store nothing (same version, same review), and a fully formed review still stores", JSON.stringify(r).slice(0, 200));
 
   // The refusal lists every problem at once, so the review can be fixed in one pass.
-  r = await call("post_review", { review: { tier1: [{ id: "a", why: "A reason." }], tier2: [{ id: "b", why: "A reason." }], tier3: [{ why: "A reason." }] } });
+  r = await call("post_review", { review: { tier1: [{ id: "a", why: "A reason." }], tier2: [{ id: "b", why: "A reason." }], tier3: [{ why: "A reason." }] }, base_version: await at() });
   const listed = r.isError ? r.content[0].text : "";
   check(["tier1[0].label", "tier2[0].source", "tier3[0].id", "tier3[0].line"].every((p) => listed.includes(p)), "post_review names every problem in one refusal, so a review can be fixed in one pass", listed);
 
@@ -505,13 +508,13 @@ try {
   const beforeTier3 = (await getLink()).body;
   const refusedTier3 = [];
   for (const review of [tier3Item({}), tier3Item({ source: "" }), tier3Item({ source: "   " }), tier3Item({ source: 7 }), tier3Item({ source: null })]) {
-    const q = await call("post_review", { review });
+    const q = await call("post_review", { review, base_version: await at() });
     refusedTier3.push(q.isError === true && q.content[0].text.includes("tier3[0].source"));
   }
   const afterTier3 = (await getLink()).body;
   check(refusedTier3.every(Boolean) && afterTier3.version === beforeTier3.version && isDeepStrictEqual(afterTier3.aiReview, beforeTier3.aiReview),
     "post_review refuses a tier-3 item with no source (missing, blank or not text), naming tier3 and source, and stores nothing", JSON.stringify(refusedTier3));
-  r = await call("post_review", { review: tier3Item({ source: "Episode 3, which I can't see" }) });
+  r = await call("post_review", { review: tier3Item({ source: "Episode 3, which I can't see" }), base_version: await at() });
   h = await getLink();
   check(!r.isError && h.body.version === beforeTier3.version + 1 && h.body.aiReview.tier3[0].source === "Episode 3, which I can't see" && h.body.aiReview.tier3[0].status === "open",
     "a tier-3 item with a source stores fine, and still reads open", JSON.stringify(r).slice(0, 200));
@@ -523,19 +526,68 @@ try {
   const beforeDupes = (await getLink()).body;
   const dupes = [];
   for (const [tier, make] of [["tier1", tier1Item], ["tier2", tier2Item], ["tier3", tier3Made]]) {
-    const q = await call("post_review", { review: { [tier]: [make("dup"), make("other"), make("dup")] } });
+    const q = await call("post_review", { review: { [tier]: [make("dup"), make("other"), make("dup")] }, base_version: await at() });
     dupes.push(q.isError === true && q.content[0].text.includes(`${tier}[2].id "dup" repeats ${tier}[0]`));
   }
-  const alongside = await call("post_review", { review: { tier2: [tier2Item("d"), { id: "d", why: "A reason." }] } });
+  const alongside = await call("post_review", { review: { tier2: [tier2Item("d"), { id: "d", why: "A reason." }] }, base_version: await at() });
   const alongsideText = alongside.isError ? alongside.content[0].text : "";
   const afterDupes = (await getLink()).body;
   check(dupes.every(Boolean) && alongsideText.includes('tier2[1].id "d" repeats tier2[0]') && alongsideText.includes("tier2[1].source")
     && afterDupes.version === beforeDupes.version && isDeepStrictEqual(afterDupes.aiReview, beforeDupes.aiReview),
   "post_review refuses a repeated id within a tier (tier 1, 2 and 3), naming the tier and id, in the same refusal as any other problem, and stores nothing", JSON.stringify({ dupes, alongsideText }));
-  r = await call("post_review", { review: { tier1: [tier1Item("x")], tier2: [tier2Item("x")], tier3: [tier3Made("x")] } });
+  r = await call("post_review", { review: { tier1: [tier1Item("x")], tier2: [tier2Item("x")], tier3: [tier3Made("x")] }, base_version: await at() });
   h = await getLink();
   check(!r.isError && ["tier1", "tier2", "tier3"].every((t) => h.body.aiReview[t][0].id === "x") && h.body.version === beforeDupes.version + 1,
     "the same id in different tiers is allowed, and a clean review still stores", JSON.stringify(r).slice(0, 200));
+
+  // ---- post_review names the version the reviewer read (ChatGPT review, 2026-12-28) ----
+  // A review read at one version and posted after the writer changed the text used to be stamped against text the
+  // reviewer never saw, so the studio showed it as current. Now the post carries base_version, and any other version
+  // than the current one is refused with nothing stored.
+  const readAt = (await call("get_series")).structuredContent; // the reviewer reads the episode here
+  const prepared = { tier1: [tier1Item("v-1")], tier2: [tier2Item("v-2")] };
+  h = await putLink({ base_version: readAt.version, text: readAt.episode.text + "\n\nShe leaves." }); // the writer types meanwhile
+  const writerEdited = h.status === 200 && h.body.version === readAt.version + 1;
+  const bytesBeforeStale = readFileSync(seriesFile, "utf8");
+  r = await call("post_review", { review: prepared, base_version: readAt.version });
+  const staleWant = `The series changed since you read it (version ${readAt.version} to ${readAt.version + 1}). The current text is included; read it, then post with base_version ${readAt.version + 1}.`;
+  check(writerEdited && r.isError === true && r.content[0].text === staleWant && r.structuredContent?.code === 409
+    && r.structuredContent.base_version === readAt.version && r.structuredContent.version === readAt.version + 1 && readFileSync(seriesFile, "utf8") === bytesBeforeStale,
+  "post_review with an older base_version (read at v, the writer typed, v+1 now) is refused (409) with the plain sentence, and nothing is stored: the series file is byte for byte the same", JSON.stringify(r).slice(0, 300));
+
+  const nowText = (await call("get_series")).structuredContent.episode;
+  check(r.structuredContent?.text === nowText.text && r.structuredContent.text.endsWith("She leaves.") && r.structuredContent.title === nowText.title && r.structuredContent.episode === nowText.id && r.structuredContent.n === nowText.n,
+    "the 409 payload carries the episode's current text (the writer's sentence included) and title, so a retry has read them", JSON.stringify(r.structuredContent).slice(0, 300));
+
+  const ahead = await call("post_review", { review: prepared, base_version: readAt.version + 5 });
+  check(ahead.isError === true && ahead.structuredContent?.code === 409 && /base_version \d+ is newer than the story/.test(ahead.content[0].text) && readFileSync(seriesFile, "utf8") === bytesBeforeStale,
+    "post_review with a base_version newer than the story is refused (409), and nothing is stored", JSON.stringify(ahead).slice(0, 300));
+
+  const missing = [];
+  for (const extra of [{}, { base_version: null }, { base_version: "3" }, { base_version: 1.5 }, { base_version: -1 }, { base_version: 1e300 }]) {
+    const q = await call("post_review", { review: prepared, ...extra });
+    missing.push(q.isError === true && q.structuredContent?.code === 400 && /^base_version (is needed|must be)/.test(q.content[0].text) && /Nothing was posted\.$/.test(q.content[0].text)
+      && !/story is at version|"version"/.test(q.content[0].text + JSON.stringify(q.structuredContent)));
+  }
+  check(missing.every(Boolean) && readFileSync(seriesFile, "utf8") === bytesBeforeStale,
+    "post_review without base_version (left out, null, text, a fraction, below zero, 1e300) is refused (400) with a sentence naming base_version, without the current version number, and nothing is stored", JSON.stringify(missing));
+
+  // Read again, then post: accepted, and stamped from the text the reviewer read, the writer's sentence included.
+  const reread = (await call("get_series")).structuredContent;
+  r = await call("post_review", { review: prepared, base_version: reread.version });
+  const fresh = r.structuredContent?.aiReview;
+  check(!r.isError && reread.episode.text.endsWith("She leaves.") && r.structuredContent.version === reread.version + 1 && fresh.baseVersion === reread.version
+    && fresh.reviewedLen === reread.episode.text.length && fresh.reviewedHash === fnv1a(reread.episode.text) && isDeepStrictEqual((await getLink()).body.aiReview, fresh),
+  "post_review at the version read (the current one) is accepted, stamped with that version and that text's length and fingerprint", JSON.stringify(fresh).slice(0, 300));
+
+  // Two reviewers read the same version: the first post raises the version, so the second is refused and must read
+  // again (the check is series-wide, so a post counts as a change: conservative, never stamping unread text).
+  const shared = await at();
+  const first = await call("post_review", { review: prepared, base_version: shared });
+  const second = await call("post_review", { review: prepared, base_version: shared });
+  const third = await call("post_review", { review: prepared, base_version: await at() });
+  check(!first.isError && second.isError === true && second.structuredContent?.code === 409 && !third.isError,
+    "two reviewers who read the same version: the first post is accepted, the second is refused (409) until it reads again, then accepted", JSON.stringify([first.isError, second.isError, third.isError]));
 
   // ---- Drafting: the plan and the draft request ----
   // A series file saved before these existed has neither field: get_series and the link read both as null.
@@ -1308,7 +1360,7 @@ try {
     const v9 = read3().version;
     const bytes9 = raw3();
     const refusals = [];
-    for (const [name, args] of [["set_episode_title", { title: "X" }], ["write_episode", { text: "More.", mode: "append" }], ["replace_passage", { find: "Gamma", replace: "Delta" }], ["set_plan", { plan: planP, expected_version: v9 }], ["post_review", { review: { tier1: [{ id: "a", label: "L", why: "W" }] } }]]) {
+    for (const [name, args] of [["set_episode_title", { title: "X" }], ["write_episode", { text: "More.", mode: "append" }], ["replace_passage", { find: "Gamma", replace: "Delta" }], ["set_plan", { plan: planP, expected_version: v9 }], ["post_review", { review: { tier1: [{ id: "a", label: "L", why: "W" }] }, base_version: v9 }]]) {
       const q = await call3(name, args);
       refusals.push(q?.isError === true && /Name the episode to change with episode/.test(q.content[0].text) && /1\. "Pilot" \(id ep-A, 7 words, current\); 2\. "Second" \(id ep-B/.test(q.content[0].text)
         && q.structuredContent?.episodes?.length === 3);
@@ -1342,7 +1394,7 @@ try {
     "review_episode, check_continuity, plan_vertical_cut and get_series read the episode named, and the current one when none is", JSON.stringify({ rv2: rv2?.episode, cc2: cc2?.episode, pv3: pv3?.episode, cur: rvCur?.episode, gs2: gs2?.episode?.id }));
     const planB = { ...planP, idea: { ...planP.idea, title: "Episode Two Plan" } };
     const sp = await call3("set_plan", { plan: planB, episode: "ep-B", expected_version: a12.version });
-    const pr = await call3("post_review", { review: { tier1: [{ id: "h1", label: "Holds", why: "A reason." }] }, episode: 3 });
+    const pr = await call3("post_review", { review: { tier1: [{ id: "h1", label: "Holds", why: "A reason." }] }, episode: 3, base_version: read3().version });
     const a14 = read3();
     const gsC = (await call3("get_series", { episode: "ep-C" }))?.structuredContent;
     check(!sp?.isError && ep3(a14, "ep-B").plan.idea.title === "Episode Two Plan" && isDeepStrictEqual(ep3(a14, "ep-A").plan, planP) && ep3(a14, "ep-C").plan === null
