@@ -1,9 +1,10 @@
 // Restoring the connector's series from a restore point: the rules, with no file access. Pure, so mcp/test.mjs tests
 // every function directly; mcp/storyline-mcp.mjs reads the files and writes the result.
 //
-// A restore point is a series as it was: series.bak, a daily snapshot, an entry of the current file's history, a
-// series.pre-restore-<time>.json a restore wrote, a series.pre-migration-<time>.json, a
-// series.pre-recovery-<time>.json, a quarantined series.corrupt-<time>.json, or any file the writer names (a connector
+// A restore point is a series as it was: series.bak, a daily snapshot, an entry of the current file's history (rebuilt
+// from the newest entry through the diffs between: historyPoints, mcp/history.mjs), a series.pre-restore-<time>.json a
+// restore wrote, a series.pre-migration-<time>.json, a series.pre-recovery-<time>.json, a
+// series.pre-history-<time>.json, a quarantined series.corrupt-<time>.json, or any file the writer names (a connector
 // series file, or a studio browser backup, schema 1 or 2 of app/lib/backup.mjs). Files and history entries saved
 // before episodes (flat: text and title at the top) are read as one episode, with the id of the series' first episode
 // (the older link synced episode 1 by place).
@@ -20,6 +21,7 @@ import { parseBackup, APP as BACKUP_APP } from "../app/lib/backup.mjs";
 import { KEYS } from "../app/lib/store-core.mjs";
 import { cleanLedger, ledgerProblems, STATE_PER_EPISODE, THREADS_PER_EPISODE, STATES_MAX, THREADS_MAX } from "../app/lib/packet.mjs";
 import { BLANK_EPISODE_ID, DEFAULT_TITLE, isEpisodeId, isFlat } from "./series-file.mjs";
+import { decodeHistory } from "./history.mjs";
 
 export const PARTS = Object.freeze(["text", "title", "board", "bible", "plan", "episodes", "ledger"]);
 const EPISODE_FIELDS = ["text", "title", "plan"];
@@ -47,6 +49,7 @@ export const SNAPSHOT_NAME = /^series-(\d{4}-\d{2}-\d{2})\.json$/;
 export const PRE_RESTORE_NAME = /^series\.pre-restore-([0-9A-Za-z.\-]+)\.json$/;
 export const PRE_MIGRATION_NAME = /^series\.pre-migration-([0-9A-Za-z.\-]+)\.json$/;
 export const PRE_RECOVERY_NAME = /^series\.pre-recovery-([0-9A-Za-z.\-]+)\.json$/;
+export const PRE_HISTORY_NAME = /^series\.pre-history-([0-9A-Za-z.\-]+)\.json$/;
 export const CORRUPT_NAME = /^series\.corrupt-[0-9A-Za-z.\-]+\.json$/;
 const STAMP = /^[0-9A-Za-z.\-]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,6 +59,28 @@ export const preRestoreStamp = (date = new Date()) => date.toISOString().replace
 export const preRestoreName = (stamp) => `series.pre-restore-${stamp}.json`;
 export const preMigrationName = (stamp) => `series.pre-migration-${stamp}.json`;
 export const preRecoveryName = (stamp) => `series.pre-recovery-${stamp}.json`;
+export const preHistoryName = (stamp) => `series.pre-history-${stamp}.json`;
+
+// The series' history as restore points. The newest entry is whole and every older one is stored as a diff against the
+// one just newer (mcp/history.mjs, docs/decisions/0008-history-as-changes.md), so a point is rebuilt by applying the
+// diffs from the newest down to it. historyPoints: every entry with a version, in order, as { ok: true, entry } (the
+// entry whole) or { ok: false, entry: { version, at, by, note }, error } when it can't be rebuilt. historyPoint: the one
+// with that version, or { ok: false, missing: true, have } when there is none.
+export function historyPoints(history) {
+  const list = Array.isArray(history) ? history : [];
+  return decodeHistory(list).flatMap((d, i) => {
+    const raw = list[i];
+    if (d.ok) return Number.isInteger(d.entry.version) ? [{ ok: true, entry: d.entry }] : [];
+    if (!isObject(raw) || !Number.isInteger(raw.version)) return [];
+    const { version, at, by, note } = raw;
+    return [{ ok: false, entry: { version, at, by, note }, error: `it could not be rebuilt from the history (${d.error})` }];
+  });
+}
+export function historyPoint(history, version) {
+  const points = historyPoints(history);
+  const p = points.find((x) => x.entry.version === version);
+  return p || { ok: false, missing: true, have: points.map((x) => x.entry.version) };
+}
 // parts: the parts the restore named (null for the default parts). A restore that named parts is undone with the same
 // parts, so the sentence says them; without them the undo would restore the defaults (text, title, board, bible, plan).
 export const undoSentence = (stamp, parts = null) => `The writer can undo this with restore_series source=pre-restore:${stamp}${Array.isArray(parts) && parts.length ? ` parts=${JSON.stringify(parts)}` : ""}.`;
