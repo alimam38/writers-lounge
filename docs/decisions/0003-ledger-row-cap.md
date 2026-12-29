@@ -9,7 +9,7 @@ sources:
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
   - code: app/create/episode/page.jsx
-verified_at: ec97a1f
+verified_at: b4c8e3f
 ---
 
 # 0003: The episode ledger has a row cap per episode and a stop for the series

@@ -61,7 +61,7 @@ docs/
 ```yaml
 ---
 title: Page title
-type: concept | architecture | subsystem | decision | reference | operation | history
+type: concept | architecture | subsystem | decision | reference | operation | history | handoff
 created: YYYY-MM-DD
 updated: YYYY-MM-DD          # the day the body actually changed
 sources:

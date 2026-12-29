@@ -6,6 +6,10 @@ updated: 2026-12-29
 sources:
   - code: package.json
   - code: next.config.mjs
+  - code: .github/workflows/checks.yml
+  - code: eslint.config.mjs
+  - code: scripts/serve-core.mjs
+  - code: scripts/harness.mjs
   - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
   - code: mcp/series-file.mjs
@@ -23,7 +27,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: ae52f8f
+verified_at: 137ef40
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -58,18 +62,18 @@ manuscript folder exists, so the rules still have not been run on a real episode
 
 ### Recommendations, status
 
-| # | Recommendation | Status at e0d698e |
+| # | Recommendation | Status (at e0d698e, brought up to date on 29 December) |
 |---|---|---|
-| 1 | GitHub Actions workflow on every PR | Done in PR #24 (`.github/workflows/checks.yml`: every `test:*` script on Node 22, the build, an advisory docs-lint, the em dash diff check); stays pending on `main` until PR #24 merges |
-| 2 | PR template | Done in PR #24 (`.github/pull_request_template.md`); not on `main` until PR #24 merges |
+| 1 | GitHub Actions workflow on every PR | Done in PR #24, merged (abf331a): `.github/workflows/checks.yml` runs every `test:*` script on Node 22, the build, docs-lint and the em dash diff check. Branch `chore/hygiene-and-gates` (not merged) adds a blocking `lint:js` step, builds before the tests, installs Chromium for `test:harness` and makes docs-lint blocking |
+| 2 | PR template | Done in PR #24, merged (abf331a): `.github/pull_request_template.md` |
 | 3 | Clean the docs-lint problems | Done in PR #18: docs-lint now reports 0 problems, 0 stale, a handful of unverified pages (weak-verification notes, not failures) (see "docs-lint" under quality gates below). It had been 12 problems on six pages |
 | 4 | Stable migration id | Open |
 | 5 | Connector-side reorder tool | Open |
 | 6 | History stored as differences | Open |
-| 7 | Browser rehearsal script in `scripts/` | Open |
-| 8 | Contest brief and scheduler modules | Step 1 done in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`); the Brief card and the contest page done in PR #21 (`app/lib/brief-card.mjs`); the connector tool and prompts are next |
+| 7 | Browser rehearsal script in `scripts/` | On branch `chore/hygiene-and-gates` (not merged): `scripts/harness.mjs` and `scripts/harness.smoke.mjs`, `npm run test:harness` |
+| 8 | Contest brief and scheduler modules | Step 1 done in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`); the Brief card and the contest page done in PR #21 (`app/lib/brief-card.mjs`); the connector tool and prompts done in PR #27; the pace card on the series map done in PR #29 |
 
-Until PR #24 merges, 1 and 2 are not on `main`, so "No CI" in the snapshot below still holds on `main`; the workflow runs on PR #24 itself.
+PR #24 merged on 14 December, so "No CI" in the snapshot below no longer holds: the Checks workflow runs on every PR and every push to `main`.
 
 ### New facts
 
@@ -111,7 +115,7 @@ or absent restores an empty ledger (a series that never had one is keyless in ev
 backup are left out and counted instead of refusing the part. `test:mcp` 172, `test:packet` 52; with `test:clipboard`
 (PR #25), fifteen suites, 1013 checks.
 
-Then, on branch `feat/contest-brief-connector` (a1a62b4 to 6516812, not yet merged): the connector's fifteenth tool,
+Then, on branch `feat/contest-brief-connector` (a1a62b4 to 6516812, merged as PR #27): the connector's fifteenth tool,
 `get_contest_brief` (no published counts: the connector holds no publish status), and the `contest` field over the link ([[0004-contest-brief-through-the-connector]]); a sixteenth
 suite, `test:prompts` (31). `test:mcp` 186 (172 on `main` with the ledger restore part), `test:series` 103, `test:contest` 68; the others unchanged. Sixteen suites, 1,078 checks. After the
 branch's independent review (6516812): `test:series` 103, for the two link fixes recorded in 0004's Consequences.
@@ -120,6 +124,12 @@ That branch merged as PR #27 (365776e). Then PR #29 (code at 924072c): the STATE
 reconnect for a missing open episode, as the brief's does, and the series map shows the Contest brief card
 (`ledgerHadOnConnect`, `app/lib/packet.mjs`; plan `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`).
 `test:packet` 55; sixteen suites, 1,081 checks.
+
+On branch `chore/hygiene-and-gates` (not merged, based on `main` at 3b4dde7, after PRs #28 and #29): a minimal ESLint gate (`npm run lint:js`,
+`eslint.config.mjs`: `no-undef` and `no-unused-vars` only), the static server's headers and directory redirect as pure
+rules (`scripts/serve-core.mjs`, `npm run test:serve`, 68), and the browser harness (`npm run test:harness`, 29: the
+server's headers, then headless Chrome on the home page, the dashboard, the contest page and the editor). Eighteen
+suites, 1,184 checks. `engines` asks for Node `>=22.13`. See [[running]], section 4.
 
 ## 7 December snapshot (state at 50dfd6c)
 

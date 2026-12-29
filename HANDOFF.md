@@ -1,6 +1,6 @@
 # Writer's Lounge: handoff
 
-Updated 29 December 2026, on branch `fix/post-review-version-check` from `main` at 3b4dde7 (the connector paragraph and the `test:mcp` count; the rest as main's last handoff update). It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
+Updated 29 December 2026, from `main` at ea21518 (PR #30 merged), plus branch `chore/hygiene-and-gates` (not merged: the gates, the server headers, the browser harness and the review handoffs; open item 14). It says where the project stands, how to run it, where things live and what is open. If this and the code disagree, the code wins; fix this file.
 
 ## What the product is today
 
@@ -24,7 +24,7 @@ Updated 29 December 2026, on branch `fix/post-review-version-check` from `main` 
 
 ## How to run it
 
-Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
+Run from the project root in a terminal. Node.js 22.13 or newer (`node --version`; `package.json` `engines` on branch `chore/hygiene-and-gates`). The connector alone runs on Node 20.
 
 | Command | What it does |
 |---|---|
@@ -34,6 +34,7 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `npm start` | Same server; on a host that sets PORT it binds that port (used by hosting) |
 | `npm run mcp` | Starts the connector by hand (Claude normally starts it) |
 | `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
+| `npm run lint:js` | Code lint: no undefined names, no unused variables (`eslint.config.mjs`); blocking in CI (branch `chore/hygiene-and-gates`) |
 | `test:mcp` | Connector, episodes, restore, the ledger and the contest brief: 192 checks (191 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
 | `test:gate` | Publish-gate rules: 64 |
 | `test:map` | Series map rules: 56 |
@@ -50,10 +51,12 @@ Run from the project root in a terminal. Node.js 20 or newer (`node --version`).
 | `test:briefcard` | Contest brief card on the dashboard and the series map, and the contest page's form text: 60 |
 | `test:clipboard` | Copy path (`copyText`): clipboard, old copy command, manual fallback, focus return: 14 |
 | `test:prompts` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused: 31 |
+| `test:serve` | Static server rules: cache and security headers, the directory redirect, the path check, the main-module check: 68 (branch `chore/hygiene-and-gates`) |
+| `test:harness` | Browser smoke: the server's headers, then headless Chrome on the home page, dashboard, contest page and editor with a throwaway connector: 29; needs `npm run build` first; SKIP without a browser on your computer, a failure on CI (branch `chore/hygiene-and-gates`) |
 
 Run the tests as `npm run test:<name>`. Every `test:*` script in `package.json` is a gate (today sixteen); the counts above are from the 2026-12-29 run on branch `fix/post-review-version-check` rebased onto `main` at 3b4dde7 (sixteen suites, 1,087 checks; `main` at 3b4dde7 had 1,081, with `test:mcp` 186). Full process sheet: `docs/operations/running.md`. Plan: `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`.
 
-On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #24) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
+On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #24) runs `npm ci`, every `test:*` script, `npm run build`, an advisory docs-lint and the em dash diff check on every PR, on Node 22. On branch `chore/hygiene-and-gates` it also runs `npm run lint:js`, builds before the tests, installs Chromium for `test:harness`, and docs-lint blocks. It does not replace quoting your own gate output in the PR (`CONTRIBUTING.md`, rule 5).
 
 ## Where things live
 
@@ -67,7 +70,7 @@ On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #
 
 ## GitHub flow
 
-`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. PRs 1 to 21 are merged (#19 closed, superseded by #21):
+`origin` is https://github.com/alimam38/writers-lounge.git. `main` changes only through a pull request (PR): make a branch, commit, push, open the PR, have it checked (tests, build, an independent review), then merge with a merge commit. Pushing does not deploy anything. Commits and merges happen when the owner asks. PRs 1 to 29 are merged (#19 closed, superseded by #21):
 
 1. #1 (12 Nov): the studio, the co-writer layer, governance rules and the eval harness
 2. #2 (14 Nov): eval model-capture tool and the docs wiki
@@ -96,6 +99,8 @@ On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #
 25. #25 (14 Dec): the shared clipboard copy path and its fallback dialog
 26. #26 (14 Dec): the ledger as a named restore part (decision record 0005)
 27. #27 (14 Dec): the Contest Brief through the connector (decision record 0004)
+28. #28 (29 Dec, opened 16 Dec): connector guide for Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI, with ready-to-copy config files
+29. #29 (29 Dec): the STATE ledger's link record survives a reconnect; the Contest brief card on the series map
 
 ## Deliberately out
 
@@ -111,13 +116,14 @@ On GitHub: the `Checks` workflow (`.github/workflows/checks.yml`, merged in PR #
 3. **Vale prose rules** (`.vale.ini`, `styles/StorylineAudio/`, merged in PR #11): an editorial lint for `episodes/` and `drafts/`, not part of the browser publish gate. Vale 3.30.0 is installed. `RecapOpening.yml` mirrors the `RECAP` list in `app/lib/serial.mjs`; change both together.
 4. **Contest pipeline** (brief schema, scheduler, pace card; roadmap `C:\Users\alima\tasks\writers-lounge-studio\ecosystem\contest-to-100k-plan.md`, outside this repo): step 1 modules merged in PR #16 (`app/lib/contest.mjs`, `app/lib/schedule.mjs`, `npm run test:contest`, `npm run test:schedule`; page `docs/concepts/contest-brief.md`); the Brief card, the `/create/contest/` page and the `storyline-contest` key are merged in PR #21 (`app/lib/brief-card.mjs`, `npm run test:briefcard`; plan `docs/plans/2026-12-13-contest-brief-card/plan.md`). Step 2 is merged in PR #27: the brief crosses the link as `contest`, the read-only tool `get_contest_brief` (no prizes), `prompts/premise.md` with `fillPrompt` (`npm run test:prompts`) and the three-premise rule in the connector's instructions (plan `docs/plans/2026-12-13-contest-brief-connector/plan.md`, decision record 0004). The connector holds no publish status, so the tool returns no published counts and plans from a standing start with a fixed note (owner's decision; sending progress over the link is roadmap row 9). The pace card is on the series map too (commit 924072c, PR #29, plan `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`). Next: warn at save time when the brief's data would cause problems.
 5. **GoDaddy deploy is pending** on the owner's side (Connect GitHub, Import and Deploy; steps in `docs/operations/running.md`). Updates are manual (Pull from GitHub, then Publish Now).
-6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp is fixed by `npm audit fix`. Both affect the build, not the pages in `out/`. Not applied.
+6. **npm audit** reports 3 issues (1 moderate, 2 high): PostCSS needs Next.js 16 (breaking); sharp 0.34.5 has a fix in 0.35.6. Both affect the build, not the pages in `out/`. Not applied: re-measured on 29 December, `npm audit fix --dry-run` also moves `next` from 15.5.29 to 15.5.31 (and `@next/env`, `@next/swc-win32-x64-msvc`), so it is not a sharp-only change. sharp is an optional dependency of `next` used for image optimisation, which this build turns off (`next.config.mjs`, `images.unoptimized`). An `overrides` entry for sharp alone is possible; owner's call.
 7. Not built: an episode map for 30 to 74 episodes, a "store card" preview, sending the vertical cut to a video editor.
 8. **The owner's style-gate work** (`app/lib/eval/style-gate.mjs`, `scripts/stylometric_distance.py`, `styles/gold/`, the two owner handoff pages): committed in PR #15; gate wiring still the owner's decision. The `_superseded/` folders stay the owner's local copies and are not committed.
 9. **Live `~/.storyline` cleanup staged**, apply with port 4723 free (see task folder `gate-ledger/live-cleanup.md`).
 10. **Ledger: the row cap is merged (PR #20, decision record 0003); the restore part is merged (PR #26, decision record 0005).** The cap (decision record 0003, `docs/decisions/0003-ledger-row-cap.md`): 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses a ledger over it (400) and the browser holds the extra rows; a held row survives a second tab taking the connector's ledger, and a row cannot be moved onto a full episode (review fixes, 2026-12-13). Restore brings the ledger back only when the part `ledger` is named (decision record 0005, `docs/plans/2026-12-13-ledger-restore-part/plan.md`); a restore of `episodes` alone still leaves rows naming removed episodes, which the browser holds. Every source has a ledger part, empty when it has no ledger (no key, null or empty), so an undo works on every series, including one that never had a ledger (the connector adds the key only when a write sets one, so such a series is keyless in every copy); the undo sentence names the parts a restore named; half-typed cards in a browser backup are left out and counted ("1 state row is unfinished and is left out.") instead of refusing the part (owner's decisions, 2026-12-13, decision record 0005). The reconnect follow-up is done (commit 924072c, PR #29, browser rehearsal in the plan): the STATE ledger record (`ledgerJ`) now survives an open-episode-missing reconnect, so a removed row is sent again rather than adopted back (plan `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`).
-11. **CI workflow and PR template are merged (PR #24).** Every PR runs every `test:*` script, the build and an advisory docs-lint.
+11. **CI workflow and PR template are merged (PR #24).** Every PR runs every `test:*` script, the build and an advisory docs-lint; branch `chore/hygiene-and-gates` makes docs-lint blocking and adds `lint:js` and the browser harness (item 14).
 12. **Dropbox copy to delete.**
 13. **Docs drift:** merging makes pages that cite `package.json` or `CLAUDE.md` stale; re-verify after each merge (`PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .`).
+14. **Branch `chore/hygiene-and-gates` (rebased onto `main` at ea21518, PR #30; not merged).** Measured on 29 December on Windows, Node 24.22.1: eighteen suites, 1,184 checks (the sixteen at 1,087, `test:mcp` 192, plus `test:serve` 68 and `test:harness` 29), `npm run lint:js` exit 0, `npm run build` exit 0, docs-lint 0 problems and 0 stale. What it adds: a root `README.md`; the package renamed `writers-lounge-storyline` with `engines` `>=22.13` and an `overrides` pin of `sharp` to `^0.35.6` (the lockfile moved sharp and its `@img` packages only; `next` stays 15.5.29); ESLint (`lint:js`, two rules) and the five dead-code fixes it found; `scripts/serve-core.mjs` (cache and security headers, no protocol-relative redirect); `scripts/harness.mjs` and `scripts/harness.smoke.mjs` (`playwright-core`); CI changes in item 11; the December review handoffs in `docs/handoffs/` (ChatGPT, Claude, Gemini, Grok, Kimi and an unnamed baseline) and the owner's plan `docs/plans/2026-12-28-craft-structure-ledger-roadmap/plan.md`. Plan: `docs/plans/2026-12-29-hygiene-and-gates/plan.md`.
 
-For a new developer: start with `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations; its 13 December update section is the current state).
+For a new developer: start with `README.md` and `CONTRIBUTING.md`, then `docs/handoffs/2026-12-07-update-handoff.md` (what PRs 11 and 12 changed) and `docs/engineering-brief-2026-12-07.md` (architecture, risks, ranked recommendations; its 13 December update section is the current state).

@@ -2,13 +2,15 @@
 title: "How the development and engineering teams work together"
 type: operation
 created: 2026-12-07
-updated: 2026-12-13
+updated: 2026-12-29
 sources:
   - code: package.json
   - code: .github/workflows/checks.yml
   - code: .github/pull_request_template.md
   - code: .gitignore
   - code: .claude/scripts/docs-lint.py
+  - code: eslint.config.mjs
+  - code: scripts/harness.mjs
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
   - ext: https://github.com/alimam38/writers-lounge/pull/11
@@ -39,17 +41,22 @@ latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`; running state: `HA
 
 ## What every pull request carries
 
-5. **A Checks section with fresh gate output, quoted, not summarised:** every `test:*` script in package.json (today sixteen), the build and docs-lint.
+5. **A Checks section with fresh gate output, quoted, not summarised:** `npm run lint:js`, the build, every `test:*`
+   script in package.json (today eighteen, `test:harness` among them) and docs-lint, on Node 22.13 or newer
+   (`package.json` `engines`; `lint:js` wants 22.13 or newer on the 22 line). Build before the tests: `test:harness`
+   serves `out/`.
 
    ```bash
-   for s in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(k=>k.startsWith('test:')).join(' '))"); do npm run "$s" || break; done
+   npm run lint:js
    npm run build
+   for s in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(k=>k.startsWith('test:')).join(' '))"); do npm run "$s" || break; done
    PYTHONUTF8=1 python .claude/scripts/docs-lint.py --root .
    ```
 
-   Reason: CI (`.github/workflows/checks.yml`, workflow "Checks") runs every `test:*` script, the build and docs-lint on every PR
-   (docs-lint there is advisory), but the PR is still the proof you ran them. Fill in `.github/pull_request_template.md`
-   and quote your own output.
+   Reason: CI (`.github/workflows/checks.yml`, workflow "Checks") runs `lint:js`, the build, every `test:*` script and
+   docs-lint on every PR, and every one of them blocks, but the PR is still the proof you ran them. A `SKIP` from
+   `test:harness` (no browser on your computer) is not a pass; say so in the PR. Fill in
+   `.github/pull_request_template.md` and quote your own output.
 6. **Docs updated in the same PR**, following the wiki contract in `docs/CLAUDE.md` (frontmatter, `[[links]]`,
    the "When you change code" table). docs-lint must report no new problems.
    Reason: docs written later are docs never written; four pages are already stale.

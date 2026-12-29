@@ -57,7 +57,6 @@ export function HeroTitle() {
   // the space between the two lines counts as one typed letter
   const shown2 = count > l1.length + 1 ? l2.slice(0, count - l1.length - 1) : "";
   const onSecond = count > l1.length;
-  const typed = (shown1 + (shown2 ? " " + shown2 : "")).trim();
   return (
     <h1 className="hero-title">
       <span className="ghost" aria-hidden="true">

@@ -2,7 +2,7 @@
 title: "Writer's Lounge build spec: writing-studio parity and punch list"
 type: history
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-12-29
 sources:
   - code: app/create/episode/page.jsx
   - code: app/create/chat/page.jsx
@@ -15,7 +15,7 @@ sources:
   - code: mcp/README.md
   - code: next.config.mjs
   - code: package.json
-verified_at: ec97a1f
+verified_at: b4c8e3f
 ---
 
 # Writer's Lounge — Build Spec: Writing-Studio Parity + Punch List
@@ -213,6 +213,8 @@ Each row: current state (file:line), what is needed, acceptance.
 - **Acceptance.** Following the README verbatim connects the MCP server and runs `npm run test:mcp` without path edits; package name matches the product.
 
 **Resolved 2026-11-10:** run-location wording now reads 'from the project root' in both `mcp/README.md` and `HANDOFF.md`; `test:mcp` is a root-`package.json` script, with no `app/package.json`. (Run-location part only; the Dropbox paths, the `story-studio-landing` package name, and the TypeScript card claim remain open.)
+
+**Resolved 2026-12-29 (branch `chore/hygiene-and-gates`):** the `package.json` name is now `writers-lounge-storyline`; a root `README.md` exists.
 
 ### B8. Placeholder UI copy shown as real (from earlier inventory, not re-read this pass)
 

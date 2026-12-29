@@ -2,7 +2,7 @@
 // a round trip, a schema 1 file restoring through the migration, damaged and foreign files, a newer schema, the diff a
 // restore shows (a line per episode), and sizes in UTF-8. Run: npm run test:backup
 import { buildBackup, parseBackup, diffBackup, restorePlan, planRestoreWrites, applyPlan, KEEP_IF_ABSENT, backupFileName, summarize, SCHEMA, CONFIRM_WORD } from "./backup.mjs";
-import { KEYS, DURABLE, RESTORABLE, LEGACY, serialize } from "./store-core.mjs";
+import { KEYS, RESTORABLE, LEGACY, serialize } from "./store-core.mjs";
 import { validateDoc } from "./series-doc.mjs";
 
 let failed = 0;

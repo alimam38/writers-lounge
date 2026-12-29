@@ -2,14 +2,14 @@
 title: Recovering your writing
 type: operation
 created: 2026-11-30
-updated: 2026-12-13
+updated: 2026-12-29
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: ec97a1f
+verified_at: b4c8e3f
 ---
 
 # Recovering your writing
@@ -229,7 +229,7 @@ sentence (`restore_series source=pre-restore:<time> parts=["ledger"]`); follow i
 
 **When this happens:** you are changing computers.
 
-**What to check first:** Node.js 20 or newer on the new computer (`node --version` in a terminal).
+**What to check first:** Node.js 22.13 or newer on the new computer (`node --version` in a terminal; `package.json` `engines`).
 
 **Steps:**
 

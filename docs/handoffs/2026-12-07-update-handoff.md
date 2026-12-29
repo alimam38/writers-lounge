@@ -19,7 +19,7 @@ sources:
   - code: package.json
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: ec97a1f
+verified_at: b4c8e3f
 ---
 
 # Handoff: 7 December 2026 update (PRs 11 and 12)
@@ -139,7 +139,7 @@ From the table in [[recovery]] (`%USERPROFILE%\.storyline\`, or `STORYLINE_DATA`
 ## How to run and test
 
 Node.js 20 or newer (`package.json` `engines`: `>=20`). `test:scaffold` needs Node 22.7 or newer
-([[running]]). From the repo root:
+([[running]]). (29 December: `engines` is now `>=22.7`, on branch `chore/hygiene-and-gates`.) From the repo root:
 
 ```bash
 npm install

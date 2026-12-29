@@ -5,6 +5,10 @@ created: 2026-11-13
 updated: 2026-12-29
 sources:
   - code: package.json
+  - code: eslint.config.mjs
+  - code: scripts/serve-core.mjs
+  - code: scripts/harness.mjs
+  - code: scripts/harness.smoke.mjs
   - code: app/lib/clipboard.test.mjs
   - code: app/create/map/page.jsx
   - code: app/lib/seriesmap.mjs
@@ -30,7 +34,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: ec97a1f
+verified_at: 137ef40
 ---
 
 # Running Storyline
@@ -47,12 +51,14 @@ Plus the **test gates** that prove a change is sound.
 
 ## Prerequisites
 
-- **Node.js 20 or newer** (`node --version`). `package.json` `engines`; `mcp/README.md:7`.
+- **Node.js 22.13 or newer** (`node --version`), as `package.json` `engines` asks: `npm run lint:js` runs ESLint 10,
+  which wants 22.13 or newer on the 22 line (or 24), and `test:scaffold`, `test:store` and `test:clipboard` need 22.7 or
+  newer to read a `.js` file with import syntax as a module. The connector on its own still runs on Node 20
+  (`mcp/README.md:7`).
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, from `package.json:6-25`. There is no `dev` script and no code lint script
-  (`lint:prose` is an editorial prose check, see section 6); `start` exists for hosting (see
-  "Putting the studio online" below):
+- The npm scripts, from `package.json:6-29`. There is no `dev` script. `lint:js` is the code lint (`lint:prose` is an
+  editorial prose check, see section 6); `start` exists for hosting (see "Putting the studio online" below):
 
   | Script | Command | What it does |
   |---|---|---|
@@ -61,6 +67,7 @@ Plus the **test gates** that prove a change is sound.
   | `start` | `node scripts/serve.mjs` | Same as serve, but when the host sets PORT it binds 0.0.0.0 on that port and never opens a browser; this is what hosting runs. |
   | `mcp` | `node mcp/storyline-mcp.mjs` | Runs the connector standalone. |
   | `lint:prose` | `node scripts/lint-prose.mjs` | Runs the Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed (section 6). |
+  | `lint:js` | `eslint app mcp scripts` | Code lint: only `no-undef` and `no-unused-vars`, as errors (`eslint.config.mjs`). Blocking in CI. |
   | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
   | `test:map` | `node app/lib/seriesmap.test.mjs` | Series-map rules (status, totals, milestones, layout). |
@@ -76,6 +83,8 @@ Plus the **test gates** that prove a change is sound.
   | `test:briefcard` | `node app/lib/brief-card.test.mjs` | Contest brief card on the dashboard and the series map, and the contest page's form text ([[contest-brief]]). |
   | `test:clipboard` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/clipboard.test.mjs` | Copy path in `app/clipboard.js`: clipboard, old copy command, manual fallback. |
   | `test:prompts` | `node app/lib/prompts.test.mjs` | Prompt files: brief variables fill, `{{prizes}}` and unknown variables refused ([[contest-brief]]). |
+  | `test:serve` | `node scripts/serve-core.test.mjs` | The static server's rules (`scripts/serve-core.mjs`): cache and security headers, the directory redirect, the path check. |
+  | `test:harness` | `node scripts/harness.mjs` | Browser smoke of the built studio with a throwaway connector (section 4, "The browser harness"). Needs `out/`. |
 
 ## 1. The studio (browser app)
 
@@ -91,6 +100,21 @@ npm run build
 The site lands in `out/` at the repo root (`out/` is gitignored, `.gitignore:6`). Serve
 that folder with any static server to view it, for example `npx serve out`, then open the
 URL it prints. `npm run serve`, or double-clicking `Open Studio.cmd` in the repo root (it builds first, then opens the browser), does the same with no download.
+
+`scripts/serve.mjs` takes its rules from `scripts/serve-core.mjs` (`npm run test:serve`): the content-hashed files under
+`/_next/static/` are sent with `Cache-Control: public, max-age=31536000, immutable`, everything else (HTML, Next's page-data
+`.txt` files, the unhashed artwork) with `no-cache`, and redirects and error pages with `no-cache`; every response carries
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`. A folder asked for without
+its slash is redirected to the same path with one, and leading slashes collapse, so `/.//create` goes to `/create/`, never
+to the protocol-relative `//create/`. An unreadable request target is a 400.
+
+> ⚠️ `scripts/serve.mjs` listens only when it is run as a program (the `isMain` check at the bottom, `isMainModule` in
+> `serve-core.mjs`, which compares real paths so a junction or symlink launch counts); the browser harness
+> imports `studioHandler` from it to serve `out/` the same way. Keep start-up work inside that block, or importing the
+> file starts a second server.
+
+> ⚠️ `next.config.mjs` sets `eslint.ignoreDuringBuilds`: with ESLint installed, `next build` would otherwise lint part
+> of the tree again and warn that the Next plugin is missing. `npm run lint:js` is the lint.
 
 - **Draft requests:** the studio only queues a request (the card above the episode text, with Cancel) by writing `draftRequest` to the connector; nothing is written until the co-writer is asked.
 - **The prompt:** in the Claude window that runs the connector, send exactly `Write the requested episode.` (the card has a Copy prompt button, and shows the connector's version and when it last answered).
@@ -443,21 +467,46 @@ npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run test:briefcard # 60 checks on the Contest brief card (dashboard and series map) and the contest page's form text
 npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
 npm run test:prompts  # 31 checks on fillPrompt and prompts/premise.md
-npm run build         # must exit 0
+npm run test:serve    # 68 checks on the static server's headers, redirect, path check and main-module check
+npm run build         # must exit 0, and before test:harness, which serves out/
+npm run test:harness  # 29 checks: the server's headers, then headless Chrome on four pages (below)
+npm run lint:js       # must exit 0: no undefined names, no unused variables
 ```
 
 All green is the bar for the co-writer arc. `test:eval` is the honest gate for the
 eval itself (`capture.mjs --dry-run` only checks plumbing).
 
+### The browser harness
+
+`npm run test:harness` (`scripts/harness.mjs`) serves `out/` on a spare `127.0.0.1` port with `serve.mjs`'s own handler,
+starts the connector on another spare port with a temporary `STORYLINE_DATA` (never `~/.storyline`, never 4723; the folder
+is removed at the end), and runs `scripts/harness.smoke.mjs` with `playwright-core`. The smoke checks the server's
+headers and the `/.//create` redirect, then opens `/`, `/create/dashboard/`, `/create/contest/` and
+`/create/episode/?n=1` in headless Chrome: no page errors and no failed same-origin requests on any page, the Contest
+brief card empty and then with a saved brief (its first line equal to `briefCard`'s), the contest form, the STATE tab's
+two sections, and the editor's link sending Episode 1 to the harness connector. It is the browser rehearsal of
+`CONTRIBUTING.md` rule 10 in a form anyone can rerun from git.
+
+Browser: `HARNESS_CHROME` (a path to chrome), else installed Google Chrome (channel `chrome`), else Playwright's
+Chromium (`npx playwright-core install chromium`).
+
+> ⚠️ Without `out/` or without a browser the harness prints `SKIP` and exits 0 on your computer, but fails when `CI` is
+> set (every GitHub runner sets it). A SKIP is not a pass: read the last lines.
+
+> ⚠️ The harness serves whatever is in `out/`. Run `npm run build` first, or it tests an older build; it prints the
+> time `out/index.html` was built.
+
 ### Checks on GitHub
 
 `.github/workflows/checks.yml` ("Checks") runs on every pull request and on every push to `main`, on
-`ubuntu-latest` with Node 22. Steps, in order: `npm ci`; one step that runs every `test:*` script it finds in
-`package.json` (sixteen today), in order, and stops at the first failure (a new script is gated without editing the workflow); `npm run build`; docs-lint; and, on pull requests only, a diff check that fails if the PR adds
-an em dash under `app/`, `mcp/` or `scripts/`.
+`ubuntu-latest` with Node 22. Steps, in order: `npm ci`; `npm run lint:js`; `npm run build`; Chromium for the harness
+(`npx playwright-core install --with-deps chromium`, playwright-core's own CLI so the browser matches its version); one
+step that runs every `test:*` script it finds in `package.json` (eighteen today, `test:serve` and `test:harness`
+included), in order, and stops at the first failure (a new script is gated without editing the workflow); docs-lint;
+and, on pull requests only, a diff check that fails if the PR adds an em dash under `app/`, `mcp/` or `scripts/`.
 
-- **docs-lint is advisory there** (`continue-on-error`): it exits 0 on `main` today (0 problems), but the step is
-  non-failing so a linter or Python hiccup does not block a merge. Remove `continue-on-error` to make it blocking.
+- **Every step blocks**, docs-lint included: it fails on a broken link, an orphan page, missing frontmatter, a broken
+  source or a citation past the end of a file. Stale and unverified pages are reported, not failed.
 - **`test:mcp` may show a few checks fewer on CI** than the count above: its network-dependent checks print SKIP where
   the account can create files in a denied folder (root on a runner).
 - The PR description follows `.github/pull_request_template.md`; quote the local gate output in its Checks section
@@ -569,8 +618,11 @@ The studio is a static export, and `npm start` serves it, so GoDaddy Node.js Hos
 it straight from the GitHub repository.
 
 **What the host runs:** `npm run build`, then `npm start`. It installs only `dependencies`
-(`next`, `react`, `react-dom` and the two fontsource packages are all there). `package.json`
-asks for Node 20 or newer (`engines`).
+(`next`, `react`, `react-dom` and the two fontsource packages are all there; ESLint and playwright-core are
+`devDependencies`, for the gates only). `package.json` asks for Node 22.13 or newer (`engines`).
+
+> ⚠️ npm only warns (EBADENGINE) when the host's Node is older than `engines`; it does not stop. Choose Node 22.13 or
+> newer on the host (not verified which versions GoDaddy offers).
 
 **The PORT rule:** the host requires the app to listen on `process.env.PORT`. When PORT is
 set, `scripts/serve.mjs` uses exactly that port (no fallback to the next one), binds

@@ -395,3 +395,52 @@ Append-only. Newest entries at the bottom.
 - Tests: `test:mcp` 191 to 192 (191 with no non-loopback network address): the 409 payload check, and 1e300 in the 400
   list. Sixteen suites, 1,087 checks after the rebase onto `main` at 3b4dde7 (1,081 there). Line cites into the connector moved by six lines in [[running]], [[0003-ledger-row-cap]],
   [[engineering-brief-2026-12-07]] and [[2026-12-07-update-handoff]].
+
+## [2026-12-29] chore | hygiene and gates: review handoffs, lint:js, server headers, browser harness (branch `chore/hygiene-and-gates`)
+
+- Plan: `docs/plans/2026-12-29-hygiene-and-gates/plan.md`. Rebased onto `main` at ea21518 (after PRs #28, #29 and #30).
+- **Review handoffs filed** under `docs/handoffs/` with wiki frontmatter (`type: handoff`, the commit each reviewed as
+  `verified_at`, GitHub permalinks to the files each cites) and a one-line "kept for the record, not updated" note; the
+  owner's text is unchanged, checklists included. Linked from `docs/index.md` under "Review handoffs (December 2026)":
+  [[Handoff - Baseline Review ao 12.14.26]], [[Handoff - Baseline Review ao 12.14.26 (Fable 5.2)]],
+  [[Handoff - Baseline Review ao 12.14.26 (Grok)]], [[Handoff - Baseline Review ao 12.14.26 (Kimi 3.1)]],
+  [[Handoff - Baseline Review ao 12.17.26 (Astra 6.3)]], [[Handoff - Writers-lounge-gemini-review 12.28.26]],
+  [[2026-12-28-pipeline-integration-handoff]] (its own `code:` list moved to `reviewed_files`, so the frozen page is never
+  stale) and [[STORYLINE_ENGINEERING_HANDOFF_2026-12-28]]. No rename was needed: docs-lint accepts the stems.
+- **Not copied:** `docs/handoffs/ChatGPT/Handoff - Writers-lounge-gemini-review 12.16.26.md` is byte-for-byte the same as
+  the Astra 6.3 page (`cmp` exit 0, 12,777 bytes each). The file stays in the owner's main tree, untouched.
+- The owner's plan `docs/plans/2026-12-28-craft-structure-ledger-roadmap/plan.md` committed as written (it had frontmatter).
+- **`lint:js`** (`eslint.config.mjs`, ESLint 10): `no-undef` and `no-unused-vars` only, as errors, over `app`, `mcp` and
+  `scripts`. On main it found 30 problems: 12 were the editor pages' `react-hooks/exhaustive-deps` disable comments
+  naming a rule ESLint did not know (a stub rule now declares it), 11 were `const { field: _x, ...rest }` field drops
+  (`ignoreRestSiblings`), and 7 were dead code in five files, removed: `DURABLE` in `app/lib/backup.test.mjs`, `isObject` in
+  `app/lib/schedule.mjs`, `PHRASES`, `GENRES` and `CONTESTS` in `app/page.jsx`, `typed` in `app/ui.jsx`, `isEpisodeId`
+  in `mcp/storyline-mcp.mjs`. [[contest-brief]]'s three `schedule.mjs` line numbers moved up by one.
+- **Server** (`scripts/serve-core.mjs`, `npm run test:serve`): immutable cache for `/_next/static/`, `no-cache` for
+  everything else (HTML, page-data `.txt`, artwork), nosniff and Referrer-Policy everywhere, and `/.//create` now redirects to `/create/` (it sent `//create/`, a
+  protocol-relative address). [[running]] section 1.
+- **Browser harness** (`npm run test:harness`): [[running]] section 4, "The browser harness".
+- **CI**: `lint:js` step, build before the tests, Chromium installed for the harness, docs-lint blocking.
+- `package.json` name `writers-lounge-storyline` (nothing imported the old name), `engines` `>=22.13` (what ESLint 10 needs on the 22 line); root `README.md`.
+- `package.json` `overrides` pins `sharp` (next's optional image dependency) to `^0.35.6`; the lockfile moved sharp and its
+  `@img` platform packages only, `next` stays 15.5.29. `npm audit fix` not run: it also moves `next`. `npm audit` still
+  reports 2 (1 moderate, 1 high), both `postcss` through `next`; the fix is `next` 16, a breaking change, left open.
+- Gates on 2026-12-29, Windows, Node v24.22.1: eighteen `test:*` scripts, 1,184 checks, 0 failed, 0 SKIP
+  (`test:serve` "68 passed, 0 failed", `test:harness` "29 passed, 0 failed" with Google Chrome 159); `npm run lint:js`
+  exit 0; `npm run build` exit 0 ("Exporting (2/2)"); docs-lint "ok - no broken links, orphans, broken sources,
+  frontmatter or citation problems", no stale section.
+- Docs: `HANDOFF.md` (Node, the scripts table, PRs #28 and #29, open items 6, 11 and 14), `CONTRIBUTING.md` rule 5,
+  `.github/pull_request_template.md`, [[running]], [[engineering-brief-2026-12-07]] (CI, PR #27 merged, recommendation
+  7), [[recovery]] (Node 22.13), [[2026-12-07-update-handoff]] and [[writing-studio-parity-spec]] (dated notes). Stamp
+  only, re-read against this branch's diff (an unused import removed from `mcp/storyline-mcp.mjs` line 29, no line
+  moved; `package.json` lines they do not describe): [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]],
+  [[0003-ledger-row-cap]], [[0004-contest-brief-through-the-connector]], [[0005-ledger-restore-part]],
+  [[a6-route-a-design]], [[co-writer-eval]], [[co-writer-governance]], [[connector-clients]].
+- Review follow-ups (independent review, ACCEPT with findings): `scripts/serve.mjs` decides "run as a program" with
+  `isMainModule` (`scripts/serve-core.mjs`), which compares real paths on both sides, so starting it through a junction
+  or symlink no longer exits 0 silently (the old check compared the resolved module path with the unresolved
+  `process.argv[1]`); every file outside `_next/static/` (HTML, Next's page-data `.txt` files, artwork) is now `no-cache`
+  and only `_next/static/` is immutable; the CI job has `timeout-minutes: 30`; the harness gives the smoke run ten
+  minutes (then kills it and prints FAIL), waits 200 ms between connector probes on a non-200 answer as well as on a
+  refusal, and removes its temporary folder on Ctrl+C. `test:serve` 58 to 68, eighteen suites, 1,184 checks. Known limit
+  kept, not fixed: the ESLint config merges browser and node globals (plan, "Known risks").

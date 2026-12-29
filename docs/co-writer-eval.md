@@ -11,7 +11,7 @@ sources:
   - code: app/lib/eval/eval.test.mjs
   - code: app/lib/review.mjs
   - code: package.json
-verified_at: 6516812
+verified_at: b4c8e3f
 ---
 
 # Co-writer eval harness (v1)
