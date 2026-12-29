@@ -19,7 +19,6 @@ export const HOOK_WORDS = 130;
 export const PACE = Object.freeze({ ahead: "ahead", onPace: "on_pace", behind: "behind" });
 
 const DAY_MS = 86400000;
-const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const isCount = (n) => typeof n === "number" && Number.isInteger(n) && n > 0;
 const isWhole = (n) => typeof n === "number" && Number.isInteger(n) && n >= 0;
 const dayNumber = (iso) => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d) / DAY_MS; };

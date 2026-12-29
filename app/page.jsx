@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  PHRASES, GENRES, CONTESTS, SERIES, STORIES, FLAGS, TESTIMONIALS, PRESS, FOOTER,
+  SERIES, STORIES, FLAGS, TESTIMONIALS, PRESS, FOOTER,
 } from "./data";
 import {
   Feather, Headphones, MoneyBag, Question, Mic, ChevronLeft, ChevronRight, Play,
