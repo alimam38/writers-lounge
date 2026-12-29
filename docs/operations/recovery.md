@@ -11,7 +11,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: 668f238
+verified_at: cc16c1e
 ---
 
 # Recovering your writing

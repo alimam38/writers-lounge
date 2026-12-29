@@ -27,7 +27,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: c5116b0
+verified_at: cc16c1e
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -133,12 +133,12 @@ suites, 1,184 checks. `engines` asks for Node `>=22.13`. See [[running]], sectio
 
 On branch `fix/editor-safety` (rebased onto `main` at 09b59f2): the editor's Publish checks its save, Back, Previous, Next and the episode menu are guarded, the Fix on a span is Unicode-aware, and "New series" is "Replace storyboard" (`app/lib/gate.mjs`, `app/create/episode/page.jsx`, `app/create/dashboard/page.jsx`, `app/store.js`; plan `docs/plans/2026-12-29-editor-safety/plan.md`). `test:gate` 93 (was 64), `test:store` 70 (was 68); eighteen suites, 1,215 checks.
 
-Then, on branch `feat/connector-scale` (code at 27d257b and its review fixes 8896bbd and 668f238, on `main` at dc7afec, not yet merged): recommendation 6 below,
+Then, on branch `feat/connector-scale` (code at e8ac0e2 and its review fixes 1291bad and 256acaa, rebased onto `main` at 0168955 with 4ca4396 and cc16c1e; before the rebase 27d257b, 8896bbd and 668f238; not yet merged): recommendation 6 below,
 the history stored as changes, with a write lock shared by every connector process, a poll cache on `GET /series` and a
 413 that keeps the connection ([[0008-history-as-changes]]; plan `docs/plans/2026-12-29-connector-scale/plan.md`). On
 a 60-episode, 100,000-word series with a full ledger and 20 history entries, `series.json` is 1,882,943 bytes instead
-of 19,816,111 (measured). `test:mcp` 202 (on Windows), and a seventeenth suite, `test:history` (23); seventeen suites,
-1,120 checks.
+of 19,816,111 (measured). `test:mcp` 216 (on Windows), and a nineteenth suite, `test:history` (23); nineteen suites,
+1,315 checks.
 
 ## 7 December snapshot (state at 50dfd6c)
 
@@ -182,10 +182,10 @@ Tests, one npm script per file:
 
 **How the browser and the connector talk.** The studio calls `http://127.0.0.1:4723/series` with the header
 `x-storyline: 1` (`app/assistant-link.js:50`); the connector refuses a missing header or a non-local origin with 403.
-`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1017`), so a
+`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1168`), so a
 file edited by hand at the same version still reaches the editor. The hash is FNV-1a over the board, bible, episodes
 and draft request. A PUT carries `base_version`; a mismatch is a 409 whose body is the whole series
-(`mcp/storyline-mcp.mjs:1037`); over 2 MB is a 413.
+(`mcp/storyline-mcp.mjs:1197`); over 2 MB is a 413.
 
 ## Data model and rule of truth
 

@@ -633,3 +633,24 @@ Append-only. Newest entries at the bottom.
   in place of line numbers).
 - `CLAUDE.md` still says `test:mcp` 186: it is the agents' own instruction file, which an agent does not edit on another
   agent's request; the line is left for the owner.
+
+## [2026-12-29] rebase | the connector at scale onto `main` at 0168955 (branch `feat/connector-scale`, code at cc16c1e, not pushed)
+
+- Rebased onto `main` at 0168955 (PRs #30 to #33: the post_review version check, hygiene and gates, editor safety, save
+  warnings and publish progress). The commits before the rebase onto `main` at 0168955 are, after it: 27d257b as e8ac0e2, 8896bbd as 1291bad, d25c179 as 8f9e83d, 668f238 as 256acaa and 9c5a5af as 6508d0a; the rebase added 4ca4396 (a test of main's that read raw history entries now reads them rebuilt) and cc16c1e (an unused import `lint:js` refused).
+- Conflicts and how they were resolved, both sides kept: `mcp/storyline-mcp.mjs` imports (this branch's, a superset)
+  and the link PUT (main's `publishProgress` block moved inside the locked callback, answering through `reply`);
+  `mcp/test.mjs` (main's two publish-progress hash checks kept beside this branch's stricter 413 check, which replaces
+  main's; main's publish-progress section kept, with this branch's comment on rebuilt history entries); the docs
+  (`HANDOFF.md`, [[running]], [[engineering-brief-2026-12-07]], `mcp/README.md`, [[recovery]], `CONTRIBUTING.md`, this
+  log): main's text kept and this branch's added; `verified_at` lines and line citations taken from main, then set
+  again against cc16c1e.
+- Found after the rebase: main's check that history entries carry `publishProgress` read the raw entries, which now
+  are diff entries (4ca4396 reads them rebuilt); `lint:js` refused an unused import this branch had added (cc16c1e).
+- Line citations into the connector set to the rebased lines: [[0003-ledger-row-cap]] (`:738`),
+  [[engineering-brief-2026-12-07]] (`:1168`, `:1197`), [[2026-12-07-update-handoff]] (`:1197`), [[running]]
+  (`:1274-1279`, `:657-673`, `:1267`).
+- Gates at cc16c1e: `npm ci`; `npm run lint:js` exit 0; nineteen `test:*` suites, 1,315 checks (`test:mcp` 216,
+  `test:history` 23); `npm run build` exit 0. The browser rehearsal and the older-connector script were run again
+  (rehearsal part 7), the latter also with a `main` 0168955 connector as the older one.
+- `AGENTS.md`: the scripts list and the measured `test:mcp` count. `CLAUDE.md` is left for the owner (see the entry above).

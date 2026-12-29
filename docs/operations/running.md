@@ -37,7 +37,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: c5116b0
+verified_at: cc16c1e
 ---
 
 # Running Storyline
@@ -282,7 +282,7 @@ assistant's).
 ## 2. The MCP connector
 
 One file, no dependencies: `mcp/storyline-mcp.mjs` (with `mcp/series-file.mjs` and `mcp/restore.mjs` beside it). A
-normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1105-1108`): MCP over stdio *and* the studio's
+normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1274-1279`): MCP over stdio *and* the studio's
 editor link on `127.0.0.1:4723`.
 
 - **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fifteen
@@ -331,7 +331,8 @@ anywhere yet), not a repoint. The absolute path must match where the repo lives
   Exact commands, install lines, sources and the one-link-holder note are in `mcp/README.md`, "Other assistants";
   ready-to-copy config files are in `docs/operations/clients/`. With several assistants attached, each starts its
   own connector over the same `series.json`, only the first holds `:4723` (a later one logs `EADDRINUSE` and
-  runs over stdio), and there is no file lock, so do not let two write at once.
+  runs over stdio), and every save takes `series.lock`, so two of them saving at once never write over each other's
+  change: one waits for the other ([[0008-history-as-changes]]).
 
 Registering the server is what spawns the connector; the `:4723` link rides along in the
 same process. Then open the studio editor, choose **⋮ → Connect AI assistant**, and turn
@@ -385,7 +386,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   is refused with nothing written: "The series changed since you read it (version 1 to 2). The current text is
   included; read it, then post with base_version 2." (`code` 409 in the answer, with the episode's current `text` and
   `title`); a post without it, with one that is not a whole number, or with one above the largest safe integer, is
-  refused with `code` 400 and a sentence naming `base_version` (no version number in it) (`checkReviewVersion`, `mcp/storyline-mcp.mjs:524-549`). The check is
+  refused with `code` 400 and a sentence naming `base_version` (no version number in it) (`checkReviewVersion`, `mcp/storyline-mcp.mjs:657-673`). The check is
   series-wide: a bible save or another post also asks for a fresh read. The studio's own staleness check (the
   fingerprint against the review's stamp, `app/lib/gate.mjs`) is unchanged.
 - **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
@@ -413,7 +414,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
 > link**, though the attached Claude's stdio tools still work
-> (`mcp/storyline-mcp.mjs:1098`). If the studio won't link, check that port first.
+> (`mcp/storyline-mcp.mjs:1267`). If the studio won't link, check that port first.
 
 > ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
 > update the path** in the `claude mcp add` command / Desktop config, or the client will

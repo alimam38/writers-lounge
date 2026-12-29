@@ -14,7 +14,7 @@ sources:
   - code: mcp/restore.mjs
   - code: mcp/test.mjs
   - code: package.json
-verified_at: 668f238
+verified_at: cc16c1e
 ---
 
 # The connector at scale
@@ -114,4 +114,6 @@ about half of it tests): the three parts share `save()` and the PUT handler, so 
 ## Verification
 
 Gates at the docs commit, quoted in the pull request; the rehearsal and the measurements in
-[rehearsal.md](rehearsal.md), the browser rehearsal (rule 10) in its part 4.
+[rehearsal.md](rehearsal.md), the browser rehearsal (rule 10) in its part 4, and both run again after the rebase in
+its part 7. Rebased onto `main` at 0168955 (PRs #30 to #33); the commits before the rebase onto `main` at 0168955 are, after it: 27d257b as e8ac0e2, 8896bbd as 1291bad, d25c179 as 8f9e83d, 668f238 as 256acaa and 9c5a5af as 6508d0a; the rebase added 4ca4396 (a test of main's that read raw history entries now reads them rebuilt) and cc16c1e (an unused import `lint:js` refused). After the rebase: `npm run lint:js` exit 0,
+nineteen `test:*` suites, 1,315 checks (`test:mcp` 216, `test:history` 23), `npm run build` exit 0.

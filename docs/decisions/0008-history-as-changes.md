@@ -10,7 +10,7 @@ sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
   - code: mcp/test.mjs
-verified_at: 668f238
+verified_at: cc16c1e
 ---
 
 # 0008: The connector keeps its history as changes, and saves under a lock shared by every connector process
@@ -19,7 +19,7 @@ verified_at: 668f238
 
 Accepted, 2026-12-29 (the owner's decisions 1 to 5 for the connector at scale; built on branch
 `feat/connector-scale`, code commits 27d257b, then 8896bbd after a first independent review and 668f238 after a
-second; not merged). Numbers 0006 and
+second; not merged; the commits before the rebase onto `main` at 0168955 are, after it: 27d257b as e8ac0e2, 8896bbd as 1291bad, d25c179 as 8f9e83d, 668f238 as 256acaa and 9c5a5af as 6508d0a; the rebase added 4ca4396 (a test of main's that read raw history entries now reads them rebuilt) and cc16c1e (an unused import `lint:js` refused)). Numbers 0006 and
 0007 are being written on another branch.
 It changes the history format that [[0001-rule-of-truth-for-series-data]] names as a restore source (the entries and
 their ids stay the same for the writer), and it updates the size figures of [[0003-ledger-row-cap]] ("The ceiling is
@@ -183,7 +183,8 @@ Bad, accepted:
   damaged diff read as unreadable, a diff whose base is gone or edited read as unreadable, and, since 668f238, the diff
   entry shape (no top-level `version`), a history in the first shape read and rewritten, and a rewrite by a lossy
   encoder refused by the exactness check.
-- `npm run test:mcp`: 202 checks at 668f238 on Windows (198 at 8896bbd): the scale section, the 413 check, and since
+- `npm run test:mcp`: 216 checks on Windows after the rebase onto `main` at 0168955 (main's 200 and this branch's;
+  202 at 668f238, 198 at 8896bbd): the scale section, the 413 check, and since
   668f238 the startup sweep of leftover `.stale` and `.probe` files and three checks with a PowerShell process holding
   `series.json` (0.6 s: the save lands; 5 s: 503, a plain tool refusal, nothing saved, no temporary file) or
   `series.bak` (the copy is retried, the save lands, the failure is counted). Elsewhere those three are one SKIP line.

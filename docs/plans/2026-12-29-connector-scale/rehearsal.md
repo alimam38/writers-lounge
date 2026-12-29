@@ -8,7 +8,7 @@ sources:
   - code: mcp/history.mjs
   - code: mcp/file-lock.mjs
   - code: mcp/restore.mjs
-verified_at: 668f238
+verified_at: cc16c1e
 ---
 
 # Connector scale rehearsal (2026-12-29, America/New_York)
@@ -311,6 +311,70 @@ B stderr tail:
 ```
 
 No PUT answered 500 or 503, and every append that answered success is in the file.
+
+### 7. Again after the rebase onto `main` at 0168955 (code at cc16c1e)
+
+Run on 2026-12-29 at about 03:11 EST (08:11 UTC) on the rebased worktree, after `npm ci` and `npm run build`, with
+the same scripts. `node browser-rehearsal.mjs C:/Users/alima/Code/wl-scale` (exit 0):
+
+```
+worktree=C:/Users/alima/Code/wl-scale
+STORYLINE_DATA=C:\Users\alima\AppData\Local\Temp\wl-scale-browser-DovQHy
+connector link http://127.0.0.1:62032/series; site http://127.0.0.1:62031 (out/)
+  0.7 s > open /create/episode/?n=1 with the link on
+  2.6 s   link state: ASSISTANT LINKED
+  2.6 s   connector: version 1, ep-a "Mara waited on the pier."
+  2.6 s > type " The tide came in." at the end of the text
+  4.6 s   connector saved it: version 2, ep-a "Mara waited on the pier. The tide came in."; file version 2
+  4.6 s > second process (pid 59208) holds C:\Users\alima\AppData\Local\Temp\wl-scale-browser-DovQHy\series.lock for 7 s: 59208 2026-12-29T08:11:08.958Z bd733e404370
+  4.6 s > type " Typed while the lock was held." while it is held
+ 14.7 s   link state at +1.0 s after the hold began: ASSISTANT LINKED
+ 14.7 s   link state at +7.1 s after the hold began: ASSISTANT NOT RUNNING
+ 14.7 s   link state at +10.0 s after the hold began: ASSISTANT LINKED
+ 14.7 s   editor PUT /series -> 503 at +7.0 s
+ 14.7 s   editor GET /series -> 200 at +10.0 s
+ 14.7 s   editor PUT /series -> 200 at +10.0 s
+ 14.7 s   holder released at +7.0 s
+ 14.7 s   after: editor text "Mara waited on the pier. The tide came in. Typed while the lock was held."
+ 14.7 s   after: connector version 3, ep-a "Mara waited on the pier. The tide came in. Typed while the lock was held."; recovered with the text intact: yes, at +10.0 s
+ 14.7 s   Notes in this browser: ""
+ 14.7 s > leave the editor idle and watch its polls
+ 25.8 s   10 polls: GET /series?since=3&hash=de5d2fda -> 204; statuses [204,204,204,204,204,204,204,204,204,204]
+ 25.8 s   connector reads of series.json during them (STORYLINE_TRACE): 0
+ 25.8 s   files in the data folder: series.bak, series.json, snapshots; lock or temporary files left: 0
+connector log (lines without trace):
+  [storyline] Editor link on http://127.0.0.1:62032/series; series file C:\Users\alima\AppData\Local\Temp\wl-scale-browser-DovQHy\series.json
+  [storyline] a save from the editor waited more than 5 s for another connector process and was refused (503)
+removed C:\Users\alima\AppData\Local\Temp\wl-scale-browser-DovQHy
+RESULT: pass
+```
+
+`node oldledger.mjs`, the older connector at `main` dc7afec:
+
+```
+ledger PUT 200 {"version":1,"hash":"9540ffb6"}
+history kinds w3 d2 d1 d0 ledger now rows 1
+old lists [["history:3",true,["text","title","board","bible","plan","episodes","ledger"],null]]
+old dry lines {"content":[{"type":"text","text":"The history has no version 2 (it holds 3). Call list_restore_points. Nothing was restored."}],"isError":true}
+old real "The history has no version 2 (it holds 3). Call list_restore_points. Nothing was restored." ledger rows after 1 version 4 -> 4
+new lists [["history:3",true,["text","title","board","bible","plan","episodes","ledger"]],["history:2",true,["text","title","board","bible","plan","episodes","ledger"]],["history:1",true,["text","title","board","bible","plan","episodes","ledger"]],["history:0",true,["text","title","board","bible","plan","episodes","ledger"]]]
+```
+
+The same script with the older connector at `main` 0168955 (a temporary detached worktree, removed afterwards), the
+connector a writer has today; it reads history entries by an integer `version` too:
+
+```
+ledger PUT 200 {"version":1,"hash":"9540ffb6"}
+history kinds w3 d2 d1 d0 ledger now rows 1
+old lists [["history:3",true,["text","title","board","bible","plan","episodes","ledger"],null]]
+old dry lines {"content":[{"type":"text","text":"The history has no version 2 (it holds 3). Call list_restore_points. Nothing was restored."}],"isError":true}
+old real "The history has no version 2 (it holds 3). Call list_restore_points. Nothing was restored." ledger rows after 1 version 4 -> 4
+new lists [["history:3",true,["text","title","board","bible","plan","episodes","ledger"]],["history:2",true,["text","title","board","bible","plan","episodes","ledger"]],["history:1",true,["text","title","board","bible","plan","episodes","ledger"]],["history:0",true,["text","title","board","bible","plan","episodes","ledger"]]]
+```
+
+The same results as parts 4 and 5: the editor's save gets the 503 at +7.0 s, the editor waits and is linked again at
++10.0 s with the words intact, idle polls answer 204 with no read of the file; neither older connector lists a diff
+point, both refuse `history:2`, and the ledger keeps its row.
 
 ## Not rehearsed
 
