@@ -19,7 +19,7 @@ sources:
   - code: package.json
   - ext: https://github.com/alimam38/writers-lounge/pull/11
   - ext: https://github.com/alimam38/writers-lounge/pull/12
-verified_at: 90c1161
+verified_at: a399ffa
 ---
 
 # Handoff: 7 December 2026 update (PRs 11 and 12)
@@ -139,7 +139,7 @@ From the table in [[recovery]] (`%USERPROFILE%\.storyline\`, or `STORYLINE_DATA`
 ## How to run and test
 
 Node.js 20 or newer (`package.json` `engines`: `>=20`). `test:scaffold` needs Node 22.7 or newer
-([[running]]). (29 December: `engines` is now `>=22.7`, on branch `chore/hygiene-and-gates`.) From the repo root:
+([[running]]). (29 December: `engines` is now `>=22.13`, PR #31.) From the repo root:
 
 ```bash
 npm install
@@ -185,13 +185,14 @@ where the account can still create files in a denied folder (`mcp/README.md`, "C
 
 - **Two linked tabs share one sync record.** Each tab keeps its own baselines and Notes in memory and both write
   `storyline-link-sync`; Notes is written by whichever tab saves last. Predates this work. Owner decision open.
-  (Note 2026-12-29: Notes merge by appending on branch `fix/two-tab-document-merge`, [[0006-two-tab-document-merge]].)
+  (Note 2026-12-29: Notes merge by appending, merged in PR #35, [[0006-two-tab-document-merge]].)
 - **History grows per episode.** Each of the 20 history entries copies the whole series: about 12 KB per 2,000-word
   episode per entry, so about 2.4 MB for 10 such episodes (estimated in the phase-2 plan, not measured; plan, "History size"). The 2 MB cap is per PUT, not per
-  file.
+  file. (Note 2026-12-29: PR #34 keeps the newest entry whole and each older one as changes, so a measured 60-episode,
+  100,000-word series with a full ledger is about 1.8 MB, not 19.8 MB; [[0008-history-as-changes]].)
 - **The migration id is not stable when the pre-migration copy fails.** Each read migrates again with a new id, so
   the link reconnects every second and its PUTs fail until the folder is writable. Loss-free, noisy. Owner decision
-  open. (Note 2026-12-29: fixed on branch `fix/two-tab-document-merge`; the id is a fingerprint of the file.)
+  open. (Note 2026-12-29: fixed in PR #35; the id is a fingerprint of the file.)
 - **Order travels from the studio only.** The connector has no reorder tool.
 - **`HANDOFF.md` was not updated for the merges.** At 50dfd6c it still says it was rewritten "from `main` at 2681cad",
   that "All ten PRs are merged", and lists Phase 2 as "awaiting review and merge".

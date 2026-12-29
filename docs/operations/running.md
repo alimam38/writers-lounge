@@ -38,7 +38,7 @@ sources:
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
   - code: app/lib/doc-merge.mjs
-verified_at: 0cb2f35
+verified_at: a399ffa
 ---
 
 # Running Storyline
@@ -61,7 +61,7 @@ Plus the **test gates** that prove a change is sound.
   (`mcp/README.md:7`).
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
-- The npm scripts, from `package.json:6-29`. There is no `dev` script. `lint:js` is the code lint (`lint:prose` is an
+- The npm scripts, from `package.json:6-30`. There is no `dev` script. `lint:js` is the code lint (`lint:prose` is an
   editorial prose check, see section 6); `start` exists for hosting (see "Putting the studio online" below):
 
   | Script | Command | What it does |
@@ -73,6 +73,7 @@ Plus the **test gates** that prove a change is sound.
   | `lint:prose` | `node scripts/lint-prose.mjs` | Runs the Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed (section 6). |
   | `lint:js` | `eslint app mcp scripts` | Code lint: only `no-undef` and `no-unused-vars`, as errors (`eslint.config.mjs`). Blocking in CI. |
   | `test:mcp` | `node mcp/test.mjs` | Connector + honesty-rule checks. |
+  | `test:history` | `node mcp/history.test.mjs` | The connector's history kept as changes (`mcp/history.mjs`, [[0008-history-as-changes]]): diff and apply round trips, the rewrite of a whole history, damaged diffs. |
   | `test:gate` | `node app/lib/gate.test.mjs` | Publish-gate pure-logic checks. |
   | `test:map` | `node app/lib/seriesmap.test.mjs` | Series-map rules (status, totals, milestones, layout). |
   | `test:scaffold` | `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/scaffold.test.mjs` | Offline scaffold in `app/story.js` (Node 22.7 or newer). |
@@ -155,7 +156,7 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
 - **Open an episode:** the editor's address is `/create/episode/?n=<number>`, for example `/create/episode/?n=2`.
   Without `?n=` (or with a number past the end) it opens the current episode (the last one opened), else Episode 1.
 - **Switch:** the editor's top bar has the previous and next arrows and **Episode N of M**, a list of every episode.
-  Each is a plain link, so switching reloads the page; the editor first saves what it is still waiting to save.
+  Each is a plain link, so switching reloads the page; the editor first saves what it is still waiting to save (the text, then the title), and stays on the page, saying which, when a save is refused or can't be made.
 - **Add:** **New episode** at the bottom of that list adds one at the end and opens it. **Add planned episode** on the
   series map adds one at the end without opening it.
 - **Save:** the editor saves only the episode that is open, one field at a time. Each save reads the stored document
@@ -372,7 +373,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
 
 - **Migration.** The first read of a file saved before episodes (title and text at the top) copies it, byte for byte,
   to `series.pre-migration-<time>.json` beside it, then holds it as one episode (marked provisional, so the studio
-  can give it the id of its own Episode 1 when it links). The version does not move. A file already holding episodes
+  can give it the id of its own Episode 1 when it links). Its id is a fingerprint of the file's text (`ep-migrated-<8 hex digits>`, `migrateFlat` in `mcp/series-file.mjs`), so while the copy can't be written every read shows the same episode, and the migration that lands later keeps that id. The version does not move. A file already holding episodes
   is never migrated again. If the copy or the write fails, the connector logs it, works from the migrated series in
   memory and tries the copy again before the next save; it never writes the file without that copy.
 - **Recovery.** A connector process still on the code from before episodes (a Claude window open since before the
@@ -478,7 +479,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 218 checks on Windows (quoted from the 2026-12-29 run on fix/two-tab-document-merge rebased onto main at b182b6f; one SKIP with no network is possible; elsewhere three checks are one SKIP)
+npm run test:mcp      # 218 checks on Windows (quoted from the 2026-12-29 run on main at a399ffa; 217 with no non-loopback network address, one SKIP; elsewhere the three checks that hold series.json or series.bak open from another process are one SKIP, 215 and 214)
 npm run test:history  # 23 checks on the history as changes: diff and apply round trips, the rewrite of a whole history, damaged diffs, the diff entry shape
 npm run test:series   # 151 checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too), the publish-time count and the two-tab merge
 npm run test:store    # 78 checks on the browser storage registry, the episodes saves and Notes

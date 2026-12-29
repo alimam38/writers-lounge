@@ -8,7 +8,7 @@
 
 ## Checks
 
-<!-- Fresh output, quoted, not summarised (CONTRIBUTING.md, rules 5 and 18). npm run lint:js, the build, every test:* script in package.json (today eighteen) and docs-lint. Paste the final lines of each; a SKIP from test:harness is not a pass. -->
+<!-- Fresh output, quoted, not summarised (CONTRIBUTING.md, rules 5 and 18). npm run lint:js, the build, every test:* script in package.json (today nineteen) and docs-lint. Paste the final lines of each; a SKIP from test:harness is not a pass. -->
 
 ```
 npm run lint:js

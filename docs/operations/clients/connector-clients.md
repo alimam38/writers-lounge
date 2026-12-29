@@ -2,7 +2,7 @@
 title: Connector config files for Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI
 type: operation
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-29
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/README.md
@@ -17,7 +17,7 @@ sources:
   - ext: https://docs.grok.com/build/agents-window/help/getting-started/install.md
   - ext: https://developers.openai.com/codex/mcp
   - ext: https://raw.githubusercontent.com/openai/codex/main/README.md
-verified_at: 0cb2f35
+verified_at: a399ffa
 ---
 
 # Connector config files for Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI

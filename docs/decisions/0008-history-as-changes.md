@@ -19,8 +19,9 @@ verified_at: 90c1161
 
 Accepted, 2026-12-29 (the owner's decisions 1 to 5 for the connector at scale; built on branch
 `feat/connector-scale`, code commits 27d257b, then 8896bbd after a first independent review and 668f238 after a
-second; not merged; the commits before the rebase onto `main` at 0168955 are, after it: 27d257b as e8ac0e2, 8896bbd as 1291bad, d25c179 as 8f9e83d, 668f238 as 256acaa and 9c5a5af as 6508d0a; the rebase added 4ca4396 (a test of main's that read raw history entries now reads them rebuilt) and cc16c1e (an unused import `lint:js` refused)). Number 0006 is
-[[0006-two-tab-document-merge]] (branch `fix/two-tab-document-merge`); 0007 is being written on another branch.
+second; merged as PR #34 (b182b6f); the commits before the rebase onto `main` at 0168955 are, after it: 27d257b as e8ac0e2, 8896bbd as 1291bad, d25c179 as 8f9e83d, 668f238 as 256acaa and 9c5a5af as 6508d0a; the rebase added 4ca4396 (a test of main's that read raw history entries now reads them rebuilt) and cc16c1e (an unused import `lint:js` refused)). Number 0006 is
+[[0006-two-tab-document-merge]] (merged as PR #35); there is no 0007: the craft roadmap plan reserves that number
+for ledger proposals, and it was never written.
 It changes the history format that [[0001-rule-of-truth-for-series-data]] names as a restore source (the entries and
 their ids stay the same for the writer), and it updates the size figures of [[0003-ledger-row-cap]] ("The ceiling is
 still large"). Plan: `docs/plans/2026-12-29-connector-scale/plan.md`; rehearsal record:

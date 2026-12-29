@@ -27,7 +27,7 @@ sources:
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: 90c1161
+verified_at: a399ffa
 ---
 
 # Contest Brief and the 100K scheduler
@@ -111,7 +111,9 @@ in `app/lib/series-doc.mjs` stamps it too), and `publishedWordsOf` reads it: edi
 changes the count until it is published again. The field is optional and the document stays schema 2; an episode
 published before it existed counts its words now, and so does one whose stored count is not a whole number. Any other
 status drops it. The dashboard totals, the series map's published totals (`app/lib/seriesmap.mjs`), the card and the
-progress sent to the connector all use it, so they agree.
+progress sent to the connector all use it, so they agree. The count rides in the status that is saved: when the
+browser refuses the save (or the stored story is damaged), Publish stores no count, shows no Published and opens no
+voice step (`publishOutcome`, `app/lib/gate.mjs`; plan `docs/plans/2026-12-29-editor-safety/plan.md`).
 
 > ⚠️ **The editor list still shows an episode's words now.** Only the published totals use the publish-time count. A
 > published episode cut from 1,650 to 200 words reads 200 words on the map and counts 1,650 toward the target until it

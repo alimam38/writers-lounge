@@ -16,7 +16,8 @@ verified_at: 90c1161
 
 ## Status
 
-Accepted, 2026-12-29, on branch `fix/two-tab-document-merge` (plan `docs/plans/2026-12-29-two-tab-merge/plan.md`).
+Accepted, 2026-12-29, built on branch `fix/two-tab-document-merge` and merged as PR #35 (a399ffa; plan
+`docs/plans/2026-12-29-two-tab-merge/plan.md`).
 It refines [[0001-rule-of-truth-for-series-data]] inside the browser and changes nothing between the browser and the
 connector.
 

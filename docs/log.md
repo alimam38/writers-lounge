@@ -700,3 +700,31 @@ Append-only. Newest entries at the bottom.
 - The review's R2 probe (a title typed in one tab while the other saves that episode's text) fails on this branch
   before and after the fix and after the rebase, 4 to 5 rounds of 6: the storage lag, recorded in 0006 and the plan's
   known risks, not fixed here.
+
+## [2026-12-29] docs | refresh after PRs 28 to 35: HANDOFF, CLAUDE.md and AGENTS.md, brief, re-read pages
+
+- Measured on `main` at a399ffa (Windows, Node 24.22.1, after `npm ci`): `npm run lint:js` exit 0; `npm run build` exit 0;
+  nineteen suites, 1,349 checks, 0 failed (`test:mcp` 218, `test:history` 23, `test:gate` 93, `test:map` 58,
+  `test:scaffold` 14, `test:eval` 158, `test:style` 23, `test:pack` 63, `test:packet` 61, `test:store` 78,
+  `test:backup` 60, `test:series` 151, `test:contest` 68, `test:schedule` 58, `test:briefcard` 81, `test:clipboard` 14,
+  `test:prompts` 31, `test:serve` 68, `test:harness` 29). `test:mcp` without a non-loopback address, and off Windows,
+  measured by running a copy of `mcp/test.mjs` with that one condition forced: 217, 215 and 214.
+- `HANDOFF.md`: header from `main` at a399ffa; PRs 1 to 35 merged (items 30 to 35 added); the test table and the gate
+  sentence (nineteen suites, 1,349); open items renumbered (the ledger cap and restore part, CI, clipboard, save
+  warnings, progress, two-tab Notes, the migration id, the `post_review` check and branch protection moved to a
+  "Closed" list; open: two-tab limits and the R2 title race, contest steps 3 to 5, GoDaddy, `npm audit` (now 2 issues,
+  PostCSS under `next`), the episode map and store card, the style-gate mode, the craft roadmap PRs, editor safety
+  follow-ups, the connector-at-scale follow-ups); decisions 0001 to 0006 and 0008, with no 0007 (the craft roadmap plan
+  names it, it was never written). `main` is protected: the `checks` status must pass and the branch must be up to date.
+- `CLAUDE.md` and `AGENTS.md`: the script list (`lint:js`, `test:history`, `test:serve`, `test:harness`), the measured
+  `test:mcp` count, the `series.json` shape (`contest`, `publishProgress`, history as diffs, `series.lock`), the
+  progress record (`progJ`, `progNo`). The engineering brief has a 29 December update and its recommendations 1, 4, 6, 7
+  and 8 are marked done.
+- The fourteen pages PR #33's lander stamped to bd6f6b1 without reading (`git show c5116b0 --stat`), each read against
+  `git diff <previous stamp>..HEAD` of its code sources. Changed: `running` (script range `package.json:6-30`, the
+  `test:history` row, the migration id, the leave guard, the `test:mcp` line), `recovery` (scenario 1 names the other-tab
+  copy in Notes; scenario 2 said the Contest brief is not in the connector, which it has been since PR #27),
+  `contest-brief` (a refused save publishes nothing), `co-writer-governance` and `a6-route-a-design` (the sanction and
+  the review decisions live in the episode now), `2026-12-07-update-handoff` (engines, three dated notes),
+  `connector-clients` (`updated`), the engineering brief. Confirmed, stamp only: decisions 0001 to 0005 and the parity spec.
+  Also: 0006 and 0008 say merged, with no 0007; the PR template says nineteen.
