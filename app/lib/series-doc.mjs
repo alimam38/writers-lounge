@@ -3,8 +3,9 @@
 // document; the editor, the series map, the dashboard, the Sherpa pack and the backups read it through here.
 //
 // The document: { schema: 2, episodes: [episode...], currentEpisodeId, migratedAt }. An episode is
-// { id, title, text, status: { status, publishedAt }, plan, beat, arc, aiReview?, createdAt, updatedAt } (the shape
-// rule is episodeProblems in lib/shapes.mjs). Episode order is the array's order, and an episode's number is its
+// { id, title, text, status: { status, publishedAt, publishedWords? }, plan, beat, arc, aiReview?, createdAt, updatedAt }
+// (the shape rule is episodeProblems in lib/shapes.mjs). publishedWords is optional (schema 2 unchanged): the words the
+// episode had when the writer published it (publishedWordsOf). Episode order is the array's order, and an episode's number is its
 // position (index + 1): it is worked out, never stored. Ids are stable: a planned episode keeps the id the series map
 // gave it, and the first episode gets a new one when the document is made from the older keys.
 //
@@ -207,17 +208,27 @@ export function effectiveStatus(ep) {
   return PLANNED_STATUSES.includes(s) ? s : "planned";
 }
 
-// Episode count, words per episode, published words, and how many are published or finished (complete or published).
+// An episode's published words (owner decision E2, docs/decisions/0004): the words it had when the writer clicked
+// Publish, status.publishedWords, so editing a published episode does not change the count until it is published
+// again. An episode published before that field existed counts its words now. 0 for an episode that is not published.
+export function publishedWordsOf(ep) {
+  const s = ep && isObject(ep.status) ? ep.status : null;
+  if (!s || s.status !== "published") return 0;
+  return Number.isSafeInteger(s.publishedWords) && s.publishedWords >= 0 ? s.publishedWords : countWords(ep.text);
+}
+
+// Episode count, words per episode, published words (publishedWordsOf), and how many are published or finished
+// (complete or published).
 export function summarize(doc) {
   const eps = doc && Array.isArray(doc.episodes) ? doc.episodes : [];
-  const episodes = eps.map((e, i) => ({ id: e.id, n: i + 1, title: typeof e.title === "string" ? e.title : "", words: countWords(e.text), status: effectiveStatus(e) }));
+  const episodes = eps.map((e, i) => ({ id: e.id, n: i + 1, title: typeof e.title === "string" ? e.title : "", words: countWords(e.text), status: effectiveStatus(e), publishedWords: publishedWordsOf(e) }));
   const sum = (list) => list.reduce((t, e) => t + e.words, 0);
   const published = episodes.filter((e) => e.status === "published");
   return {
     count: episodes.length,
     episodes,
     totalWords: sum(episodes),
-    publishedWords: sum(published),
+    publishedWords: published.reduce((t, e) => t + e.publishedWords, 0),
     published: published.length,
     finished: episodes.filter((e) => e.status === "published" || e.status === "complete").length,
     written: episodes.filter((e) => e.words > 0).length,
@@ -287,12 +298,16 @@ export function reorder(doc, ids) {
   return { ok: true, doc: withEpisodes(doc, ids.map((id) => getEpisode(doc, id))) };
 }
 
-// Set one episode's status: a status word (published stamps the time now) or { status, publishedAt }.
+// Set one episode's status: a status word (published stamps the time now) or { status, publishedAt, publishedWords }.
+// Published also stamps publishedWords, the episode's words now unless given; any other status drops it.
 export function setStatus(doc, id, status, opts = {}) {
   const s = typeof status === "string" ? { status, publishedAt: status === "published" ? msOf(opts.now) : null } : status;
   if (!isObject(s) || !EPISODE_STATUSES.includes(s.status)) return refuse(doc, `the status must be one of ${EPISODE_STATUSES.join(", ")}`);
   const publishedAt = typeof s.publishedAt === "number" && Number.isFinite(s.publishedAt) ? s.publishedAt : s.status === "published" ? msOf(opts.now) : null;
-  return patchEpisode(doc, id, { status: { status: s.status, publishedAt } }, opts);
+  if (s.status !== "published") return patchEpisode(doc, id, { status: { status: s.status, publishedAt } }, opts);
+  const ep = getEpisode(doc, id);
+  const publishedWords = Number.isSafeInteger(s.publishedWords) && s.publishedWords >= 0 ? s.publishedWords : countWords(ep && ep.text);
+  return patchEpisode(doc, id, { status: { status: s.status, publishedAt, publishedWords } }, opts);
 }
 
 // Which episode the studio opens when the address names none.

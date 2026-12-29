@@ -6,7 +6,7 @@ import { Logo } from "../../ui";
 import { getUser } from "../../session";
 import { KEYS, read, readRaw, write } from "../../store";
 import { createBrief, validateBrief, CONTENT_RATINGS, RUBRIC_LAYOUTS } from "../../lib/contest.mjs";
-import { formFromBrief, briefInputFromForm } from "../../lib/brief-card.mjs";
+import { formFromBrief, briefInputFromForm, briefWarnings, localDate } from "../../lib/brief-card.mjs";
 
 const RATING_LABELS = { explicit_forbidden: "Explicit content not allowed", adult_permitted: "Adult content permitted", unstated: "Not stated" };
 const LAYOUT_LABELS = { hour1_hour5: "Hour 1 and Hour 5", chapter1_chapter5_hour5: "Chapter 1, Chapter 5 and Hour 5", none: "No checklist" };
@@ -18,12 +18,15 @@ const LISTS = [
 
 /* The Contest Brief, filled in by hand from the contest page (nothing is scraped). Save runs createBrief and
    validateBrief (lib/contest.mjs) and stores the brief only when it has no problems, in its own key
-   (storyline-contest) through app/store.js. The dashboard's Contest brief card reads it. */
+   (storyline-contest) through app/store.js. The dashboard's Contest brief card reads it. A valid brief is saved even
+   when briefWarnings (lib/brief-card.mjs) has advice for it (dates passed, rules read long ago, an empty rubric, a hard
+   pace): the advice shows under "Saved with warnings" and never blocks the save. Clear and the next save remove it. */
 export default function ContestPage() {
   const [user, setUser] = useState(null);
   const [form, setForm] = useState(() => formFromBrief(null));
   const [saved, setSaved] = useState(null);
   const [problems, setProblems] = useState([]);
+  const [warnings, setWarnings] = useState([]);
   const [note, setNote] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -51,11 +54,15 @@ export default function ContestPage() {
     const brief = createBrief(briefInputFromForm(form, saved));
     const v = validateBrief(brief);
     setProblems(v.problems);
+    setWarnings([]);
     if (!v.ok) { setNote("Not saved: fix the problems below first."); return; }
     if (!write(KEYS.contest, brief)) { setNote("Not saved: this browser refused to store the brief."); return; }
+    // The clock is read here, at Save, as the local calendar day; the advice itself is the pure briefWarnings.
+    const advice = briefWarnings(brief, localDate(new Date()));
     setSaved(brief);
     setForm(formFromBrief(brief));
-    setNote("Saved. The dashboard card now shows this brief.");
+    setWarnings(advice);
+    setNote(advice.length ? "Saved with warnings. The dashboard card now shows this brief." : "Saved. The dashboard card now shows this brief.");
   };
 
   // Clear is two steps on two different buttons: the first click disables Clear (so a double-click lands on a dead
@@ -67,6 +74,7 @@ export default function ContestPage() {
     setSaved(null);
     setForm(formFromBrief(null));
     setProblems([]);
+    setWarnings([]);
     setNote("Brief cleared.");
   };
 
@@ -167,6 +175,12 @@ export default function ContestPage() {
               {confirmClear && <button type="button" className="cb-clear" onClick={() => setConfirmClear(false)}>Keep it</button>}
             </div>
             <p className="cb-note" role="status">{note}</p>
+            {warnings.length > 0 && (
+              <div className="cb-warnings">
+                <p>{warnings.length === 1 ? "One point" : `${warnings.length} points`} to check (advice only; the brief is saved):</p>
+                <ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+              </div>
+            )}
           </form>
         </div>
       </div>

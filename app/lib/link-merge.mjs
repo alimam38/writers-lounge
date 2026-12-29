@@ -21,6 +21,7 @@
 
 import { fingerprint } from "./gate.mjs";
 import { validateBrief } from "./contest.mjs";
+import { PROGRESS_REFUSED } from "./packet.mjs";
 
 export const DEFAULT_TITLE = "Untitled Episode";
 const titleOf = (t) => (typeof t === "string" && t.trim() ? t : DEFAULT_TITLE);
@@ -261,6 +262,34 @@ export function contestAction({ mine, theirs, had }) {
   if (had === undefined) return mine === "null" ? "take" : "send";
   return mine !== had ? "send" : "take";
 }
+
+// ---------- publish progress (app/lib/brief-card.mjs publishProgress; decision record 0004) ----------
+// The browser is the only author: publish status never crosses and the connector only stores the aggregate. There is
+// no take. mine is this browser's aggregate as JSON text (undefined when the episodes document can't be read); theirs
+// is the connector's (connectorProgress); had is the aggregate this tab last sent, or found the connector already
+// holding, since it last connected (undefined after a connect); refused is one the connector refused with 400.
+
+// The connector's progress as JSON text ("null" for none), or undefined when its body has no publishProgress field (a
+// connector older than progress over the link): the link then leaves progress alone and never sends it.
+export const connectorProgress = (body) => (body && typeof body === "object" && body.publishProgress !== undefined ? JSON.stringify(body.publishProgress ?? null) : undefined);
+
+// Whether the next PUT carries this browser's progress. Never to an older connector, never an unreadable or refused
+// one, never when the connector already holds it. Otherwise it goes when it changed since had, or with no had (a
+// connect: this browser wins). A different aggregate another browser sent is left standing while this browser's has
+// not changed since, so two browsers never send theirs back and forth.
+export function progressToSend({ mine, theirs, had, refused }) {
+  if (mine === undefined || theirs === undefined || mine === theirs) return false;
+  if (typeof refused === "string" && mine === refused) return false;
+  return had === undefined || mine !== had;
+}
+
+// had after a read: this browser's aggregate when the connector holds exactly it, undefined for a connector with no
+// progress field, else as it was.
+export const progressHad = ({ mine, theirs, had }) => (theirs === undefined ? undefined : mine !== undefined && mine === theirs ? mine : had);
+
+// The connector's message when it refused the progress in a PUT (400 "The publish progress was not saved. ..."), else null.
+export const progressRefusal = (status, body) =>
+  status === 400 && body && typeof body.error === "string" && body.error.startsWith(PROGRESS_REFUSED) ? body.error : null;
 
 // The link's address: the connector's, or for tests only, one given in storyline-link-url when it is a loopback
 // http address ending in /series (anything else is ignored, so the key can't point the link off this computer).

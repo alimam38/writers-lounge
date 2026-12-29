@@ -46,7 +46,7 @@ export function draftRequestProblems(d) {
 }
 
 // One episode of the series document (storyline-series, app/lib/series-doc.mjs): { id, title, text,
-// status: { status, publishedAt }, plan, beat, arc, aiReview?, createdAt, updatedAt }. status.status is the editor's
+// status: { status, publishedAt, publishedWords? }, plan, beat, arc, aiReview?, createdAt, updatedAt }. status.status is the editor's
 // draft, review or published, or a status the series map can set on an episode with no text yet (planned, drafting,
 // complete). aiReview holds only the writer's decisions on the co-writer's items and the sanctioned-draft stamp, never
 // the co-writer's review itself. `where` names the episode in each problem.
@@ -63,6 +63,7 @@ export function episodeProblems(ep, where = "episode") {
   else {
     if (!EPISODE_STATUSES.includes(ep.status.status)) p.push(`${where}.status.status must be one of ${EPISODE_STATUSES.join(", ")}`);
     if (!(ep.status.publishedAt == null || (typeof ep.status.publishedAt === "number" && Number.isFinite(ep.status.publishedAt)))) p.push(`${where}.status.publishedAt must be a time or null`);
+    if (!(ep.status.publishedWords == null || (Number.isSafeInteger(ep.status.publishedWords) && ep.status.publishedWords >= 0))) p.push(`${where}.status.publishedWords must be a whole number, 0 or more, or absent`);
   }
   if (ep.plan != null) for (const x of planProblems(ep.plan)) p.push(`${where}.${x}`);
   if (ep.beat !== undefined && typeof ep.beat !== "string") p.push(`${where}.beat must be text`);

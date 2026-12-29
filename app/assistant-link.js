@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { KEYS, readRaw, write } from "./store.js";
 import { boardKey } from "./lib/store-core.mjs";
-import { projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, episodeFp, linkUrlFrom, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, LINK_URL as CONNECTOR_URL } from "./lib/link-merge.mjs";
+import { projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, episodeFp, linkUrlFrom, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, connectorProgress, progressToSend, progressHad, progressRefusal, LINK_URL as CONNECTOR_URL } from "./lib/link-merge.mjs";
 import { sendableLedger, connectorLedger, ledgerUnsent, ledgerIds, ledgerHadOnConnect } from "./lib/packet.mjs";
+import { publishProgress } from "./lib/brief-card.mjs";
 
 // The editor's side of the Storyline connector. When the writer switches it on, the editor and the connector (started
 // by their AI assistant) keep one copy of the series in step. One loop does both directions, so they never cross.
@@ -39,6 +40,10 @@ import { sendableLedger, connectorLedger, ledgerUnsent, ledgerIds, ledgerHadOnCo
 // storage each turn and goes as one record, no merge (lib/link-merge.mjs contestAction): the browser's copy wins when
 // it changed here, a browser with none takes the connector's, and the connector never writes it itself. A brief the
 // connector refuses (400) is reported once and not sent again until the writer changes it; the rest still goes.
+// Publish progress (lib/brief-card.mjs publishProgress: published words as of each Publish, episodes, first day) is
+// worked out from the stored episodes each turn and sent when it changed (lib/link-merge.mjs progressToSend). It only
+// goes one way: the connector stores it for get_contest_brief and an older connector (no publishProgress field) is
+// left alone. The record of it is this tab's, in memory, and starts again on each connect.
 
 export const LINK_KEY = KEYS.assistantLink;
 export const LINK_URL = CONNECTOR_URL;
@@ -162,6 +167,9 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
   // eps and kept as in storyline-link-sync.
   const synced = useRef(null);
   const remoteEps = useRef(null); // the connector's episodes as last read
+  // Publish progress: theirs, the connector's as last read (JSON text, undefined with an older connector); had and
+  // refused as in lib/link-merge.mjs progressToSend. In memory only.
+  const remoteProgress = useRef({ theirs: undefined, had: undefined, refused: undefined });
   const needFull = useRef(false); // after a send, read the whole series once (the other episodes as the connector has them)
   const lastEdit = useRef(0);
   const latest = useRef({});
@@ -234,6 +242,17 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       else if (act === "send") { if (synced.current.contestJ === undefined) synced.current.contestJ = UNSENT; }
       else synced.current.contestJ = theirs;
       persist();
+    };
+    // Publish progress: this browser's aggregate from the stored episodes (undefined when they can't be read), and what
+    // a read of the connector says (theirs, and had when the connector already holds this browser's).
+    const myProgress = () => {
+      const list = cb.current.readEpisodes ? cb.current.readEpisodes() : null;
+      return Array.isArray(list) ? JSON.stringify(publishProgress(list)) : undefined;
+    };
+    const pullProgress = (s) => {
+      const theirs = connectorProgress(s);
+      const P = remoteProgress.current;
+      remoteProgress.current = { ...P, theirs, had: progressHad({ mine: myProgress(), theirs, had: P.had }) };
     };
     // ledger: the connector's (left out while the writer has unsent rows, or when the connector has no ledger field);
     // ledgerIds: the episodes the link sends rows for, so the page keeps every other row; ledgerBase: the connector's
@@ -331,6 +350,8 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       if (ledgerHadOnConnect({ version: s.version, wentBack }) === undefined) synced.current.ledgerJ = undefined;
       synced.current.contestJ = contestHadOnConnect(synced.current.contestJ, { version: s.version, wentBack });
       pullContest(s); // before a blank start returns: a new browser profile takes the connector's brief too
+      remoteProgress.current = { ...remoteProgress.current, had: undefined }; // a connect: this browser's goes if it differs
+      pullProgress(s);
       const ledgerHad = synced.current.ledgerJ; // before settle moves it: the base for a take below
       const mineLedger = ledgerJson(local.ledger);
       const theirLedger = theirsJson(s);
@@ -421,9 +442,11 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       const ledgerChanged = !!(list && list.length) && ledgerUnsent({ mine: ledgerJson(local.ledger), had: synced.current.ledgerJ });
       const contestNow = myContest();
       const contestChanged = contestNow !== undefined && typeof synced.current.contestJ === "string" && contestNow !== synced.current.contestJ;
+      const progressNow = myProgress();
+      const progressChanged = progressToSend({ mine: progressNow, ...remoteProgress.current });
       const m = list && remoteEps.current ? mergeEpisodesFromConnector({ local: list, remote: remoteEps.current, openId, base: synced.current.eps, kept: synced.current.kept || [] }) : null;
       const othersDirty = !!m && (m.push.length > 0 || m.remove.length > 0 || !!m.order);
-      const dirty = !local.paused && (openDirty || bibleChanged || planChanged || requestChanged || ledgerChanged || contestChanged || othersDirty);
+      const dirty = !local.paused && (openDirty || bibleChanged || planChanged || requestChanged || ledgerChanged || contestChanged || progressChanged || othersDirty);
       if (dirty) {
         if (Date.now() - lastEdit.current < QUIET_MS) return; // still typing: send on a later turn
         const sent = { text: local.text, title: T(local.title) };
@@ -435,6 +458,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
           currentEpisodeId: openId, bible: bibleChanged ? mine : undefined,
           ...(ledgerOut ? { ledger: ledgerOut } : {}),
           ...(contestChanged ? { contest: JSON.parse(contestNow) } : {}), // null clears the connector's brief
+          ...(progressChanged ? { publishProgress: JSON.parse(progressNow) } : {}),
           draftRequest: requestChanged ? local.draftRequest ?? null : undefined, // null cancels the request
         });
         // The connector refused the brief (its check is stricter than this browser's): that brief is recorded as refused
@@ -442,6 +466,9 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
         // send (the words, the plan, the request) goes again on the next turn without it.
         const refusal = contestChanged ? contestRefusal(code, data) : null;
         if (refusal) { synced.current.contestNo = contestNow; persist(); cb.current.notice(refusal); return; }
+        // Likewise the progress: that aggregate is not sent again until it changes, and the rest goes on the next turn.
+        const progressNo = progressChanged ? progressRefusal(code, data) : null;
+        if (progressNo) { remoteProgress.current = { ...remoteProgress.current, refused: progressNow }; cb.current.notice(progressNo); return; }
         if (code === 200) {
           version.current = data.version; hash.current = data.hash || null; needFull.current = true;
           // Only what was sent (and removed) moves in the bookkeeping: the merge here is for sending, and anything it
@@ -449,6 +476,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
           const eps = forget(baseAfterSend(synced.current.eps, sentItems), m ? m.remove : []);
           synced.current = { ...synced.current, ...sent, bible: mine, planJ: asJson(local.plan), drJ: asJson(local.draftRequest), ledgerJ: ledgerOut ? JSON.stringify(ledgerOut) : synced.current.ledgerJ, contestJ: contestChanged ? contestNow : synced.current.contestJ, contestNo: contestChanged ? undefined : synced.current.contestNo, eps, kept: (synced.current.kept || []).filter((id) => id !== openId) };
           persist();
+          if (progressChanged) remoteProgress.current = { theirs: progressNow, had: progressNow, refused: undefined };
           return;
         }
         if (code !== 409) throw new Error(`link ${code}`);
@@ -460,6 +488,7 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
         if (decision.mode === "reconnect") return connect(data);
         mergeOthers(data.episodes, { by: data.by });
         pullContest(data);
+        pullProgress(data);
         if (decision.mode === "ingest") {
           // The open episode did not move on the connector, so the bump was another episode, the canon or the
           // co-writer's review. The writer's words are still the newest: take the news, keep their text, and send
@@ -493,8 +522,9 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       // rule decides, so the writer's words win when the connector still holds what the editor last sent.
       if (s.version < version.current || (s.version === version.current && hash.current && s.hash !== hash.current)) return connect(s, { wentBack: true });
       remoteEps.current = s.episodes;
-      if (s.version === version.current) { mergeOthers(s.episodes, { by: s.by }); return; } // the read after a send: the list only
+      if (s.version === version.current) { mergeOthers(s.episodes, { by: s.by }); pullProgress(s); return; } // the read after a send: the list only
       pullContest(s);
+      pullProgress(s);
       const had = synced.current; // the open episode as the editor last had it
       const P = projectOpen(s, openId);
       if (P.openMissing) return connect(s); // the open episode is gone there (a restore): the connect rule sends it back

@@ -4,9 +4,9 @@
 // createBrief); the series is the browser's episodes document (schema 2, app/lib/series-doc.mjs).
 // Concept page: docs/concepts/contest-brief.md. Plan: docs/plans/2026-12-13-contest-brief-card/plan.md.
 
-import { validateBrief, briefSummary, readableDate, groupDigits, RUBRIC_LAYOUTS, DEFAULT_EPISODE_WORDS } from "./contest.mjs";
+import { validateBrief, briefSummary, readableDate, groupDigits, RUBRIC_LAYOUTS, DEFAULT_EPISODE_WORDS, isIsoDate } from "./contest.mjs";
 import { planSchedule, paceStatus, daysBetween } from "./schedule.mjs";
-import { summarize } from "./series-doc.mjs";
+import { publishedWordsOf } from "./series-doc.mjs";
 
 const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const pad = (n) => String(n).padStart(2, "0");
@@ -27,21 +27,17 @@ export function localDate(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-// What the series has published: words and episodes (the same count the dashboard uses, series-doc summarize) and the
-// local date of the earliest publishedAt, or undefined when no published episode carries a time. An episode published
-// before the contest opened does not start the line before the opening: startedOn is never earlier than brief.dates.opens
-// (with no opens, or no brief, the earliest date stands).
+// What the series has published: words (each published episode's publishedWordsOf, the words it had when it was
+// published: the same count the dashboard uses, series-doc summarize), episodes, and the local date of the earliest
+// publishedAt, or undefined when no published episode carries a time. An episode published before the contest opened
+// does not start the line before the opening: startedOn is never earlier than brief.dates.opens (with no opens, or no
+// brief, the earliest date stands).
 export function publishedFrom(series, brief) {
-  const s = summarize(series);
-  const eps = isObject(series) && Array.isArray(series.episodes) ? series.episodes : [];
-  const times = eps
-    .filter((e) => isObject(e) && isObject(e.status) && e.status.status === "published")
-    .map((e) => e.status.publishedAt)
-    .filter((t) => typeof t === "number" && Number.isFinite(t));
-  let startedOn = times.length ? localDate(new Date(Math.min(...times))) : undefined;
+  const p = publishProgress(isObject(series) ? series.episodes : null);
+  let startedOn = p.startedOn || undefined;
   const opens = isObject(brief) && isObject(brief.dates) ? brief.dates.opens : null;
   if (startedOn && typeof opens === "string" && opens && startedOn < opens) startedOn = opens;
-  return { publishedWords: s.publishedWords, publishedEpisodes: s.published, startedOn };
+  return { publishedWords: p.publishedWords, publishedEpisodes: p.publishedEpisodes, startedOn };
 }
 
 // The pace lines: what is left, the rate for joining today and for joining on the last join day (the roadmap's card
@@ -105,6 +101,60 @@ export function briefCard({ brief, series, today } = {}) {
   } catch {
     return { ...base, state: "invalid", lines: [BAD_BRIEF] };
   }
+}
+
+const paceWarning = (rate) => rate.episodesPerDay > 2
+  ? `That needs about ${rate.episodesPerDay} episodes and ${groupDigits(rate.wordsPerDay)} words a day: quality and steady publishing may suffer. Check the dates before committing.`
+  : null;
+
+// Advice that must not stop a save. These are gaps and unrealistic plans, not the malformed data validateBrief
+// refuses. The form reads the clock only at submit time and passes it here, so this stays testable in Node.
+export function briefWarnings(brief, today) {
+  const warnings = [];
+  if (!isObject(brief)) return warnings;
+  const d = isObject(brief.dates) ? brief.dates : {};
+  const planDay = isIsoDate(d.opens) && isIsoDate(today) && today < d.opens ? d.opens : today;
+  if (isIsoDate(today) && isIsoDate(d.joinBy) && today > d.joinBy) {
+    warnings.push(`The join-by date (${readableDate(d.joinBy)}) has passed. Check that you can still enter this contest.`);
+  }
+  if (isIsoDate(today) && isIsoDate(d.wordsBy) && today > d.wordsBy) {
+    warnings.push(`The word deadline (${readableDate(d.wordsBy)}) has passed. Check the dates before relying on this plan.`);
+  }
+  if (isIsoDate(brief.readOn) && isIsoDate(today) && daysBetween(brief.readOn, today) > 30) {
+    warnings.push(`The contest page was last checked on ${readableDate(brief.readOn)}. Check it again for changed rules or dates.`);
+  }
+  if (isObject(brief.rubric) && RUBRIC_LAYOUTS[brief.rubric.layout]?.length > 0 && (!Array.isArray(brief.rubric.items) || brief.rubric.items.length === 0)) {
+    warnings.push("The rubric layout has checkpoints but no checklist items. Add the contest's judging criteria so they can guide the story.");
+  }
+  if (isIsoDate(planDay) && isIsoDate(d.wordsBy)) {
+    const plan = planSchedule({ brief, today: planDay });
+    if (plan.ok && plan.remainingWords > 0) {
+      const warning = paceWarning(plan.joinToday);
+      if (warning) warnings.push(warning);
+      if (plan.joinOnJoinBy) {
+        const lateWarning = paceWarning(plan.joinOnJoinBy);
+        if (lateWarning && lateWarning !== warning) warnings.push(`Joining on the last day: ${lateWarning}`);
+      }
+    }
+  }
+  return warnings;
+}
+
+// What the studio tells the connector about publication (publishProgress over the link; the connector checks it with
+// cleanPublishProgress, app/lib/packet.mjs). Only this aggregate crosses, never an episode's status: the co-writer
+// cannot publish. publishedWords is publishedWordsOf summed, so editing a published episode leaves it alone;
+// startedOn is the local calendar day of the earliest publishedAt (not moved to the brief's opening: the connector
+// has the brief and the card does that), or null. Every count is a whole number, 0 or more.
+export function publishProgress(episodes) {
+  const list = Array.isArray(episodes) ? episodes : [];
+  const published = list.filter((e) => isObject(e) && isObject(e.status) && e.status.status === "published");
+  const times = published.map((e) => e.status.publishedAt).filter((t) => typeof t === "number" && Number.isFinite(t));
+  const startedOn = times.length ? localDate(new Date(Math.min(...times))) : undefined;
+  return {
+    publishedWords: published.reduce((n, e) => n + publishedWordsOf(e), 0),
+    publishedEpisodes: published.length,
+    startedOn: startedOn || null,
+  };
 }
 
 // ---------- the contest page's form ----------

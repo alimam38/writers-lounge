@@ -5,8 +5,9 @@
 // docs/concepts/contest-brief.md (The Billionaire Next Door, 1,650 words an episode). Run: npm run test:briefcard
 import { isDeepStrictEqual } from "node:util";
 import { createBrief, validateBrief } from "./contest.mjs";
-import { validateDoc } from "./series-doc.mjs";
-import { briefCard, publishedFrom, localDate, formFromBrief, briefInputFromForm, rubricItem, TITLE, NO_BRIEF, BAD_BRIEF, NOTHING_PUBLISHED, NO_WORDS_YET, NO_START } from "./brief-card.mjs";
+import { validateDoc, setStatus, patchEpisode } from "./series-doc.mjs";
+import { cleanPublishProgress } from "./packet.mjs";
+import { briefCard, publishedFrom, publishProgress, localDate, formFromBrief, briefInputFromForm, rubricItem, briefWarnings, TITLE, NO_BRIEF, BAD_BRIEF, NOTHING_PUBLISHED, NO_WORDS_YET, NO_START } from "./brief-card.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -172,6 +173,29 @@ try {
   check(localDate(new Date(2027, 0, 5, 23, 30)) === "2027-01-05" && localDate(new Date(2027, 0, 5, 0, 5)) === "2027-01-05", "localDate gives the local calendar day, late evening and just after midnight alike");
   check(localDate(new Date(2028, 1, 29)) === "2028-02-29" && localDate(new Date("nonsense")) === undefined && localDate("2027-01-05") === undefined, "localDate handles a leap day and refuses what is not a Date");
 
+  // ---------- publish progress and the publish-time count (owner decision E2) ----------
+  const stamp = (e, publishedWords) => ({ ...e, status: { ...e.status, publishedWords } });
+  const pp = publishProgress([ep("e1", 100, "published", noon("2026-11-20")), ep("e2", 50, "published", noon("2026-11-03")), ep("e3", 70, "review", noon("2026-10-01")), ep("e4", 10, "draft")]);
+  check(same(pp, { publishedWords: 150, publishedEpisodes: 2, startedOn: "2026-11-03" }) && cleanPublishProgress(pp).ok,
+    "publishProgress: published episodes only, the earliest local publish day, and the connector's check passes it", show(pp));
+  check(same(publishProgress(null), { publishedWords: 0, publishedEpisodes: 0, startedOn: null }) && same(publishProgress([ep("e1", 100, "published")]), { publishedWords: 100, publishedEpisodes: 1, startedOn: null })
+    && cleanPublishProgress(publishProgress(null)).ok && cleanPublishProgress(publishProgress([ep("e1", 100, "published")])).ok,
+    "publishProgress: nothing published is 0, 0, null; a published episode with no publish time gives startedOn null; both pass the connector's check");
+  const earlyP = publishProgress(early.episodes);
+  check(earlyP.startedOn === "2026-10-01" && publishedFrom(early, B).startedOn === "2026-10-29",
+    "publishProgress keeps the real first day (the connector has the brief); the card moves it to the opening date", show(earlyP));
+  // Published at 1,650 words, then cut to 200: the card and the progress keep 1,650.
+  const atPublish = stamp(ep("e1", 200, "published", noon("2026-11-03")), 1650);
+  check(publishProgress([atPublish]).publishedWords === 1650 && publishedFrom(doc(atPublish), B).publishedWords === 1650 && validateDoc(doc(atPublish)).length === 0,
+    "an episode cut after Publish keeps the words it had when published, in the progress and on the card", show(publishProgress([atPublish])));
+  const pubDoc = setStatus(doc(ep("e1", 30000)), "e1", { status: "published", publishedAt: noon("2026-10-01") }).doc;
+  const cut = patchEpisode(pubDoc, "e1", { text: words(10) }).doc;
+  const cutCard = card(cut);
+  check(cutCard.pace && cutCard.pace.message === earlyCard.pace.message && publishProgress(cut.episodes).publishedWords === 30000,
+    "the card's pace after the text is cut to 10 words is the pace for the 30,000 words published (setStatus stamped them)", show(cutCard.pace));
+  check(publishProgress([stamp(ep("e1", 200, "draft"), 1650)]).publishedWords === 0 && publishProgress([stamp(ep("e1", 200, "published"), -1)]).publishedWords === 200,
+    "a stamp on an episode that is no longer published counts nothing; a broken stamp falls back to the words now");
+
   // ---------- the contest page's form ----------
   const full = brief({ judging: ["theme fit", "steady publishing"], premises: ["coder denied credit"], disqualifiers: ["English character names"], forbiddenElements: ["magic"],
     contentRating: "explicit_forbidden", sourceUrl: "https://example.com/c", readOn: "2026-12-04", episodeWords: { min: 1600, max: 1800, hardMin: 1200, hardMax: 4000 },
@@ -194,6 +218,33 @@ try {
     "a word target of lots and a rubric line with no section are named by the validator, not repaired", show(wrong.problems));
   check(same(rubricItem("Chapter 5: by Episode 5: the resource"), { section: "chapter5", text: " by Episode 5: the resource" }) && same(rubricItem("plain"), { section: "", text: "plain" }),
     "a rubric line splits at its first colon only");
+
+  // ---------- save-time warnings ----------
+  check(same(briefWarnings(B, "2026-12-04"), []), "the standard brief on 4 Dec has no save warnings", show(briefWarnings(B, "2026-12-04")));
+  check(same(briefWarnings(null, "2026-12-04"), []), "a missing brief gives no warnings and never throws");
+  const lateJoin = briefWarnings(B, "2026-12-30");
+  check(lateJoin.some((warning) => warning === "The join-by date (29 Dec 2026) has passed. Check that you can still enter this contest.")
+    && !lateJoin.some((warning) => /word deadline/.test(warning)), "after join-by but before the deadline, only entry is warned about", show(lateJoin));
+  const closedBrief = briefWarnings(B, "2027-02-01");
+  check(closedBrief.some((warning) => /join-by date .* has passed/.test(warning)) && closedBrief.some((warning) => warning === "The word deadline (29 Jan 2027) has passed. Check the dates before relying on this plan.")
+    && !closedBrief.some((warning) => /episodes and/.test(warning)), "a closed contest warns about both dates without offering an impossible pace", show(closedBrief));
+  check(briefWarnings(brief({ dates: { ...DATES, joinBy: "2026-12-04" } }), "2026-12-04").every((warning) => !/join-by date/.test(warning)), "joining on the join-by day itself is not warned as closed");
+  const stale = briefWarnings(brief({ readOn: "2026-10-01" }), "2026-12-04");
+  check(stale.some((warning) => warning === "The contest page was last checked on 1 Oct 2026. Check it again for changed rules or dates."), "a contest page read more than 30 days ago is flagged for another look", show(stale));
+  check(briefWarnings(brief({ readOn: "2026-11-04" }), "2026-12-04").every((warning) => !/last checked/.test(warning)), "a page read exactly 30 days ago is not yet stale");
+  const emptyRubric = briefWarnings(brief({ rubric: { layout: "hour1_hour5", items: [] } }), "2026-12-04");
+  check(emptyRubric.includes("The rubric layout has checkpoints but no checklist items. Add the contest's judging criteria so they can guide the story."), "a chosen rubric with no items explains what to add", show(emptyRubric));
+  check(briefWarnings(brief({ rubric: { layout: "none", items: [] } }), "2026-12-04").every((warning) => !/rubric/.test(warning)), "no checklist is a valid choice and is not warned about");
+  const hardPace = briefWarnings(B, "2026-12-29");
+  check(hardPace.length === 0, "the roadmap's expected last-day pace of two episodes a day is not treated as a defect", show(hardPace));
+  const severePace = briefWarnings(brief({ dates: { opens: "2026-12-01", joinBy: "2027-01-20", wordsBy: "2027-01-29" } }), "2027-01-20");
+  check(severePace.some((warning) => /quality and steady publishing may suffer/.test(warning)), "more than two episodes a day carries a quality and steady-publishing warning", show(severePace));
+  const beforeOpen = briefWarnings(brief({ dates: { opens: "2027-01-01", joinBy: "2027-01-05", wordsBy: "2027-01-10" } }), "2026-12-04");
+  check(beforeOpen.some((warning) => /about 6\.8 episodes and 11,112 words a day/.test(warning)) && !beforeOpen.some((warning) => /about 11\.2 episodes/.test(warning)), "before opening, pace is measured from the opening day rather than exaggerating today's rate", show(beforeOpen));
+  const noOpening = briefWarnings(brief({ dates: { joinBy: "2026-12-29", wordsBy: "2027-01-29" } }), "2026-12-04");
+  check(noOpening.length === 0 && validateBrief(brief({ dates: { joinBy: "2026-12-29", wordsBy: "2027-01-29" } })).ok, "a valid brief without an opening date still gets a plan and no false warnings", show(noOpening));
+  check(briefWarnings(brief({ readOn: "2026-10-01" }), "not-a-date").length === 0 && briefWarnings(B, undefined).length === 0,
+    "an absent or invalid clock gives no fabricated date warnings");
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {

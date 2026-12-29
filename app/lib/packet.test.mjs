@@ -1,6 +1,6 @@
 // The drafting packet: as of this episode only. Run: npm run test:packet
 import { isDeepStrictEqual } from "node:util";
-import { cappedRows, cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, fullEpisodes, fullEpisodesByRow, ledgerHadOnConnect, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX, STATE_PER_EPISODE, STATES_MAX, THREADS_PER_EPISODE, THREADS_MAX } from "./packet.mjs";
+import { cappedRows, cleanLedger, cleanPublishProgress, progressProblems, PROGRESS_REFUSED, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, fullEpisodes, fullEpisodesByRow, ledgerHadOnConnect, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX, STATE_PER_EPISODE, STATES_MAX, THREADS_PER_EPISODE, THREADS_MAX } from "./packet.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -244,6 +244,32 @@ check(same(fullEpisodesByRow(byRowCases[3], ids).threads[0], ["ep-2"]) && same(f
   const took = mergeLedgerIn(tab, restored, rIds, { stored: tab, base });
   check(same(took, { states: [a, half, ghost, unsent], threads: [t1] }) && same(sendableLedger(took, rIds), { states: [a, unsent], threads: [t1] }),
     "restore: a take after a connector restore with fewer rows drops the sendable rows that were on the tab's base, keeps held rows (half-typed, naming an episode the connector lacks) and the tab's unsent row, and sends that row next", show(took));
+}
+
+// ---------- publish progress over the link (cleanPublishProgress) ----------
+{
+  const P = { publishedWords: 3300, publishedEpisodes: 2, startedOn: "2026-11-02" };
+  const ok = cleanPublishProgress(P);
+  check(ok.ok === true && same(ok.value, P) && ok.value !== P && same(Object.keys(ok.value), ["publishedWords", "publishedEpisodes", "startedOn"]),
+    "progress: whole counts and a real day are stored as a copy, in the fixed key order", show(ok));
+  const keyOrder = cleanPublishProgress({ startedOn: null, publishedEpisodes: 0, publishedWords: 0 });
+  check(keyOrder.ok && JSON.stringify(keyOrder.value) === '{"publishedWords":0,"publishedEpisodes":0,"startedOn":null}',
+    "progress: nothing published (0, 0, null) is valid, and is stored in the same key order however it was sent", show(keyOrder));
+  check(cleanPublishProgress({ publishedWords: 1650, publishedEpisodes: 1, startedOn: null }).ok, "progress: a published episode with no publish day gives startedOn null, which is valid");
+  const bad = [
+    null, undefined, [], "3300", 3300,
+    { ...P, publishedWords: -1 }, { ...P, publishedWords: 1.5 }, { ...P, publishedWords: "3300" }, { ...P, publishedWords: Number.MAX_SAFE_INTEGER + 2 }, { ...P, publishedWords: NaN },
+    { ...P, publishedEpisodes: -2 }, { ...P, publishedEpisodes: null },
+    { ...P, startedOn: "2026-02-30" }, { ...P, startedOn: "2 Nov 2026" }, { ...P, startedOn: 1764000000000 }, { ...P, startedOn: undefined }, { publishedWords: 1, publishedEpisodes: 1 },
+    { ...P, extra: true }, { publishedWords: 10, publishedEpisodes: 0, startedOn: null }, { publishedWords: 0, publishedEpisodes: 0, startedOn: "2026-11-02" },
+  ];
+  const wrong = bad.filter((v) => { const r = cleanPublishProgress(v); return r.ok !== false || typeof r.error !== "string" || !r.error.startsWith(PROGRESS_REFUSED + " ") || "value" in r; });
+  check(wrong.length === 0, "progress: anything else is refused whole with \"The publish progress was not saved.\" and its problem (not an object, negative, fractional, text or unsafe counts, a day that is not real or not written YYYY-MM-DD, a missing or extra field, words or a start day with no published episode)", show(wrong));
+  const named = progressProblems({ publishedWords: -1, publishedEpisodes: "two", startedOn: "soon", note: "x" });
+  check(named.length === 4 && named.some((p) => /fields it does not use: note/.test(p)) && named.some((p) => /publishedWords must be a whole number/.test(p))
+    && named.some((p) => /publishedEpisodes must be a whole number/.test(p)) && named.some((p) => /startedOn must be a date written YYYY-MM-DD, or null/.test(p)),
+    "progress: every problem is named, not only the first", show(named));
+  check(PROGRESS_REFUSED === "The publish progress was not saved.", "progress: the refusal sentence the link recognises");
 }
 
 check(episodePacket(series, "missing") === null, "an episode the series does not have has no packet");

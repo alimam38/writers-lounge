@@ -32,6 +32,10 @@
 .cb-problems { padding: var(--sp-xl) var(--sp-2xl); border: 1px solid var(--c-red-500); border-radius: var(--r-l); color: var(--c-primary); font-size: var(--text-md); line-height: var(--lead-lg); }
 .cb-problems p { margin: 0 0 var(--sp-lg); font-weight: 600; }
 .cb-problems ul { margin: 0; padding: 0 0 0 var(--sp-3xl); display: flex; flex-direction: column; gap: var(--sp-md); }
+/* Save-time advice (briefWarnings): the panel beside .cb-problems, in the purple token, since a warning never blocks a save. */
+.cb-warnings { padding: var(--sp-xl) var(--sp-2xl); border: 1px solid var(--c-purple-800); border-radius: var(--r-l); color: var(--c-primary); font-size: var(--text-md); line-height: var(--lead-lg); }
+.cb-warnings p { margin: 0 0 var(--sp-lg); font-weight: 600; color: var(--c-purple-800); }
+.cb-warnings ul { margin: 0; padding: 0 0 0 var(--sp-3xl); display: flex; flex-direction: column; gap: var(--sp-md); }
 .cb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-lg); }
 .cb-clear { height: 34px; padding: 0 var(--sp-2xl); border: 1px solid var(--c-white-20); border-radius: var(--r-full); background: transparent; color: var(--c-primary); font: 600 var(--text-md)/1 var(--font-text); cursor: pointer; }
 .cb-clear:hover { background: var(--c-white-10); }
