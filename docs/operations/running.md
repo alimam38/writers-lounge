@@ -455,7 +455,7 @@ npm run test:mcp      # 192 checks (quoted from the 2026-12-29 run on fix/post-r
 npm run test:series   # 103 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
-npm run test:gate     # 64 checks on the publish-gate rules
+npm run test:gate     # 88 checks on the publish-gate rules
 npm run test:map      # 56 checks on the series map rules
 npm run test:scaffold # 14 checks on the offline scaffold (Node 22.7 or newer)
 npm run test:eval     # 158 checks, eval-scorer self-test

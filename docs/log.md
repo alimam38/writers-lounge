@@ -444,3 +444,31 @@ Append-only. Newest entries at the bottom.
   minutes (then kills it and prints FAIL), waits 200 ms between connector probes on a non-200 answer as well as on a
   refusal, and removes its temporary folder on Ctrl+C. `test:serve` 58 to 68, eighteen suites, 1,184 checks. Known limit
   kept, not fixed: the ESLint config merges browser and node globals (plan, "Known risks").
+
+## [2026-12-29] fix | editor safety: publish checks its save, guarded leaving, Unicode Fix, Replace storyboard (branch `fix/editor-safety`, code at 190b0ae)
+
+- Publish: `doPublish` showed Published and opened the voice step before the save was known; with storage refused the
+  page said Published while the episode stayed a draft. Now `publishOutcome` (`app/lib/gate.mjs`) decides: only a kept
+  save shows Published and the voice step; a refused one leaves the status and says "Not published. This browser
+  refused to save. ..." (the NOT SAVED badge's sentence).
+- Leaving: Back, Previous, Next and the episode menu run the New episode guard (`beforeLeave`) before they navigate;
+  with unsaved text that can't be stored (or a draft streaming in) the page stays and says "This episode has unsaved
+  text; copy it first". They stay links (Enter works; new-tab clicks are left to the browser).
+- Fix: `wordRe` used `\b` (A to Z only), so spans with curly quotes, accents or a closing period never matched, and
+  "caf" matched inside "café". It now puts a Unicode letter boundary only at an edge where the span itself has a
+  letter. `applyFix` does every Fix and refuses a span that isn't in the draft as a word, for the counted review too
+  (before, its Fix marked an item fixed with nothing changed). `test:gate` 64 to 88.
+- Dashboard: "New series" is "Replace storyboard" (owner decision E3) with the line "Starts a new storyboard. Your
+  episodes, story bible, STATE ledger and contest brief stay."; shown only when there is a storyboard.
+- Built on `main` at 365776e as f7146d4; PRs #29 and #28 merged meanwhile, so the code commit was cherry-picked onto
+  dc7afec (a36c24a) and then onto 3b4dde7 as 190b0ae, with no conflict, and the docs were redone on that base.
+- Browser rehearsal against this build and a control build of `main` at dc7afec (the same app as 3b4dde7): `docs/plans/2026-12-29-editor-safety/rehearsal.md`.
+  Plan, decisions and known limits: `docs/plans/2026-12-29-editor-safety/plan.md`. Docs: [[co-writer-governance]] (the
+  gate's functions and count), [[running]] and `mcp/README.md` (count), `HANDOFF.md` (page table, count, item 13);
+  `verified_at` moved to 190b0ae on the seven pages that cite the changed files, after checking each against the change.
+- Gates on 190b0ae: every `test:*` script, 0 failed (`test:mcp` 186, `test:gate` 88, `test:map` 56, `test:scaffold`
+  14, `test:eval` 158, `test:style` 23, `test:pack` 63, `test:packet` 55, `test:store` 68, `test:backup` 60,
+  `test:series` 103, `test:contest` 68, `test:schedule` 58, `test:briefcard` 60, `test:clipboard` 14, `test:prompts`
+  31; sixteen suites, 1,105 checks); `npm run build` exit 0; docs-lint ok with no stale page; no em dash added.
+- Open for the owner (HANDOFF item 13): the action with no storyboard, the `/create/` title and the chat's "Start a new
+  series" confirm, Clear episode's save check, the browser Back button and tab close.
