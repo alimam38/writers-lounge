@@ -566,3 +566,16 @@ Append-only. Newest entries at the bottom.
   [[2026-12-07-update-handoff]], [[a6-route-a-design]], [[recovery]], [[engineering-brief-2026-12-07]] (it cites 0002,
   so a follow-up commit moves its stamp past this one).
 - Not rebased or pushed: `main` will move (the editor-safety branch lands first).
+
+## [2026-12-29] chore | rebased onto main at 994cc11 (PRs #30 to #32 merged); publish path merged
+
+- Conflict in `app/create/episode/page.jsx` `doPublish`: kept PR #32's `saveEpisodeResult` and `publishOutcome`, and
+  put `publishedWords: words` into the `next` status they save, so the stamp is kept only when the save is (a refused
+  save leaves the status, and the badge, as they were). Docs conflicts (HANDOFF, log, running, brief, 0004,
+  `mcp/README.md`): both sides kept, this branch's entries last; counts re-measured.
+- Gates on the rebased branch: eighteen `test:*` scripts, 1,276 checks, 0 failed (`test:mcp` 200, `test:series` 127,
+  `test:briefcard` 81, `test:packet` 61, `test:map` 58, `test:gate` 93, `test:store` 70); `npm run lint:js` exit 0;
+  `npm run build` exit 0.
+- Browser rehearsal run again on the merged publish path (`docs/plans/2026-12-29-publish-progress/rehearsal.md`,
+  dated addition): 2a to 2c and 3a, 3b passed; the refused publish stamps nothing, shows no Published badge and sends
+  no progress.

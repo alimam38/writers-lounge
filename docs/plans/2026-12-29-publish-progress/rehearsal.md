@@ -259,3 +259,26 @@ carry no progress and change no content, so the connector adds no history entry 
 after). The progress no longer moves the version or the history on a reload. The run's first version check asked for
 an unchanged version and failed on those resume sends; it was replaced by the history and progress check above, and
 the run repeated.
+
+## Addition, 2026-12-29: after the rebase onto main at 994cc11 (PR #32's publish path merged)
+
+The rebase put this branch's `publishedWords` stamp into `doPublish` beside PR #32's `publishOutcome` check: the
+stamp rides in the status that is saved (`next`), so it is written only when the save is kept, and a refused save
+leaves the status as it was. Code at bd6f6b1 plus the docs commits after it (no app change after the build of `out/`).
+The reviewer's script (`wl-review-scripts/rehearse.mjs`, playwright-core under `wl-reconnect-rehearsal`, run from
+outside the repository, its own connector on a spare port and a temp folder; never 4723 or `~/.storyline`) and the fix
+pass's script (`wl-fix/rehearse.mjs`) were run again. Results (the browser steps are 2a to 2e and 3a, 3b of this
+record):
+
+```text
+PASS 2a stamp: {"status":"published","publishedAt":1798529211254,"publishedWords":1100}
+PASS 2b progress 1100/1: {"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"}
+PASS 2c shrink keeps 1100: {"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"}
+PASS 3a refused: nothing stamped, no progress sent: stored={"status":"draft","publishedAt":null} progress={"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"}
+PASS 3b refused: no Published badge: badge=Draft button=Publish saveState=ASSISTANT LINKED
+errors: []
+```
+
+The same run also passed steps 1, 2d, 2e, 4a and 5 (10 of 10); the fix pass's script passed its five checks (nothing
+published sends no progress; A publishes and the connector holds 1100/1; a fresh B sends none; three reloads each send
+none; A unpublishing sends the zeros once).
