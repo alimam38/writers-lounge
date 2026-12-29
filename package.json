@@ -24,7 +24,8 @@
     "test:schedule": "node app/lib/schedule.test.mjs",
     "test:briefcard": "node app/lib/brief-card.test.mjs",
     "test:clipboard": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON app/lib/clipboard.test.mjs",
-    "test:prompts": "node app/lib/prompts.test.mjs"
+    "test:prompts": "node app/lib/prompts.test.mjs",
+    "test:serve": "node scripts/serve-core.test.mjs"
   },
   "engines": {
     "node": ">=22.7"
