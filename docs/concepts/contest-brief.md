@@ -2,7 +2,7 @@
 title: Contest Brief and the 100K scheduler
 type: concept
 created: 2026-12-13
-updated: 2026-12-14
+updated: 2026-12-29
 sources:
   - code: app/lib/contest.mjs
   - code: app/create/map/page.jsx
@@ -163,7 +163,7 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
 
 ## How the scheduler reads it
 
-`planSchedule` (`app/lib/schedule.mjs:65`) takes the brief, today's date, words per episode (default: the middle of
+`planSchedule` (`app/lib/schedule.mjs:64`) takes the brief, today's date, words per episode (default: the middle of
 the advised band, 1,650), and the words and episodes already published. It returns the episodes still needed, the
 days left to `wordsBy`, the pace for joining today and for joining on `joinBy`, and the milestones.
 
@@ -189,13 +189,13 @@ At 1,650 words an episode the review falls in Episode 16, Hour 5 and Gold in Epi
 at 1,800 they move to 14, 28 and 56. Dates assume a steady daily rhythm from today, so the last episode lands on the
 due date.
 
-`paceStatus` (`app/lib/schedule.mjs:171`) compares published words with a straight line from the opening date (or
+`paceStatus` (`app/lib/schedule.mjs:170`) compares published words with a straight line from the opening date (or
 the day the writer joined, `startedOn`) to `wordsBy`. Within one episode of the line either way is `on_pace`;
 otherwise `ahead` or `behind`, with the deficit in words and in episodes to catch up.
 
 > ⚠️ **Days left is the plain difference** from today to the due date: today counts, the due day does not. That is
 > what gives the roadmap's 56 and 31 days; counting both ends would break the worked example. On the due day itself
-> the rates put everything left on that one day (`app/lib/schedule.mjs:87`), an assumption, since words can still be
+> the rates put everything left on that one day (`app/lib/schedule.mjs:86`), an assumption, since words can still be
 > published that day.
 
 > ⚠️ **Episode numbers come from words, never constants.** The roadmap's "about episode 15, 30 and 61" are

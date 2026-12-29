@@ -139,7 +139,7 @@ From the table in [[recovery]] (`%USERPROFILE%\.storyline\`, or `STORYLINE_DATA`
 ## How to run and test
 
 Node.js 20 or newer (`package.json` `engines`: `>=20`). `test:scaffold` needs Node 22.7 or newer
-([[running]]). From the repo root:
+([[running]]). (29 December: `engines` is now `>=22.7`, on branch `chore/hygiene-and-gates`.) From the repo root:
 
 ```bash
 npm install
