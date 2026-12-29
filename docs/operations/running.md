@@ -2,7 +2,7 @@
 title: Running Storyline
 type: operation
 created: 2026-11-13
-updated: 2026-12-16
+updated: 2026-12-29
 sources:
   - code: package.json
   - code: app/lib/clipboard.test.mjs
@@ -247,7 +247,7 @@ assistant's).
 ## 2. The MCP connector
 
 One file, no dependencies: `mcp/storyline-mcp.mjs` (with `mcp/series-file.mjs` and `mcp/restore.mjs` beside it). A
-normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1072-1075`): MCP over stdio *and* the studio's
+normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1099-1102`): MCP over stdio *and* the studio's
 editor link on `127.0.0.1:4723`.
 
 - **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fifteen
@@ -345,6 +345,13 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   `post_review` take `episode`. With more than one episode and no `episode`, the write is refused and the answer lists
   the episodes (number, id, title). With one episode it may be left out. `set_current_episode` changes no words, but
   raises the version.
+- **A review names the version it read.** `post_review` needs `base_version`, the version `get_series` returned
+  when the co-writer read the episode, and stamps the review against the text at that version. Any other version
+  is refused with nothing written: "The text changed since you read it (version 1 to 2). Read it again, then post."
+  (`code` 409 in the answer); a post without it, or with one that is not a whole number, is refused with `code` 400
+  and a sentence naming `base_version` (`checkReviewVersion`, `mcp/storyline-mcp.mjs:524-543`). The check is
+  series-wide: a bible save or another post also asks for a fresh read. The studio's own staleness check (the
+  fingerprint against the review's stamp, `app/lib/gate.mjs`) is unchanged.
 - **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
   board, draftRequest, ledger?, contest?, currentEpisodeId }`. `contest` is the Contest Brief: checked with
   `validateBrief` and refused whole with 400, `null` clears it ([[0004-contest-brief-through-the-connector]]). Only the episodes it carries change; an unknown id is added at the end,
@@ -362,7 +369,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
 > link**, though the attached Claude's stdio tools still work
-> (`mcp/storyline-mcp.mjs:1065`). If the studio won't link, check that port first.
+> (`mcp/storyline-mcp.mjs:1092`). If the studio won't link, check that port first.
 
 > ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
 > update the path** in the `claude mcp add` command / Desktop config, or the client will
@@ -419,7 +426,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 186 checks (quoted from the 2026-12-13 run at 6516812; one SKIP with no network is possible)
+npm run test:mcp      # 191 checks (quoted from the 2026-12-29 run on fix/post-review-version-check; one SKIP with no network is possible)
 npm run test:series   # 103 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
 npm run test:store    # 68 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore

@@ -2,7 +2,7 @@
 title: Co-writer governance layer
 type: history
 created: 2026-11-12
-updated: 2026-12-13
+updated: 2026-12-29
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: app/lib/gate.mjs
@@ -75,6 +75,12 @@ All four are in. The pure rules of the publish gate live in `app/lib/gate.mjs` (
 - **page.jsx (Decision 2), implemented:** under `settings.hardGate`, a tier-3 `status:"routed"` and a blocking tier-2 `status:"routed"` still count as open blockers; only `reviewed` (tier-3) / `fixed`|`keep` (tier-2) clear (`openBlockersOf`). A routed item shows as still holding ("Routed to your co-writer. Still needs your sign-off.") instead of as resolved. Soft gate unchanged: routing clears, and only an open item counts.
 - **page.jsx (Decision 3), implemented:** the page keeps a persisted "sanctioned draft" entry, `{ forHash, forAt, hash, len }` (localStorage key `storyline-ai-sanctioned-hash`), tied to the review it belongs to (that review's `reviewedHash` and post time, so a re-review starts over; an entry for another review, or a malformed one, is ignored: `sanctionOf`). It starts as the review's own stamp (`reviewedHash`, `reviewedLen`) and moves only when the writer applies a co-writer Fix (`fixItem`) to a review that was current just before it; a studio name-slip Fix never moves it. `staleFor`: stale when `fingerprint(text) !== hash` or `text.length !== len`. Any other edit diverges and makes the review stale; a sanctioned fix does not.
 - **mcp/storyline-mcp.mjs (done):** the concise `instructions` string lives in the `INSTRUCTIONS` constant and is returned in the `initialize` result; its first paragraph is the connector's pre-existing usage guidance, kept as is. A test asserts initialize returns the usage guidance and each honesty rule. The `post_review` tool description no longer tells the co-writer to fold `check_continuity`'s name corrections into tier-2: the studio runs that floor itself (Decision 1), and `check_continuity` stays available to see the current drift state. Its tier-3 sentence says that any claim, or any narrative or continuity question, the co-writer cannot ground belongs in tier-3 (so a grounded narrative or continuity correction can be tier-2).
+
+## Note, 2026-12-29: a review names the version it read
+
+Added after the design above, which stays as it was. The ChatGPT review of 2026-12-28 reproduced a gap: `post_review` stamped the review (`baseVersion`, `reviewedLen`, `reviewedHash`) against whatever text was stored when the post arrived, so a review read at version 1 and posted after the writer typed (version 2) read as current (`staleFor` false) for a sentence the reviewer never saw. The studio's staleness check (Decision 3) cannot catch that, because the stamp itself was wrong.
+
+The connector now enforces it: `post_review` requires `base_version`, the version the co-writer read, and refuses any other version with nothing stored ("The text changed since you read it (version 1 to 2). Read it again, then post.", `code` 409; a missing or malformed `base_version` is `code` 400 with a sentence naming it). The stamp is taken from the text at `base_version`, which is the current text whenever a post is accepted. The check is series-wide, as the review advised for a first version: it can refuse a review whose episode text did not change (a bible save, another post), never accept one whose text did. The concise instructions tell the co-writer to pass the version it read and to re-read when refused. The browser's staleness check is unchanged. Plan and rehearsal: `docs/plans/2026-12-29-post-review-version-check/`.
 
 ## Deferred (next, not this build)
 

@@ -36,7 +36,7 @@ try {
   for (const [label, text] of texts) {
     callTool("write_episode", { mode: "replace", text, expected_version: callTool("get_series", {}).version });
     const stored = callTool("get_series", {}).episode.text; // what the connector hashes (it trims and normalises line ends)
-    const posted = callTool("post_review", { review: { tier1: [{ id: "a", label: "l", why: "w" }] } }).aiReview;
+    const posted = callTool("post_review", { review: { tier1: [{ id: "a", label: "l", why: "w" }] }, base_version: callTool("get_series", {}).version }).aiReview;
     check(posted.reviewedHash === fingerprint(stored) && posted.reviewedLen === stored.length,
       `fingerprint and length equal the connector's own stamp on a review of: ${label}`, show({ connector: [posted.reviewedHash, posted.reviewedLen], page: [fingerprint(stored), stored.length] }));
   }

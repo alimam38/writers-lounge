@@ -357,3 +357,22 @@ Append-only. Newest entries at the bottom.
   `command`, `args` and `startup_timeout_sec = 30`; `codex mcp add` and `codex mcp list`). Shape and commands checked
   against https://developers.openai.com/codex/mcp, fetched 2026-12-16; install lines from the `openai/codex` README.
   `codex-config.toml` parse-checked with `tomllib`. State as in the line above.
+## [2026-12-29] fix | post_review names the version the reviewer read
+
+- The ChatGPT review of 2026-12-28 (finding 1) reproduced a gap: `post_review` stamped the review against whatever text
+  was stored when the post arrived, so a review read at version 1 and posted after the writer typed (version 2) read as
+  current (`staleFor` false) for text the reviewer never saw. Reproduced again on `origin/main` at 365776e.
+- Fix (`mcp/storyline-mcp.mjs`, `checkReviewVersion`): `post_review` requires `base_version`, the version read. Any
+  other version is refused with nothing stored ("The text changed since you read it (version 1 to 2). Read it again,
+  then post.", `code` 409; a newer one gets its own sentence, also 409); a missing or malformed one is refused with
+  `code` 400 and a sentence naming `base_version`. The stamp comes from the text at `base_version`, which is the stored
+  text whenever a post is accepted. Series-wide, so it can refuse a post whose episode text did not change, never accept
+  one whose text did. The tool description and the concise instructions tell the co-writer to pass the version it read.
+  The browser's staleness check is unchanged.
+- Tests: `test:mcp` 186 to 191 (190 with no non-loopback network address); every existing `post_review` call passes
+  the version, and `test:gate`'s connector post too. Sixteen suites, 1,083 checks.
+- Docs: [[running]], [[co-writer-governance]] (a dated note), `mcp/README.md`, `HANDOFF.md`. Plan and live rehearsal:
+  `docs/plans/2026-12-29-post-review-version-check/`. In [[running]] two line cites into the connector moved to the
+  current lines (the launch, `:1099-1102`; the port-in-use log, `:1092`).
+- Open for the owner: `base_version` beside the other tools' `expected_version`; whether the 409 sentence should say
+  "series" rather than "text" when only the bible changed; a per-episode review revision if refusals prove frequent.
