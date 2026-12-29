@@ -21,6 +21,8 @@ sources:
   - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
+  - code: mcp/history.mjs
+  - code: mcp/file-lock.mjs
   - code: mcp/README.md
   - code: .claude/launch.json
   - code: next.config.mjs
@@ -264,7 +266,9 @@ was before the connector moved it to episodes, written once, never deleted), `se
 file as it was before words an older connector left outside the episodes were moved into an episode; never deleted)
 and, if the file was ever damaged,
 `series.corrupt-<time>.json` (the damaged file, renamed and never overwritten). The file's `history` holds the last 20
-versions. Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
+versions: the newest whole, each older one as the changes from the version after it ([[0008-history-as-changes]]). A
+`series.pre-history-<time>.json` is the file as it was before the connector first stored its history that way (written
+once, never deleted). `series.lock` is there only while a connector saves. Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
 it is kept is in [[recovery]].
 
 Changes that replace work ask first: a new idea in the chat when a storyboard exists (the old one is kept as the
@@ -392,9 +396,11 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   or where `order` puts it. `rekey` (`{ connectorId: studioId }`) gives the provisional episode the studio's id;
   `remove` drops episodes by id (never the last one). An older studio's top-level `title` and `text` go to the current
   episode. A refused PUT (409, the version moved) answers with the whole series, so the studio can merge. A PUT over
-  2 MB is refused with 413 and nothing saved.
-- **History** keeps the whole series in each of its 20 entries, so the file grows with the number of episodes (about
-  12 KB per entry for every 2,000-word episode). The `hash` covers the storyboard, the bible, every episode, the
+  2 MB is refused with 413 and a sentence, nothing saved, and the connection kept. A PUT waits for `series.lock` while
+  another connector process saves; after 5 s it is refused with 503 ("Another assistant is saving; try again.").
+- **History** keeps the newest of its 20 entries whole and each older one as the changes from the one after it
+  ([[0008-history-as-changes]]): a 60-episode, 100,000-word series with a full ledger is about 1.8 MB with 20 entries
+  (about 19 MB when every entry was whole). A poll reads the file only when it changed on disk. The `hash` covers the storyboard, the bible, every episode, the
   draft request, the ledger, the contest brief and the publish progress (each of the last two only when set, so a
   series without them hashes as an older connector hashes it).
 - **Tests only:** the browser key `storyline-link-url` can point the studio's link at another port on this computer
@@ -462,6 +468,7 @@ Run from the repo root before calling a change done:
 
 ```bash
 npm run test:mcp      # 200 checks (quoted from the 2026-12-29 run on feat/save-warnings-and-publish-progress rebased onto main at 994cc11; one SKIP with no network is possible)
+npm run test:history  # 20 checks on the history as changes: diff and apply round trips, the rewrite of a whole history, damaged diffs
 npm run test:series   # 127 checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count
 npm run test:store    # 70 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
@@ -511,8 +518,8 @@ Chromium (`npx playwright-core install chromium`).
 `.github/workflows/checks.yml` ("Checks") runs on every pull request and on every push to `main`, on
 `ubuntu-latest` with Node 22. Steps, in order: `npm ci`; `npm run lint:js`; `npm run build`; Chromium for the harness
 (`npx playwright-core install --with-deps chromium`, playwright-core's own CLI so the browser matches its version); one
-step that runs every `test:*` script it finds in `package.json` (eighteen today, `test:serve` and `test:harness`
-included), in order, and stops at the first failure (a new script is gated without editing the workflow); docs-lint;
+step that runs every `test:*` script it finds in `package.json` (nineteen today, `test:serve`, `test:harness`
+and `test:history` included), in order, and stops at the first failure (a new script is gated without editing the workflow); docs-lint;
 and, on pull requests only, a diff check that fails if the PR adds an em dash under `app/`, `mcp/` or `scripts/`.
 
 - **Every step blocks**, docs-lint included: it fails on a broken link, an orphan page, missing frontmatter, a broken

@@ -579,3 +579,33 @@ Append-only. Newest entries at the bottom.
 - Browser rehearsal run again on the merged publish path (`docs/plans/2026-12-29-publish-progress/rehearsal.md`,
   dated addition): 2a to 2c and 3a, 3b passed; the refused publish stamps nothing, shows no Published badge and sends
   no progress.
+
+## [2026-12-29] build | the connector at scale: history as changes, a lock across processes, poll cache, 413 (branch `feat/connector-scale`, code at 8896bbd, not pushed)
+
+- The owner's five decisions for a 100,000-word series (about 60 episodes) with a full ledger, built in one code
+  commit on `main` at dc7afec: the history keeps its newest entry whole and older ones as diffs (`mcp/history.mjs`,
+  new `test:history`, 20 checks), rewritten once after a byte-for-byte `series.pre-history-<time>.json`; a write lock
+  `series.lock` shared by every connector process, with `series.json.<pid>.tmp` (`mcp/file-lock.mjs`; 503 or a plain
+  tool error after 5 s; stale after 10 s); a poll cache on `GET /series`; a 413 that keeps the connection. Decision
+  record [[0008-history-as-changes]]; plan and rehearsal `docs/plans/2026-12-29-connector-scale/`.
+- Measured with a live connector (60 episodes of 1,650 words, five-scene plans, 360 state rows of 400 characters, 180
+  threads of 240, 40 bible entries, 20 saves through the link): `series.json` 19,816,111 bytes at `main`, 1,882,943
+  on the branch. `MAX_POINT_BYTES` stays at 20 MiB (19,088,577 bytes of headroom).
+- Two connector processes, 50 concurrent PUTs: 50 successes, 50 distinct versions, the version rose by 50. With the
+  lock bypassed in a build, the suite's two-process check lost 3 to 7 of 12 appends in each of three runs.
+- Gates: seventeen `test:*` scripts, 1,113 checks (`test:mcp` 198); build and docs-lint quoted in the pull request.
+- Docs: [[recovery]] (file table: the history line, `series.pre-history-<time>.json`, `series.lock`,
+  `series.json.<number>.tmp`; several Claude windows; older connectors), [[running]], `mcp/README.md`, `HANDOFF.md`
+  (open item 14; items 6 and 7, npm audit and the unbuilt map features, do not touch this), [[engineering-brief-2026-12-07]]
+  (recommendation 6, the history-size risk), [[0003-ledger-row-cap]] (a pointer to 0008 for its size figures),
+  `docs/decisions/README.md`, `docs/index.md`, `CONTRIBUTING.md` (seventeen scripts). Line citations moved:
+  [[0003-ledger-row-cap]], [[engineering-brief-2026-12-07]], [[2026-12-07-update-handoff]], [[running]]. Stamp only,
+  re-read against the diffs of 27d257b and 8896bbd: [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]],
+  [[0004-contest-brief-through-the-connector]], [[0005-ledger-restore-part]], [[a6-route-a-design]], [[co-writer-eval]],
+  [[co-writer-governance]], [[contest-brief]], [[writing-studio-parity-spec]].
+- An adversarial review of 27d257b by a separate agent found a read-then-write outside the lock (migration and
+  recovery), a diff whose base was lost being rebuilt against the wrong entry, keys named like Object's own properties,
+  an unlocked fallback on a permission error, and duplicate pre-history copies; 8896bbd fixes each (table in the plan).
+  The rehearsal and the measurements were run again at 8896bbd.
+- Left for the owner: `CLAUDE.md` and `AGENTS.md` still say `test:mcp` 186; a review by a person or the engineering
+  team (rule 11); a browser rehearsal, if wanted (the browser code did not change).
