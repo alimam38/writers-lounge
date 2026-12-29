@@ -527,17 +527,23 @@ function checkVersion(state, args, required) {
 // version the reviewer read, is required, and a post at any other version is refused with nothing stored. The check
 // is series-wide (any save raises the version, a bible save included, which also changes what the review checks
 // names against): it may refuse a post whose episode text did not change, never accept one whose text did. code
-// mirrors the link's statuses: 400 for a missing or malformed base_version, 409 for a version that is not current.
+// mirrors the link's statuses: 400 for a missing or malformed base_version, 409 for a version that is not current,
+// and a 409 carries the episode's current title and text. The check cannot prove the co-writer read anything: a client
+// that echoes the version without reading is not caught by any connector.
 function checkReviewVersion(state, args, ep, n) {
   const v = args.base_version;
   if (v == null)
-    throw new ToolError(`base_version is needed: pass the version you read the episode at (get_series returns it; the story is at version ${state.version}). Nothing was posted.`, { code: 400, version: state.version });
+    throw new ToolError("base_version is needed: pass the version you read the episode at (get_series returns it). Nothing was posted.", { code: 400 });
   if (!Number.isInteger(v) || v < 0)
-    throw new ToolError(`base_version must be the version number you read the episode at, a whole number (got ${JSON.stringify(v)}; the story is at version ${state.version}). Nothing was posted.`, { code: 400, version: state.version });
+    throw new ToolError(`base_version must be the version number you read the episode at, a whole number (got ${JSON.stringify(v)}; get_series returns it). Nothing was posted.`, { code: 400 });
+  if (v > Number.MAX_SAFE_INTEGER)
+    throw new ToolError("base_version must be the version number you read the episode at, and this number is far too large to be one (get_series returns it). Nothing was posted.", { code: 400 });
   if (v !== state.version) {
-    const data = { code: 409, base_version: v, version: state.version, episode: ep.id, n };
-    if (v > state.version) throw new ToolError(`base_version ${v} is newer than the story (version ${state.version}). Pass the version get_series returned, then post.`, data);
-    throw new ToolError(`The text changed since you read it (version ${v} to ${state.version}). Read it again, then post.`, data);
+    // The refusal hands the current text back, so a retry has read it (the connector cannot prove a reading, but a
+    // careful co-writer now has what it needs without another call).
+    const data = { code: 409, base_version: v, version: state.version, episode: ep.id, n, title: ep.title, text: ep.text };
+    if (v > state.version) throw new ToolError(`base_version ${v} is newer than the story (version ${state.version}). The current text is included; read it, then post with base_version ${state.version}.`, data);
+    throw new ToolError(`The series changed since you read it (version ${v} to ${state.version}). The current text is included; read it, then post with base_version ${state.version}.`, data);
   }
   lastReadVersion = state.version; // it knew the current version
 }

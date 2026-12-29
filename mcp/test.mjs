@@ -550,22 +550,27 @@ try {
   const writerEdited = h.status === 200 && h.body.version === readAt.version + 1;
   const bytesBeforeStale = readFileSync(seriesFile, "utf8");
   r = await call("post_review", { review: prepared, base_version: readAt.version });
-  const staleWant = `The text changed since you read it (version ${readAt.version} to ${readAt.version + 1}). Read it again, then post.`;
+  const staleWant = `The series changed since you read it (version ${readAt.version} to ${readAt.version + 1}). The current text is included; read it, then post with base_version ${readAt.version + 1}.`;
   check(writerEdited && r.isError === true && r.content[0].text === staleWant && r.structuredContent?.code === 409
     && r.structuredContent.base_version === readAt.version && r.structuredContent.version === readAt.version + 1 && readFileSync(seriesFile, "utf8") === bytesBeforeStale,
   "post_review with an older base_version (read at v, the writer typed, v+1 now) is refused (409) with the plain sentence, and nothing is stored: the series file is byte for byte the same", JSON.stringify(r).slice(0, 300));
+
+  const nowText = (await call("get_series")).structuredContent.episode;
+  check(r.structuredContent?.text === nowText.text && r.structuredContent.text.endsWith("She leaves.") && r.structuredContent.title === nowText.title && r.structuredContent.episode === nowText.id && r.structuredContent.n === nowText.n,
+    "the 409 payload carries the episode's current text (the writer's sentence included) and title, so a retry has read them", JSON.stringify(r.structuredContent).slice(0, 300));
 
   const ahead = await call("post_review", { review: prepared, base_version: readAt.version + 5 });
   check(ahead.isError === true && ahead.structuredContent?.code === 409 && /base_version \d+ is newer than the story/.test(ahead.content[0].text) && readFileSync(seriesFile, "utf8") === bytesBeforeStale,
     "post_review with a base_version newer than the story is refused (409), and nothing is stored", JSON.stringify(ahead).slice(0, 300));
 
   const missing = [];
-  for (const extra of [{}, { base_version: null }, { base_version: "3" }, { base_version: 1.5 }, { base_version: -1 }]) {
+  for (const extra of [{}, { base_version: null }, { base_version: "3" }, { base_version: 1.5 }, { base_version: -1 }, { base_version: 1e300 }]) {
     const q = await call("post_review", { review: prepared, ...extra });
-    missing.push(q.isError === true && q.structuredContent?.code === 400 && /^base_version (is needed|must be)/.test(q.content[0].text) && /Nothing was posted\.$/.test(q.content[0].text));
+    missing.push(q.isError === true && q.structuredContent?.code === 400 && /^base_version (is needed|must be)/.test(q.content[0].text) && /Nothing was posted\.$/.test(q.content[0].text)
+      && !/story is at version|"version"/.test(q.content[0].text + JSON.stringify(q.structuredContent)));
   }
   check(missing.every(Boolean) && readFileSync(seriesFile, "utf8") === bytesBeforeStale,
-    "post_review without base_version (left out, null, text, a fraction, below zero) is refused (400) with a sentence naming base_version, and nothing is stored", JSON.stringify(missing));
+    "post_review without base_version (left out, null, text, a fraction, below zero, 1e300) is refused (400) with a sentence naming base_version, without the current version number, and nothing is stored", JSON.stringify(missing));
 
   // Read again, then post: accepted, and stamped from the text the reviewer read, the writer's sentence included.
   const reread = (await call("get_series")).structuredContent;

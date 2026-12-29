@@ -163,10 +163,10 @@ Tests, one npm script per file:
 
 **How the browser and the connector talk.** The studio calls `http://127.0.0.1:4723/series` with the header
 `x-storyline: 1` (`app/assistant-link.js:50`); the connector refuses a missing header or a non-local origin with 403.
-`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1011`), so a
+`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1017`), so a
 file edited by hand at the same version still reaches the editor. The hash is FNV-1a over the board, bible, episodes
 and draft request. A PUT carries `base_version`; a mismatch is a 409 whose body is the whole series
-(`mcp/storyline-mcp.mjs:1031`); over 2 MB is a 413.
+(`mcp/storyline-mcp.mjs:1037`); over 2 MB is a 413.
 
 ## Data model and rule of truth
 

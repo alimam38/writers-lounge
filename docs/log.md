@@ -380,3 +380,18 @@ Append-only. Newest entries at the bottom.
   gets a dated note closing its "Known limitation" (the stamp was the draft at post time, not the draft read).
 - Open for the owner: `base_version` beside the other tools' `expected_version`; whether the 409 sentence should say
   "series" rather than "text" when only the bible changed; a per-episode review revision if refusals prove frequent.
+
+## [2026-12-29] fix | post_review: refusals return the current text (review fixes)
+
+- The independent review of the version check came back CONDITIONAL. The 409 now carries the episode's current `text`
+  and `title` and its sentence reads "The series changed since you read it (version 1 to 2). The current text is
+  included; read it, then post with base_version 2." The 400 sentences and data no longer quote the current version
+  number, and a `base_version` above `Number.MAX_SAFE_INTEGER` (1e300 passes `Number.isInteger`) is refused with a
+  plain 400. No `expected_version` alias.
+- Honesty: the connector cannot prove a reading. The stamp is "the text at the version the co-writer names"; a client
+  that echoes the version without reading cannot be caught by any connector. Recorded as a known limit, with the
+  reviewer's retry probe, in `docs/plans/2026-12-29-post-review-version-check/plan.md`. Wording changed in
+  [[co-writer-governance]], [[a6-route-a-design]] and `mcp/README.md`.
+- Tests: `test:mcp` 191 to 192 (191 with no non-loopback network address): the 409 payload check, and 1e300 in the 400
+  list. Sixteen suites, 1,087 checks after the rebase onto `main` at 3b4dde7 (1,081 there). Line cites into the connector moved by six lines in [[running]], [[0003-ledger-row-cap]],
+  [[engineering-brief-2026-12-07]] and [[2026-12-07-update-handoff]].
