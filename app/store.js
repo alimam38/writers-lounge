@@ -8,6 +8,7 @@
 
 import { KEYS, DURABLE, LEGACY, isKnown, isLegacy, serialize, deserialize } from "./lib/store-core.mjs";
 import { migrateToSeriesDoc, validateDoc } from "./lib/series-doc.mjs";
+import { mergeNotes, appendNote } from "./lib/doc-merge.mjs";
 
 export { KEYS };
 
@@ -135,12 +136,15 @@ export function ensureSeriesDoc({ now = new Date() } = {}) {
 }
 
 // Change the document: it is read again from storage now (so another tab's change to another episode is kept), fn
-// gets it and returns { ok, doc, error } (the lib/series-doc.mjs functions do), and the result is checked and stored.
+// gets it and returns { ok, doc, error } (the lib/series-doc.mjs functions do; lib/doc-merge.mjs mergeEpisodePatch also
+// reports conflicts), and the result is checked and stored.
 // With no document stored yet, fn gets opts.fallback when it is a sound document (the one the page showed from
 // viewSeriesDoc, so its ids are the ones the page knows), else the one made from the older keys.
-// Returns { ok, doc, error, reason }; never throws. reason (when not ok) says why: "damaged" (the stored document can't be
-// read), "rejected" (fn refused, or the result is not a sound document: for a save, the episode is gone) or "refused"
-// (the browser would not store it).
+// opts.beforeWrite(out), when given, runs after the check and before the write (the editor copies another tab's text
+// into Notes there); when it returns false nothing is written, so a copy that did not land never loses that text.
+// Returns { ok, doc, error, reason, episode, conflicts }; never throws. reason (when not ok) says why: "damaged" (the
+// stored document can't be read), "rejected" (fn refused, or the result is not a sound document: for a save, the
+// episode is gone) or "refused" (the browser would not store it, or would not store the copy into Notes first).
 export function updateSeriesDoc(fn, opts = {}) {
   const stored = readSeriesDoc();
   if (!stored.ok) { warn(`episodes not saved: the stored document can't be read (${stored.error})`); return { ok: false, doc: null, error: stored.error, reason: "damaged" }; }
@@ -151,7 +155,36 @@ export function updateSeriesDoc(fn, opts = {}) {
   if (!out || !out.ok) return { ok: false, doc: base, error: (out && out.error) || "not changed", reason: "rejected" };
   const problems = validateDoc(out.doc);
   if (problems.length) { warn(`episodes not saved: ${problems[0]}`); return { ok: false, doc: base, error: problems[0], reason: "rejected" }; }
-  return write(KEYS.series, out.doc) ? { ok: true, doc: out.doc, episode: out.episode } : { ok: false, doc: base, error: "This browser refused to save your episodes.", reason: "refused" };
+  const before = opts && typeof opts.beforeWrite === "function" ? opts.beforeWrite : null;
+  let copied = true;
+  if (before) { try { copied = before(out) !== false; } catch { copied = false; } }
+  if (!copied) { warn("episodes not saved: another tab's text could not be kept in Notes first"); return { ok: false, doc: base, error: "Another tab's text could not be kept in Notes, so this save was not made.", reason: "refused" }; }
+  return write(KEYS.series, out.doc) ? { ok: true, doc: out.doc, episode: out.episode, conflicts: out.conflicts || [] } : { ok: false, doc: base, error: "This browser refused to save your episodes.", reason: "refused" };
+}
+
+// ---------- Notes, shared by every tab ----------
+
+// Save this tab's Notes without writing over another tab's: what is stored is read again now and put together with
+// this tab's by lib/doc-merge.mjs mergeNotes (base: the Notes as this tab last stored or took them in). Notes that
+// can't be read are not written over. Returns { ok, notes }: notes is what is stored now (what this tab should show
+// and keep as its base), or, when ok is false, what was stored before (null when it could not be read).
+export function saveNotes({ base, mine, time = "" }) {
+  const cur = readRawStrict(KEYS.notes);
+  if (!cur.ok) return { ok: false, notes: null };
+  const stored = cur.raw == null ? "" : cur.raw;
+  const next = mergeNotes({ base, mine, stored, time });
+  if (next === stored) return { ok: true, notes: stored };
+  return write(KEYS.notes, next) ? { ok: true, notes: next } : { ok: false, notes: stored };
+}
+
+// Add an entry at the end of the stored Notes (read again now), as one write. Returns { ok, notes } as saveNotes does.
+export function appendToNotes(entry) {
+  const cur = readRawStrict(KEYS.notes);
+  if (!cur.ok) return { ok: false, notes: null };
+  const stored = cur.raw == null ? "" : cur.raw;
+  const next = appendNote(stored, entry);
+  if (next === stored) return { ok: true, notes: stored };
+  return write(KEYS.notes, next) ? { ok: true, notes: next } : { ok: false, notes: stored };
 }
 
 // Changes made in another tab of this browser: fn({ key, oldValue, newValue }) for the studio's own keys.

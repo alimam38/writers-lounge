@@ -2,7 +2,7 @@
 title: "0001: The rule of truth for series data"
 type: decision
 created: 2026-11-30
-updated: 2026-12-13
+updated: 2026-12-29
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
@@ -10,6 +10,8 @@ sources:
   - code: app/lib/store-core.mjs
   - code: app/lib/backup.mjs
   - code: app/assistant-link.js
+  - code: app/lib/doc-merge.mjs
+  - code: mcp/series-file.mjs
 verified_at: cc16c1e
 ---
 
@@ -22,6 +24,18 @@ Accepted, 2026-11-30.
 Note added 2026-12-13: the Contest Brief, a series-level field the link also syncs, does not follow "version numbers
 decide": the browser's copy wins when it changed there ([[0004-contest-brief-through-the-connector]]). This record is
 otherwise unchanged.
+
+Note added 2026-12-29, two refinements, the rule itself unchanged:
+
+- **Two tabs of one browser** (link off, the browser is the record): which tab's save is the record is now decided per
+  episode and field, the last save winning, with the other tab's text or title copied into Notes first; Notes merge by
+  appending and are never written over by another tab ([[0006-two-tab-document-merge]]).
+- **The connector's migration of a file saved before episodes** gives the episode an id made from the file's bytes
+  (`migrateFlat` in `mcp/series-file.mjs`, as `recoverStray` does for recovered words), and its times from the file's
+  `updated`. When the pre-migration copy can't be written, the file is still left as it is and every save refused,
+  but every read now shows the same episode with the same content hash, instead of a new id each read, and the
+  migration that lands later keeps that id. The Phase 2 plan's known risk ("Each read migrates again with a new id, so
+  the link reconnects every second") is closed.
 
 ## Context
 

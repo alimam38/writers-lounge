@@ -7,11 +7,11 @@
 // Status stays in the browser: the co-writer never publishes.
 //
 // A file saved before episodes (title, text, plan and aiReview at the top) is "flat". migrateFlat turns it into one
-// episode with a generated id. That episode, and the one a blank series starts with, is provisional: the connector made
-// its id, so the studio may give it the id it already uses for that episode (the link's rekey), once.
+// episode whose id is a fingerprint of the file. That episode, and the one a blank series starts with, is
+// provisional: the connector made its id, so the studio may give it the id it already uses for that episode (the
+// link's rekey), once.
 
 import { isObject, isText } from "../app/lib/shapes.mjs";
-import { makeId } from "../app/lib/series-doc.mjs";
 import { wc } from "../app/lib/plan.mjs";
 
 export const DEFAULT_TITLE = "Untitled Episode";
@@ -32,22 +32,36 @@ export const blankEpisode = () => ({ id: BLANK_EPISODE_ID, title: DEFAULT_TITLE,
 // True when a series object keeps its episode at the top level (saved before episodes).
 export const isFlat = (obj) => isObject(obj) && !Array.isArray(obj.episodes);
 
-// A flat series as one episode. The text, title, plan and co-writer review move into episodes[0] (a new id, marked
+// FNV-1a over a text, as 8 hex digits: the fingerprint the migrated and recovered episodes take their ids from.
+const fnv = (text) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, "0");
+};
+
+// A flat series as one episode. The text, title, plan and co-writer review move into episodes[0] (marked
 // provisional); an open draft request gets that episode's id. history is kept as it is: entries saved before episodes
 // are read through partsFromSeries (mcp/restore.mjs), which knows both shapes. A series that already has episodes is
-// returned unchanged, so migrating twice changes nothing. opts: { newId, now }.
+// returned unchanged, so migrating twice changes nothing.
+// The episode's id is a fingerprint of the file as it was read (opts.raw, its text; the series' JSON when no text is
+// given), and its times are the file's updated (null when it has none), as recoverStray makes its episode. So a read
+// that can't save the migration (the pre-migration copy refused) shows the same episode, with the same id and content
+// hash, on every read, and the migration that lands later keeps that id. migratedAt is the time of the migration.
+// opts: { raw, newId, now } (newId, when given, makes the id instead).
+export const MIGRATED_ID_PREFIX = "ep-migrated-";
 export function migrateFlat(obj, opts = {}) {
   if (!isFlat(obj)) return { series: obj, migrated: false };
   const now = timeOr(opts.now) || new Date().toISOString();
-  const id = (opts.newId || makeId)();
+  const id = opts.newId ? opts.newId() : `${MIGRATED_ID_PREFIX}${fnv(typeof opts.raw === "string" ? opts.raw : JSON.stringify(obj))}`;
+  const at = timeOr(obj.updated);
   const ep = {
     id,
     title: titleOf(obj.title),
     text: typeof obj.text === "string" ? obj.text : "",
     plan: isObject(obj.plan) ? obj.plan : null,
     aiReview: isObject(obj.aiReview) ? obj.aiReview : null,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: at,
+    updatedAt: at,
     provisional: true,
   };
   const rest = Object.fromEntries(Object.entries(obj).filter(([k]) => !FLAT_FIELDS.includes(k)));
@@ -70,11 +84,6 @@ export function migrateFlat(obj, opts = {}) {
 // { series (without the four keys, episodes unchanged), recovered: true, episode }. A flat file is migrateFlat's.
 // opts: { newId }.
 export const RECOVERED_TITLE = "Recovered from older connector";
-const fnv = (text) => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return (h >>> 0).toString(16).padStart(8, "0");
-};
 export function recoverStray(s, opts = {}) {
   if (!isObject(s) || isFlat(s) || !FLAT_FIELDS.some((k) => k in s)) return { series: s, recovered: false };
   const rest = Object.fromEntries(Object.entries(s).filter(([k]) => !FLAT_FIELDS.includes(k)));

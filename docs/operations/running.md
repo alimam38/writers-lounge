@@ -37,6 +37,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
+  - code: app/lib/doc-merge.mjs
 verified_at: e8ce319
 ---
 
@@ -157,8 +158,14 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   Each is a plain link, so switching reloads the page; the editor first saves what it is still waiting to save.
 - **Add:** **New episode** at the bottom of that list adds one at the end and opens it. **Add planned episode** on the
   series map adds one at the end without opening it.
-- **Save:** the editor saves only the episode that is open. Each save reads the stored document again and replaces that
-  one episode, so an edit made to another episode in another tab is kept.
+- **Save:** the editor saves only the episode that is open, one field at a time. Each save reads the stored document
+  again and replaces that one field of that one episode, so an edit made to another episode, or to another field of
+  this one, in another tab is kept. When another tab saved the same field (text or title) since this tab last saved or
+  showed it, this tab's save wins and the other tab's text or title is copied into Notes first ("Episode N text saved
+  in another tab, replaced by this tab's (time): ..."); if Notes can't take the copy, nothing is saved and the top bar
+  says NOT SAVED. Notes are shared by every tab: each save adds to what is stored instead of replacing it, and a tab
+  shows the Notes another tab saved. Rules: `app/lib/doc-merge.mjs` (`npm run test:series`),
+  [[0006-two-tab-document-merge]].
 - **Publish and Clear** act on the open episode only. Each episode's published status, plan and review decisions are
   its own. Publish also stores the episode's words at that moment (`status.publishedWords`): the published totals
   count those, so editing a published episode changes them only when it is published again ([[contest-brief]]).
@@ -471,10 +478,10 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 216 checks on Windows (quoted from the 2026-12-29 run on feat/connector-scale rebased onto main at 0168955; one SKIP with no network is possible; elsewhere three checks are one SKIP)
+npm run test:mcp      # XXXMCP checks on Windows (quoted from the 2026-12-29 run on fix/two-tab-document-merge rebased onto main at b182b6f; one SKIP with no network is possible; elsewhere three checks are one SKIP)
 npm run test:history  # 23 checks on the history as changes: diff and apply round trips, the rewrite of a whole history, damaged diffs, the diff entry shape
-npm run test:series   # 127 checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count
-npm run test:store    # 70 checks on the browser storage registry
+npm run test:series   # XXXSERIES checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too), the publish-time count and the two-tab merge
+npm run test:store    # XXXSTORE checks on the browser storage registry, the episodes saves and Notes
 npm run test:backup   # 60 checks on backup files and restore
 npm run test:gate     # 93 checks on the publish-gate rules
 npm run test:map      # 58 checks on the series map rules

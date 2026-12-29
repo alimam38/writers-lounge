@@ -1,6 +1,7 @@
 // Checks the series document (app/lib/series-doc.mjs): migration from the older keys (a realistic browser, with planned
 // episodes and review decisions), idempotency, order and numbers, the remove guard, the shape check on damaged input,
-// and the summary; and the assistant link's rules for many episodes (app/lib/link-merge.mjs). Run: npm run test:series
+// and the summary; the assistant link's rules for many episodes (app/lib/link-merge.mjs); and two tabs saving the same
+// document and Notes (app/lib/doc-merge.mjs). Run: npm run test:series
 import { isDeepStrictEqual } from "node:util";
 import {
   SERIES_SCHEMA, emptyDoc, migrateToSeriesDoc, getEpisode, episodeByNumber, numberOf, resolveEpisode, upsertEpisode, patchEpisode,
@@ -10,6 +11,7 @@ import {
 import { KEYS, serialize, validate } from "./store-core.mjs";
 import { episodeFp, projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, linkUrlFrom, LINK_URL, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, connectorProgress, progressToSend, progressHad, progressHadOnConnect, progressRefusal } from "./link-merge.mjs";
 import { createBrief } from "./contest.mjs";
+import { mergeEpisodePatch, conflictNote, appendNote, mergeNotes } from "./doc-merge.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -461,6 +463,74 @@ try {
     const lowered = rounds([A, Z], { change: (round, tabs) => { if (round === 5) tabs[0].mine = Z; } });
     check(same(lowered.sends, [2, 0]) && lowered.conn.p === Z,
       "A unpublishes to zero halfway: A sends the zeros once (2 sends in all), B never sends", show(lowered));
+  }
+
+  // ---------- two tabs of one browser (app/lib/doc-merge.mjs, decision record 0006) ----------
+  // Each "tab" keeps what it last stored or took in (its base) and saves onto the document as stored now, as
+  // app/store.js updateSeriesDoc gives it. The stored document is passed along as the browser would hold it.
+  {
+    const two = { schema: SERIES_SCHEMA, currentEpisodeId: "ep-1", migratedAt: NOW, episodes: [
+      { id: "ep-1", title: "Pilot", text: "", status: { status: "draft", publishedAt: null }, plan: null, beat: "", arc: 0, createdAt: NOW, updatedAt: NOW },
+      { id: "ep-2", title: "Second", text: "", status: { status: "draft", publishedAt: null }, plan: null, beat: "", arc: 0, createdAt: NOW, updatedAt: NOW },
+    ] };
+    const frozen = JSON.stringify(two);
+    // Different episodes: tab A saves episode 1, tab B (which read the document before A's save) saves episode 2.
+    const a1 = mergeEpisodePatch(two, "ep-1", { text: "Alpha words." }, { text: "" }, { now: LATER });
+    const b1 = mergeEpisodePatch(a1.doc, "ep-2", { text: "Beta words." }, { text: "" }, { now: LATER });
+    check(a1.ok && b1.ok && a1.conflicts.length === 0 && b1.conflicts.length === 0 && getEpisode(b1.doc, "ep-1").text === "Alpha words." && getEpisode(b1.doc, "ep-2").text === "Beta words."
+      && validateDoc(b1.doc).length === 0 && JSON.stringify(two) === frozen,
+      "two tabs editing different episodes: both texts survive, with no conflict, and the document given is not changed", show(b1.doc.episodes.map((e) => e.text)));
+    // Same episode, different fields: A saves the text, B the title.
+    const a2 = mergeEpisodePatch(two, "ep-1", { text: "Alpha words." }, { text: "" });
+    const b2 = mergeEpisodePatch(a2.doc, "ep-1", { title: "Renamed in B" }, { title: "Pilot" });
+    check(b2.ok && b2.conflicts.length === 0 && getEpisode(b2.doc, "ep-1").text === "Alpha words." && getEpisode(b2.doc, "ep-1").title === "Renamed in B",
+      "two tabs editing the same episode, different fields: the text and the title both survive", show(getEpisode(b2.doc, "ep-1")));
+    // Same field: A saved "Alpha", then B (still on the empty base) saves "Beta". B's wins; A's is the conflict for Notes.
+    const b3 = mergeEpisodePatch(a2.doc, "ep-1", { text: "Beta words." }, { text: "" });
+    const note3 = conflictNote(b3.conflicts, { n: b3.n, time: "10:05" });
+    const notes3 = appendNote("My earlier note.", note3);
+    check(b3.ok && getEpisode(b3.doc, "ep-1").text === "Beta words." && same(b3.conflicts, [{ field: "text", theirs: "Alpha words." }]) && b3.n === 1
+      && note3 === "Episode 1 text saved in another tab, replaced by this tab's (10:05):\nAlpha words." && notes3 === `My earlier note.\n\n${note3}`,
+      "two tabs editing the same field: the last save wins and the other tab's text is the entry for Notes, after what Notes held", show({ c: b3.conflicts, note3 }));
+    // Not conflicts: the stored value is the base (nobody else changed it), or already this tab's value; a field with no
+    // base (status, plan) or a base of null (before the page loaded) is written without a check.
+    const sameVal = mergeEpisodePatch(a2.doc, "ep-1", { text: "Alpha words." }, { text: "" });
+    const onBase = mergeEpisodePatch(a2.doc, "ep-1", { text: "Alpha, longer." }, { text: "Alpha words." });
+    const noBase = mergeEpisodePatch(a2.doc, "ep-1", { text: "Gamma." }, { text: null });
+    const status = mergeEpisodePatch(a2.doc, "ep-1", { status: { status: "review", publishedAt: null } });
+    check([sameVal, onBase, noBase, status].every((r) => r.ok && r.conflicts.length === 0) && getEpisode(noBase.doc, "ep-1").text === "Gamma." && getEpisode(status.doc, "ep-1").status.status === "review",
+      "no conflict when the stored value is the base or this tab's own, or when the field carries no base");
+    // Titles: another tab's title goes to Notes; a blank text or the default title has nothing to keep.
+    const t1 = mergeEpisodePatch(b2.doc, "ep-1", { title: "Mine" }, { title: "Pilot" });
+    const blankTheirs = conflictNote([{ field: "text", theirs: "  " }, { field: "title", theirs: "Untitled Episode" }, { field: "status", theirs: { status: "review" } }], { n: 2 });
+    check(same(t1.conflicts, [{ field: "title", theirs: "Renamed in B" }]) && conflictNote(t1.conflicts, { n: 1 }) === "Episode 1 title saved in another tab, replaced by this tab's: Renamed in B" && blankTheirs === "" && conflictNote([], {}) === "",
+      "a title conflict is kept in Notes; blank text, the default title and a status have no Notes entry", show(t1.conflicts));
+    const gone = mergeEpisodePatch(two, "ep-9", { text: "x" }, { text: "" });
+    check(!gone.ok && gone.doc === two && gone.conflicts.length === 0 && gone.n === 0, "an episode that is not in the series is refused, with no conflict");
+
+    // Notes: one text for every tab, merged by appending, never written over.
+    const nm = (base, mine, stored) => mergeNotes({ base, mine, stored, time: "10:06" });
+    check(nm("Base.", "Base. Mine.", "Base.") === "Base. Mine." && nm("Base.", "Base.", "Base. Theirs.") === "Base. Theirs." && nm("Base.", "X", "X") === "X",
+      "Notes: only this tab changed them, they are this tab's; this tab changed nothing, they stay as stored");
+    check(nm("Base.", "Base. Mine.", "Base. Theirs.") === "Base. Theirs. Mine." && nm("", "alpha", "beta") === "betaalpha",
+      "Notes typed at the end in two tabs: the stored Notes, then what this tab added (both survive)", nm("Base.", "Base. Mine.", "Base. Theirs."));
+    check(nm("Line one.\nLine two.", "Line one.", "Line one.\nLine two.\nTheirs.") === "Line one.\nTheirs.",
+      "this tab removed a line while the other tab added at the end: the removal and the other tab's addition both hold");
+    const both = nm("Shared start.", "Mine instead.", "Theirs instead.");
+    check(both === "Theirs instead.\n\nNotes as this tab had them (10:06), kept beside another tab's:\nMine instead.",
+      "both tabs changed earlier text: the stored Notes stay whole and this tab's Notes follow as an entry of their own", show(both));
+    // The property: whatever the case, the other tab's additions are never lost, and with this tab only adding, the
+    // stored Notes are kept whole at the start.
+    const texts = ["", "a", "ab", "abc", "Note.\n", "Note.\nMore.", "zz"];
+    let lost = 0;
+    for (const b of texts) for (const m of texts) for (const s of texts) {
+      const r = nm(b, m, s);
+      if (s.startsWith(b) && !r.includes(s.slice(b.length))) lost++;
+      if (m.startsWith(b) && !r.startsWith(s)) lost++;
+      if (m !== b && !r.includes(m.startsWith(b) ? m.slice(b.length) : m)) lost++;
+    }
+    check(lost === 0, "Notes merge over every pairing of a few texts: the other tab's additions and this tab's change are always kept", String(lost));
+    check(appendNote("", "Entry.") === "Entry." && appendNote("Kept.\n\n  ", "Entry.") === "Kept.\n\nEntry." && appendNote("Kept.", "") === "Kept.", "appendNote adds an entry after a blank line, and nothing for an empty entry");
   }
 } catch (e) {
   check(false, "test ran to the end", e.stack);

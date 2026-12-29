@@ -70,9 +70,13 @@ episodes; not done here.
 - If the pre-migration copy can't be written, nothing is written and every write is refused (checked in review with
   file creation denied: the file stayed byte for byte, `write_episode` failed with EPERM). Each read migrates again
   with a new id, so the link reconnects every second and its PUTs fail until the folder is writable. Noisy, loss-free.
+  (Fixed 2026-12-29, `docs/plans/2026-12-29-two-tab-merge/plan.md`: the id is now a fingerprint of the file, so every
+  read shows the same episode; the PUTs still fail until the folder is writable.)
 - Two studio tabs both linked keep separate in-memory baselines and write one `storyline-link-sync` record, and each
   keeps its own Notes in memory. A tab editing an episode that is closed in another can see that tab push, adopt or
   copy it to Notes; the Notes key is written by whichever tab saves last. Pre-existing for Notes; not changed here.
+  (Notes fixed 2026-12-29, decision record 0006: Notes merge by appending and each tab takes in the other's. The
+  shared link record is unchanged.)
 - History growth as above.
 
 ## Files

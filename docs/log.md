@@ -654,3 +654,23 @@ Append-only. Newest entries at the bottom.
   `test:history` 23); `npm run build` exit 0. The browser rehearsal and the older-connector script were run again
   (rehearsal part 7), the latter also with a `main` 0168955 connector as the older one.
 - `AGENTS.md`: the scripts list and the measured `test:mcp` count. `CLAUDE.md` is left for the owner (see the entry above).
+
+## [2026-12-29] fix | two tabs of one browser, and a stable migration id (branch `fix/two-tab-document-merge`)
+
+- Two tabs: a save now goes through `mergeEpisodePatch` (new `app/lib/doc-merge.mjs`) on the document as stored now,
+  by episode id and field; when another tab saved the same text or title since this tab last stored or took it in,
+  this tab's save wins and the other tab's text or title is appended to Notes first (`updateSeriesDoc`'s new
+  `beforeWrite` in `app/store.js`; a refused copy stops the save). Notes merge by appending (`mergeNotes`, `saveNotes`,
+  `appendToNotes`) and the editor's storage listener takes in Notes and the open episode's title (`shouldAdopt`).
+  Decision record [[0006-two-tab-document-merge]]; [[0001-rule-of-truth-for-series-data]] has a dated note.
+- Stable migration id: `migrateFlat` (`mcp/series-file.mjs`) makes the migrated episode's id from the file's text
+  (`ep-migrated-<FNV-1a>`) and its times from the file's `updated`, so every read of a file whose pre-migration copy
+  can't be written shows the same episode and content hash, and the migration that lands later keeps the id.
+- Tests: `test:series` 103 to 115, `test:store` 68 to 75, `test:mcp` 186 to 188 (one more check skipped where the
+  account can create files in a denied folder); sixteen suites, 1,099 checks. Mutations (the conflict check off, the
+  append rule off, a random migration id) fail 4, 5 and 2 of the new checks.
+- Browser rehearsal (rule 10): `docs/plans/2026-12-29-two-tab-merge/rehearsal.md`, with a control run on `main` at
+  365776e that loses tab A's text (scenario 2) and tab A's note (scenario 3). A probe with both tabs typing Notes in
+  the same instant comes through whole in 2 of 5 rounds here (0 of 5 on `main`): the no-lock race 0006 records.
+- Docs: [[running]] (Episodes, Save; test counts), `mcp/README.md`, [[README]] and `docs/index.md` (0006), `HANDOFF.md`
+  (item 1, counts), the Phase 2 plan's two known risks (dated notes). Plan: `docs/plans/2026-12-29-two-tab-merge/plan.md`.

@@ -1334,6 +1334,16 @@ try {
     const again = migrateFlat(m1);
     check(raw3() === bytes1 && preMig().length === 1 && again.migrated === false && again.series === m1 && migrateFlat(flat, { newId: () => "ep-x", now: "2026-12-07T00:00:00.000Z" }).series.episodes[0].id === "ep-x",
       "migration is idempotent: a second read leaves the file byte for byte and writes no second copy, and migrateFlat returns a migrated series unchanged", JSON.stringify({ pre: preMig() }));
+    // The migrated episode's id is a fingerprint of the file's text and its times are the file's updated, so migrating the
+    // same file twice (a read whose save failed, then the next read) makes the same episode; another file, another id.
+    const mA = migrateFlat(flat, { raw: flatText, now: "2026-12-07T00:00:00.000Z" }).series;
+    const mB = migrateFlat(flat, { raw: flatText, now: "2026-12-29T00:00:00.000Z" }).series;
+    const mC = migrateFlat({ ...flat, text: flat.text + " More." }, { raw: flatText.replace(flat.text, flat.text + " More.") }).series;
+    const mNoTime = migrateFlat({ ...flat, updated: null }, { raw: "{}" }).series;
+    check(/^ep-migrated-[0-9a-f]{8}$/.test(mA.episodes[0].id) && isDeepStrictEqual(mA.episodes, mB.episodes) && mA.currentEpisodeId === mB.currentEpisodeId && mA.draftRequest?.episodeId === mA.episodes[0].id
+      && mC.episodes[0].id !== mA.episodes[0].id && mA.episodes[0].createdAt === flat.updated && mA.episodes[0].updatedAt === flat.updated && mNoTime.episodes[0].createdAt === null
+      && mid === mA.episodes[0].id && mA.migratedAt === "2026-12-07T00:00:00.000Z",
+      "migrateFlat: the episode id is a fingerprint of the file's text and its times are the file's updated, so the same file migrates to the same episode at any time (the connector's own migration made this id); another file gets another id", JSON.stringify({ a: mA.episodes[0].id, c: mC.episodes[0].id, mid }));
 
     // Aliases: the link and get_series keep title, text, plan and aiReview as the current episode's, and add the list.
     const gs0 = (await call3("get_series"))?.structuredContent;
@@ -1683,6 +1693,33 @@ try {
       check(Object.values(blocked).every(Boolean) && Object.keys(blocked).length === 5,
         "when the pre-recovery copy can't be written (file creation denied), the file stays byte for byte and no file is added, the words show in memory with a stable id, write_episode and a link PUT are refused saying nothing was saved and why; once the folder is writable the next read recovers them", JSON.stringify(blocked));
     } else console.log("SKIP  the pre-recovery copy failure (this account can create files in a read-only folder, so the failure can't be staged)");
+
+    // The pre-migration copy can't be written (file creation denied): the flat file stays byte for byte, and every read
+    // shows the same migrated episode (its id a fingerprint of the file, its times the file's updated), with the same
+    // content hash, so the link does not see a new episode each second. Once the folder is writable, the migration that
+    // lands keeps that id.
+    if (denied) {
+      const flat4 = JSON.stringify({ version: 3, updated: "2026-12-06T09:00:00.000Z", by: "writer", board: { name: "The Lighthouse Letters", answers: {} }, bible: [], title: "Flat Pilot", text: "Flat words from before episodes.", plan: null, aiReview: null, draftRequest: null, history: [] }, null, 2);
+      writeFileSync(file4, flat4);
+      const filesB = readdirSync(data4).sort().join("|");
+      const mig = {};
+      try {
+        deny();
+        const ga = await link4("GET");
+        const gb = await link4("GET");
+        const gs = (await call4("get_series"))?.structuredContent;
+        const id = ga.body?.episodes?.[0]?.id;
+        mig.id = id;
+        mig.same = ga.status === 200 && ga.body.episodes.length === 1 && ga.body.episodes[0].text === "Flat words from before episodes." && /^ep-migrated-[0-9a-f]{8}$/.test(id || "")
+          && gb.body.episodes[0].id === id && gb.body.hash === ga.body.hash && gs?.currentEpisodeId === id;
+        mig.fileSame = raw4() === flat4 && readdirSync(data4).sort().join("|") === filesB;
+      } finally { allow(); }
+      await link4("GET");
+      const f3 = JSON.parse(raw4());
+      mig.landed = Array.isArray(f3.episodes) && f3.episodes.length === 1 && f3.episodes[0].id === mig.id && f3.episodes[0].text === "Flat words from before episodes." && readdirSync(data4).filter((n) => PRE_MIGRATION_NAME.test(n)).length === 1;
+      check(mig.same && mig.fileSame && mig.landed,
+        "when the pre-migration copy can't be written (file creation denied), the flat file stays byte for byte and every read shows the same migrated episode (id from the file's bytes, same content hash); once the folder is writable the migration lands with that id", JSON.stringify(mig));
+    } else console.log("SKIP  the pre-migration copy failure (this account can create files in a read-only folder, so the failure can't be staged)");
   }
 
   // ---- The episode ledger (PR 14 review). A fifth connector, in its own folder. The ledger rides the version and the
