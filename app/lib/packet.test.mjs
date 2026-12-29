@@ -1,6 +1,6 @@
 // The drafting packet: as of this episode only. Run: npm run test:packet
 import { isDeepStrictEqual } from "node:util";
-import { cappedRows, cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, fullEpisodes, fullEpisodesByRow, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX, STATE_PER_EPISODE, STATES_MAX, THREADS_PER_EPISODE, THREADS_MAX } from "./packet.mjs";
+import { cappedRows, cleanLedger, connectorLedger, EMPTY_LEDGER_JSON, ENDING_WORDS, episodePacket, fullEpisodes, fullEpisodesByRow, ledgerHadOnConnect, ledgerIds, ledgerProblems, ledgerUnsent, mergeLedgerIn, sendableLedger, STATE_MAX, STATE_PER_EPISODE, STATES_MAX, THREADS_PER_EPISODE, THREADS_MAX } from "./packet.mjs";
 
 let failed = 0;
 let passed = 0;
@@ -90,6 +90,15 @@ check(ledgerUnsent({ mine: J(mine), had: J(mine), theirs: empty }) === false && 
 
 // 3. A row naming an episode the connector does not have (restored away, removed in another browser, kept only here).
 // The PR sent it, the connector refused the whole PUT (400) every turn, and the writer's words never went across.
+// A reconnect for a missing open episode keeps the ledger's record: the ledger is still the connector's own, so a row
+// removed here is not adopted back and a row not sent yet is still sent. Only a file that went back or starts blank
+// drops it. The assistant link's reconnect paths pass pre for the missing episode, not only for a file that went back.
+check(ledgerHadOnConnect({ version: 9, wentBack: false }) === "keep" && ledgerHadOnConnect({ version: 9 }) === "keep",
+  "reconnect: an ordinary reconnect, including one for a missing open episode, keeps the ledger's record");
+check(ledgerHadOnConnect({ version: 9, wentBack: true }) === undefined && ledgerHadOnConnect({ version: 0, wentBack: false }) === undefined,
+  "reconnect: the record drops only when the connector's file went back or starts blank");
+check(ledgerUnsent({ mine: J(mine), had: J(mine), theirs: J(mine) }) === false && ledgerUnsent({ mine: J(mine), had: J(mine), theirs: empty }) === false && ledgerUnsent({ mine: empty, had: J(mine), theirs: J(mine) }) === true,
+  "reconnect: a kept record sends a removed row again, keeps an unsent row and does not adopt an unchanged one");
 const docIds = ["ep-1", "ep-2", "ep-3"];
 const withGone = { states: [{ name: "Sera Voss", asOf: "ep-3", text: "Spent." }, { name: "Mara", asOf: "ep-1", text: "On the pier." }], threads: [] };
 check(ledgerProblems(sendableLedger(withGone, docIds), ["ep-1", "ep-2"]).length > 0,

@@ -5,6 +5,9 @@
 .smap-col { width: min(1080px, calc(100% - 48px)); margin: 0 auto 80px; }
 .smap-head { display: flex; align-items: center; gap: var(--sp-2xl); margin: 0 0 var(--sp-2xl); }
 .smap-head h1 { margin: 0; font: 500 var(--text-2xl)/var(--lead-xl) var(--font-flare); color: var(--c-primary); letter-spacing: -0.2px; }
+/* The Contest brief card is the dashboard's markup and brief-card rules, above the map on the same dark surface. */
+.smap-contest { align-items: flex-start; margin: 0 0 var(--sp-4xl); }
+.smap-contest .dash-title { margin-bottom: var(--sp-md); }
 .smap-back { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--sp-2xl); border-radius: var(--r-full); border: 1px solid var(--c-white-20); color: var(--c-primary); font-size: var(--text-md); font-weight: 600; text-decoration: none; }
 .smap-back:hover { background: var(--c-white-10); }
 
@@ -94,4 +97,5 @@
   .smap-n, .smap-title { grid-column: 1 / -1; }
   .smap-in.title, .smap-in.beat { grid-column: 1 / -1; }
   .dash-map .dash-go { margin-left: 0; }
+  .smap-contest .dash-go { margin-left: 0; }
 }

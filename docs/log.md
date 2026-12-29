@@ -295,3 +295,48 @@ Append-only. Newest entries at the bottom.
   [[0003-ledger-row-cap]] (the history entry's `prev`) moved to `:217`, which the earlier pass had missed.
 - Open (HANDOFF item 10): the STATE ledger's record (`ledgerJ`) still drops on an open-episode-missing reconnect, the
   flaw fixed for the brief; a removed row could come back that way. Plan, Known limits.
+
+## [2026-12-14] build | ledger reconnect record and the Contest brief pace card on the series map
+
+- Owner chose both open pieces after PR #27 merged into `main` at 365776e. Plan:
+  `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`. Branch `feat/ledger-reconnect-map-pace`.
+- Ledger: new `ledgerHadOnConnect({ version, wentBack })` in `app/lib/packet.mjs`; `connect()` in
+  `app/assistant-link.js` now clears the ledger's record only when the connector's file starts blank or went back,
+  not on every reconnect that is handed a series. A row removed in this browser is sent again after a reconnect for
+  a missing open episode instead of being adopted back. Three checks in `app/lib/packet.test.mjs` (52 to 55).
+- Map: `/create/map/` renders the dashboard's Contest brief card above the map, from the same `briefCard` call with
+  the saved brief, the episodes document and the local day, with a link to the contest page. `.smap-contest` in
+  `app/seriesmap.css` adds spacing and the small-screen button alignment only; no new colours or font values.
+- Gates on 2026-12-14, Node v24.22.1: all sixteen `test:*` scripts, 1,081 checks, 0 failed (1,078 before);
+  `npm run build` exit 0; `npm run lint:prose` exit 0 (no manuscript folders). `test:packet` 55, `test:map` 56,
+  `test:briefcard` 60, `test:series` 103. No browser rehearsal of the map card (not verified).
+- Docs: [[running]] (the map card, the reconnect rule, counts), [[contest-brief]] (the card on both pages),
+  [[0002-publish-gate-ledger]] (a dated note on the reconnect record), `HANDOFF.md` (PRs 22 to 27 from `gh pr list`,
+  counts, open items 4, 10 and 11) and this plan. Known limit: the map builds the card on mount, so a brief saved in
+  another tab shows there on the next open.
+
+## [2026-12-29] ship | ledger reconnect record and the map pace card, alone (PR #29, branch `fix/ledger-reconnect-map-pace`, code at 924072c)
+
+- 924072c shipped without the owner's later uncommitted work on `feat/ledger-reconnect-map-pace` (save-time warnings
+  for the brief, publish progress over the link): a worktree from 924072c, rebased on `origin/main` at 365776e (a
+  no-op, 924072c's parent). Plan: `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`.
+- Independent review (CONTRIBUTING rule 11): `ledgerHadOnConnect` mirrors `contestHadOnConnect`; only the poll that
+  finds the file went back passes `wentBack`, so the open-episode-missing 409 and read keep the ledger's record. No
+  code defect found. Recorded as a known limit: a restore naming the `ledger` part that also drops the open episode
+  now lets the restored ledger win over an unchanged browser ledger (undoable from the pre-restore copy).
+- Browser rehearsal (rule 10), script outside the repo: two editor tabs, tab 1 removes its only STATE row while
+  another client removes tab 1's open episode on the connector. 924072c: the row stayed removed in both tabs, in
+  storage and on the connector, and the episode went back. A control build of the parent's link: the row came back
+  everywhere. The series map card matched the dashboard's pace line with a brief, and showed the no-brief and
+  unreadable-brief states. Transcript lines in the plan's Verification.
+- Gates on 2026-12-29, Node v24.22.1: sixteen `test:*` scripts, 1,081 checks, 0 failed; `npm run build` exit 0;
+  docs-lint ends "ok - no broken links, orphans, broken sources, frontmatter or citation problems" with no stale
+  section (12 stale before this pass).
+- Docs: the plan (branch, the 53 to 55 check numbers, the duplicate source, Risks, Verification), `HANDOFF.md`
+  (header, test-run line, open items 4 and 10: no "working tree"; the save warnings stay listed as next, not built),
+  [[engineering-brief-2026-12-07]] (PR #27 merged, this PR's counts, roadmap item 8 done),
+  [[2026-12-07-update-handoff]] (`app/assistant-link.js:302` to `:306`, the older-connector notice, one line lower
+  after 924072c). Stamp only, re-read against 924072c's diff with nothing in the prose changed by it:
+  [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]],
+  [[0004-contest-brief-through-the-connector]], [[0005-ledger-restore-part]], [[a6-route-a-design]],
+  [[co-writer-governance]], [[contest-brief]], [[recovery]], [[running]].

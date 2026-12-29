@@ -8,7 +8,8 @@ import { loadBoard, arcsFrom } from "../../story";
 import SeriesMap from "../../seriesmap";
 import { episodesFromDoc, refusalMessage } from "../../lib/seriesmap.mjs";
 import { patchEpisode, setStatus, addEpisode, removeEpisode, reorder } from "../../lib/series-doc.mjs";
-import { KEYS, viewSeriesDoc, updateSeriesDoc, readSeriesDoc, subscribe } from "../../store";
+import { KEYS, read, readRaw, viewSeriesDoc, updateSeriesDoc, readSeriesDoc, subscribe } from "../../store";
+import { briefCard, localDate } from "../../lib/brief-card.mjs";
 
 /* The series map: every episode, its words, and the plan for the ones still to come. The episodes are the one
    document (storyline-series, lib/series-doc.mjs). Opening the map writes nothing (viewSeriesDoc: with no document
@@ -19,6 +20,7 @@ export default function SeriesMapPage() {
   const [doc, setDoc] = useState(null);
   const [arcs, setArcs] = useState([]);
   const [toast, setToast] = useState("");
+  const [contest, setContest] = useState(() => briefCard({ brief: null }));
   const docRef = useRef(null);
   docRef.current = doc;
 
@@ -29,6 +31,10 @@ export default function SeriesMapPage() {
     if (ens.damaged) setToast("Your episodes could not be read, so changes here are not saved. Restore a backup from the dashboard.");
     const board = loadBoard();
     setArcs(board?.answers ? arcsFrom(board.answers) : []);
+    // The same brief card as the dashboard, from the same saved brief and episodes document. today is the local
+    // calendar day, so the pace and the words left agree on both pages (lib/brief-card.mjs).
+    const raw = readRaw(KEYS.contest);
+    setContest(briefCard({ brief: raw == null ? null : read(KEYS.contest, "unreadable"), series: ens.doc, today: localDate(new Date()) }));
     // Another tab (the editor, say) saved the episodes: show them as stored.
     return subscribe(({ key }) => {
       if (key !== KEYS.series) return;
@@ -87,6 +93,14 @@ export default function SeriesMapPage() {
 
       <div className="scroller">
         <div className="smap-col">
+          <div className="dash-card smap-contest">
+            <div className="dash-info">
+              <p className="dash-title">{contest.title}</p>
+              <ul className="contest-lines">{contest.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+              {contest.pace && <p className={"contest-pace " + contest.pace.status}>{contest.pace.message}</p>}
+            </div>
+            <Link className="dash-go" href="/create/contest/">{contest.state === "none" ? "Set up brief" : "Edit brief"}</Link>
+          </div>
           <div className="smap-head">
             <Link className="smap-back" href="/create/dashboard/">Back to dashboard</Link>
             <h1>Series map</h1>

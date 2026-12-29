@@ -2,7 +2,7 @@
 title: "Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)"
 type: architecture
 created: 2026-12-07
-updated: 2026-12-13
+updated: 2026-12-29
 sources:
   - code: package.json
   - code: next.config.mjs
@@ -23,7 +23,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: 8fb96eb
+verified_at: 30385e7
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -115,6 +115,11 @@ Then, on branch `feat/contest-brief-connector` (a1a62b4 to 6516812, not yet merg
 `get_contest_brief` (no published counts: the connector holds no publish status), and the `contest` field over the link ([[0004-contest-brief-through-the-connector]]); a sixteenth
 suite, `test:prompts` (31). `test:mcp` 186 (172 on `main` with the ledger restore part), `test:series` 103, `test:contest` 68; the others unchanged. Sixteen suites, 1,078 checks. After the
 branch's independent review (6516812): `test:series` 103, for the two link fixes recorded in 0004's Consequences.
+
+That branch merged as PR #27 (365776e). Then PR #29 (code at 924072c): the STATE ledger's link record survives a
+reconnect for a missing open episode, as the brief's does, and the series map shows the Contest brief card
+(`ledgerHadOnConnect`, `app/lib/packet.mjs`; plan `docs/plans/2026-12-14-ledger-reconnect-and-map-pace/plan.md`).
+`test:packet` 55; sixteen suites, 1,081 checks.
 
 ## 7 December snapshot (state at 50dfd6c)
 
@@ -262,7 +267,7 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 7. **A browser rehearsal script in `scripts/`**, so the manual rehearsals become repeatable. Today the harness is
    outside the repo (`AGENTS.md` names `scratchpad/harness/serve.mjs`) and records sit under
    `C:\Users\alima\tasks\` (not verified: not opened).
-8. **The contest brief and scheduler modules** from the owner's roadmap notes (`HANDOFF.md` open item 4: brief
+8. **Done in PRs #16, #21, #27 and #29.** **The contest brief and scheduler modules** from the owner's roadmap notes (`HANDOFF.md` open item 4: brief
    schema, scheduler, pace card; not started). New surface, no figures carried here; plan it in `docs/plans/` first.
 
 How the teams divide this work: `CONTRIBUTING.md` at the repo root.

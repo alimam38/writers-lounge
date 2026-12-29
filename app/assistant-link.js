@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { KEYS, readRaw, write } from "./store.js";
 import { boardKey } from "./lib/store-core.mjs";
 import { projectOpen, rekeyFor, applyRekey, mergeEpisodesFromConnector, openOnConnect, openOnRefusal, baseAfterSend, blankStart, episodeFp, linkUrlFrom, sendableContest, connectorContest, contestAction, contestRefusal, contestHadOnConnect, LINK_URL as CONNECTOR_URL } from "./lib/link-merge.mjs";
-import { sendableLedger, connectorLedger, ledgerUnsent, ledgerIds } from "./lib/packet.mjs";
+import { sendableLedger, connectorLedger, ledgerUnsent, ledgerIds, ledgerHadOnConnect } from "./lib/packet.mjs";
 
 // The editor's side of the Storyline connector. When the writer switches it on, the editor and the connector (started
 // by their AI assistant) keep one copy of the series in step. One loop does both directions, so they never cross.
@@ -209,7 +209,8 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
     // Read under the same episodes as the writer's, so a row the browser cannot send is never counted as a difference.
     const theirsJson = (s) => { const L = connectorLedger(s); return L === undefined ? undefined : ledgerJson(L); };
     // The writer's ledger holds rows the connector has not had (lib/packet.mjs ledgerUnsent): then the connector's
-    // does not replace it, and the next turn sends it.
+    // does not replace it, and the next turn sends it. Its record is kept on a reconnect for a missing open episode,
+    // so a row this browser removed cannot come back; it drops only when the file went back or is blank.
     const unsentLedger = (theirs) => !!synced.current && ledgerUnsent({ mine: ledgerJson(latest.current.ledger), had: synced.current.ledgerJ, theirs });
     // The writer's board is unsent when it has answers, differs from the incoming one, and is not the board the
     // connector last had. With no record of that (a first link), any differing board of the writer's counts.
@@ -325,10 +326,9 @@ export function useAssistantLink({ enabled, paused, openId, readEpisodes, text, 
       // The ledger: the writer's goes across when it has rows the connector has not had (with no record, when it has
       // any and they differ from the connector's); otherwise the connector's stands. A connector that starts blank or
       // went back (its file rebuilt, restored or edited by hand) is not the file this browser's record describes, so
-      // the record is dropped and the writer's rows go across, as their words do. The brief's record is dropped only
-      // when the file went back or starts blank (lib/link-merge.mjs contestHadOnConnect), never because the open episode
-      // is missing there: a brief cleared here would otherwise be taken back from the connector.
-      if (s.version === 0 || pre) synced.current.ledgerJ = undefined;
+      // the record is dropped and the writer's rows go across, as their words do. Otherwise it survives the reconnect
+      // (lib/packet.mjs ledgerHadOnConnect): a row removed here is sent again instead of being adopted back.
+      if (ledgerHadOnConnect({ version: s.version, wentBack }) === undefined) synced.current.ledgerJ = undefined;
       synced.current.contestJ = contestHadOnConnect(synced.current.contestJ, { version: s.version, wentBack });
       pullContest(s); // before a blank start returns: a new browser profile takes the connector's brief too
       const ledgerHad = synced.current.ledgerJ; // before settle moves it: the base for a take below
