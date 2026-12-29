@@ -129,7 +129,7 @@ On branch `chore/hygiene-and-gates` (not merged, based on `main` at 3b4dde7, aft
 `eslint.config.mjs`: `no-undef` and `no-unused-vars` only), the static server's headers and directory redirect as pure
 rules (`scripts/serve-core.mjs`, `npm run test:serve`, 58), and the browser harness (`npm run test:harness`, 29: the
 server's headers, then headless Chrome on the home page, the dashboard, the contest page and the editor). Eighteen
-suites, 1,168 checks. `engines` asks for Node `>=22.13`. See [[running]], section 4.
+suites, 1,174 checks. `engines` asks for Node `>=22.13`. See [[running]], section 4.
 
 ## 7 December snapshot (state at 50dfd6c)
 

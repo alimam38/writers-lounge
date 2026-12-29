@@ -398,7 +398,7 @@ Append-only. Newest entries at the bottom.
 
 ## [2026-12-29] chore | hygiene and gates: review handoffs, lint:js, server headers, browser harness (branch `chore/hygiene-and-gates`)
 
-- Plan: `docs/plans/2026-12-29-hygiene-and-gates/plan.md`. Based on `main` at 3b4dde7 (after PRs #28 and #29). Not pushed.
+- Plan: `docs/plans/2026-12-29-hygiene-and-gates/plan.md`. Rebased onto `main` at ea21518 (after PRs #28, #29 and #30).
 - **Review handoffs filed** under `docs/handoffs/` with wiki frontmatter (`type: handoff`, the commit each reviewed as
   `verified_at`, GitHub permalinks to the files each cites) and a one-line "kept for the record, not updated" note; the
   owner's text is unchanged, checklists included. Linked from `docs/index.md` under "Review handoffs (December 2026)":
@@ -421,15 +421,17 @@ Append-only. Newest entries at the bottom.
   protocol-relative address). [[running]] section 1.
 - **Browser harness** (`npm run test:harness`): [[running]] section 4, "The browser harness".
 - **CI**: `lint:js` step, build before the tests, Chromium installed for the harness, docs-lint blocking.
-- `package.json` name `writers-lounge-storyline` (nothing imported the old name), `engines` `>=22.7`; root `README.md`.
-- `npm audit fix` not run: its dry run changes `next` 15.5.29 to 15.5.31 as well as sharp 0.34.5 to 0.35.6.
-- Gates on 2026-12-29, Windows, Node v24.22.1: eighteen `test:*` scripts, 1,168 checks, 0 failed, 0 SKIP
+- `package.json` name `writers-lounge-storyline` (nothing imported the old name), `engines` `>=22.13` (what ESLint 10 needs on the 22 line); root `README.md`.
+- `package.json` `overrides` pins `sharp` (next's optional image dependency) to `^0.35.6`; the lockfile moved sharp and its
+  `@img` platform packages only, `next` stays 15.5.29. `npm audit fix` not run: it also moves `next`. `npm audit` still
+  reports 2 (1 moderate, 1 high), both `postcss` through `next`; the fix is `next` 16, a breaking change, left open.
+- Gates on 2026-12-29, Windows, Node v24.22.1: eighteen `test:*` scripts, 1,174 checks, 0 failed, 0 SKIP
   (`test:serve` "58 passed, 0 failed", `test:harness` "29 passed, 0 failed" with Google Chrome 159); `npm run lint:js`
   exit 0; `npm run build` exit 0 ("Exporting (2/2)"); docs-lint "ok - no broken links, orphans, broken sources,
   frontmatter or citation problems", no stale section.
 - Docs: `HANDOFF.md` (Node, the scripts table, PRs #28 and #29, open items 6, 11 and 14), `CONTRIBUTING.md` rule 5,
   `.github/pull_request_template.md`, [[running]], [[engineering-brief-2026-12-07]] (CI, PR #27 merged, recommendation
-  7), [[recovery]] (Node 22.7), [[2026-12-07-update-handoff]] and [[writing-studio-parity-spec]] (dated notes). Stamp
+  7), [[recovery]] (Node 22.13), [[2026-12-07-update-handoff]] and [[writing-studio-parity-spec]] (dated notes). Stamp
   only, re-read against this branch's diff (an unused import removed from `mcp/storyline-mcp.mjs` line 29, no line
   moved; `package.json` lines they do not describe): [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]],
   [[0003-ledger-row-cap]], [[0004-contest-brief-through-the-connector]], [[0005-ledger-restore-part]],
