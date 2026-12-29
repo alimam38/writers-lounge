@@ -6,11 +6,14 @@
 //   storage just before the write (app/store.js updateSeriesDoc). mergeEpisodePatch applies this tab's fields to that
 //   fresh copy and reports a conflict for each field another tab changed since this tab last stored or took it in
 //   (its base): this tab's value is written, and for text and title the other tab's value is copied into Notes first
-//   (conflictNote), as the rule of truth copies a differing text and title into Notes (decision record 0001).
+//   (copyBeforeWrite, conflictNote), as the rule of truth copies a differing text and title into Notes (decision record 0001).
 // - Notes (storyline-notes) are one text for the whole browser. They are never written over: mergeNotes puts what this
 //   tab typed together with what another tab stored, by appending, and appendNote adds an entry at the end.
+// - A Notes or title save the editor queued runs only while the screen still shows what it was queued for
+//   (pendingSave), and another tab's title is taken in only when this tab has none waiting (takeTitle).
 
 import { getEpisode, numberOf, patchEpisode } from "./series-doc.mjs";
+import { shouldAdopt } from "./store-core.mjs";
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
 const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
@@ -52,6 +55,62 @@ export function conflictNote(conflicts, { n = 0, time = "" } = {}) {
     if (c.field === "title" && str(c.theirs).trim() && c.theirs.trim() !== DEFAULT_TITLE) parts.push(`${ep} title saved in another tab, replaced by this tab's: ${c.theirs}`);
   }
   return parts.join("\n\n");
+}
+
+// Whether Notes already end with a value as the end of an entry: the whole Notes, or after a line break (a text) or
+// after ": " (a title), the way conflictNote's entries and the link's copies into Notes end. Spaces and line breaks at
+// the very end don't count.
+const endsWithEntry = (notes, value, sep) => {
+  const t = str(notes).replace(/\s+$/, "");
+  const v = str(value).replace(/\s+$/, "");
+  return !!v.trim() && (t === v || t.endsWith(sep + v));
+};
+
+// The copy into Notes a save makes first when it replaces another tab's text or title (updateSeriesDoc's beforeWrite,
+// in the editor's saveField). out: mergeEpisodePatch's result; notes: the Notes as stored now; append(entry): adds the
+// entry to the stored Notes and returns true when the browser kept it (the store's appendToNotes); kept(): called when
+// the other tab's words are in Notes, copied now or already there. A text or title Notes already end with is not copied
+// again: the link copied the same text into Notes, or an earlier try of this same save copied it and then the browser
+// refused the episodes. Returns false when the copy was refused, so the save is not made (the other tab's words are
+// never dropped), else true.
+export function copyBeforeWrite(out, { notes = "", time = "", append, kept } = {}) {
+  const conflicts = out && Array.isArray(out.conflicts) ? out.conflicts : [];
+  const n = out && out.n ? out.n : 0;
+  const already = (c) => (c.field === "text" ? endsWithEntry(notes, c.theirs, "\n") : c.field === "title" ? endsWithEntry(notes, c.theirs, ": ") : false);
+  const toCopy = conflicts.filter((c) => !already(c));
+  const there = conflicts.length !== toCopy.length && conflictNote(conflicts.filter(already), { n }) !== "";
+  const entry = conflictNote(toCopy, { n, time });
+  if (!entry) { if (there && kept) kept(); return true; }
+  if (typeof append !== "function" || append(entry) !== true) return false;
+  if (kept) kept();
+  return true;
+}
+
+// Whether a save this tab queued for its Notes or the episode's title still runs (the same rule for both). value: what
+// the save is for (what the screen showed when the save was queued); screen: what this tab shows now; base: what this
+// tab last stored or took in from another tab. Returns:
+// - "stale": the screen no longer shows value, because another tab's save was taken in after the save was queued (a
+//   later save, for what the screen shows now, follows). Writing value would put the older words back over the newer
+//   ones as if this tab had typed them;
+// - "stored": value is what this tab last stored or took in, so there is nothing to write;
+// - "save": a change made in this tab, to be stored.
+export function pendingSave({ value, screen, base }) {
+  if (value !== screen) return "stale";
+  if (value === base) return "stored";
+  return "save";
+}
+
+// Another tab stored the open episode's title. incoming: the title stored now ("" or missing is the default title);
+// current: the title this tab shows; saved: the title as this tab last stored or took it in. A title this tab has not
+// stored yet (still being typed, or a save the browser refused) stays on screen, and its save then copies the incoming
+// title into Notes (mergeEpisodePatch, copyBeforeWrite). Otherwise the incoming title is shown. Returns { show, saved }:
+// the title to put on screen (null to leave the screen as it is) and the title this tab now counts as stored.
+export function takeTitle({ incoming, current, saved }) {
+  const inc = typeof incoming === "string" && incoming ? incoming : DEFAULT_TITLE;
+  if (inc === saved) return { show: null, saved };
+  const t = shouldAdopt({ incoming: inc, current, saved, streaming: false });
+  if (t === "keep") return { show: null, saved };
+  return { show: t === "adopt" ? inc : null, saved: inc };
 }
 
 // Notes with an entry added at the end, a blank line between (the way the editor has always kept text in Notes).

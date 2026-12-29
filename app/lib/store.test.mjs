@@ -252,15 +252,16 @@ try {
 
   // ---------- two tabs saving (decision record 0006): the document by episode and field, Notes by appending ----------
   {
-    const { mergeEpisodePatch, conflictNote } = await import("./doc-merge.mjs");
+    const { mergeEpisodePatch, copyBeforeWrite } = await import("./doc-merge.mjs");
     const tabs = fakeStorage();
     window.localStorage = tabs;
     const ep = (id, title, text) => ({ id, title, text, status: { status: "draft", publishedAt: null }, plan: null, beat: "", arc: 0, createdAt: "2026-12-29T09:00:00.000Z", updatedAt: "2026-12-29T09:00:00.000Z" });
     tabs.map.set(KEYS.series, JSON.stringify({ schema: 2, currentEpisodeId: "ep-1", migratedAt: "2026-12-29T09:00:00.000Z", episodes: [ep("ep-1", "Pilot", ""), ep("ep-2", "Second", "")] }));
     tabs.map.set(KEYS.notes, "Kept note.");
-    // The editor's save (saveField): this tab's field on the document as stored now, the other tab's text into Notes first.
-    const save = (id, field, value, base, ls = tabs) => store.updateSeriesDoc((d) => mergeEpisodePatch(d, id, { [field]: value }, { [field]: base }), {
-      beforeWrite: (out) => { const entry = conflictNote(out.conflicts, { n: out.n, time: "10:00" }); return !entry || store.appendToNotes(entry).ok; },
+    // The editor's save (saveField): this tab's field on the document as stored now, the other tab's text into Notes first
+    // (copyBeforeWrite on the Notes as stored now, appended through appendToNotes), as the page wires it.
+    const save = (id, field, value, base) => store.updateSeriesDoc((d) => mergeEpisodePatch(d, id, { [field]: value }, { [field]: base }), {
+      beforeWrite: (out) => { const now = store.readRawStrict(KEYS.notes); return copyBeforeWrite(out, { notes: now.ok ? now.raw : "", time: "10:00", append: (e) => store.appendToNotes(e).ok }); },
     });
     const a = save("ep-1", "text", "Alpha words.", "");
     const b = save("ep-2", "text", "Beta words.", "");
@@ -271,6 +272,22 @@ try {
     const afterC = JSON.parse(tabs.map.get(KEYS.series));
     check(c.ok && afterC.episodes[0].text === "Gamma words." && c.conflicts.length === 1 && tabs.map.get(KEYS.notes) === "Kept note.\n\nEpisode 1 text saved in another tab, replaced by this tab's (10:00):\nAlpha words.",
       "a save over another tab's newer text of the same episode wins, and that text is in Notes, after the note already there", show(tabs.map.get(KEYS.notes)));
+    // The same save tried again after the browser refused the episodes (the copy into Notes was already made): the retry
+    // stores the text and does not copy the other tab's text a second time.
+    const setItem = tabs.setItem;
+    tabs.setItem = (k, v) => { if (k === KEYS.series) { const e = new Error("quota"); e.name = "QuotaExceededError"; throw e; } return setItem.call(tabs, k, v); };
+    const notesBeforeTry = tabs.map.get(KEYS.notes), seriesBeforeTry = tabs.map.get(KEYS.series);
+    const firstTry = save("ep-1", "text", "Epsilon.", "Alpha words.");
+    const notesAfterTry = tabs.map.get(KEYS.notes);
+    tabs.setItem = setItem;
+    const retry = save("ep-1", "text", "Epsilon.", "Alpha words.");
+    check(!firstTry.ok && retry.ok && notesAfterTry === `${notesBeforeTry}
+
+Episode 1 text saved in another tab, replaced by this tab's (10:00):
+Gamma words.`
+      && tabs.map.get(KEYS.notes) === notesAfterTry && JSON.parse(tabs.map.get(KEYS.series)).episodes[0].text === "Epsilon.",
+      "a save retried after the browser refused the episodes stores the text with the other tab's text in Notes once", show(tabs.map.get(KEYS.notes)));
+    tabs.map.set(KEYS.series, seriesBeforeTry); tabs.map.set(KEYS.notes, notesBeforeTry); // back to the state the next checks start from
     // A copy into Notes that the browser refuses stops the save: nothing is written and the other tab's text stays.
     const before = tabs.map.get(KEYS.series);
     const refusedCopy = store.updateSeriesDoc((d) => mergeEpisodePatch(d, "ep-1", { text: "Delta." }, { text: "Alpha words." }), { beforeWrite: () => false });

@@ -6,11 +6,11 @@ import { Pencil, Doc, Undo, Redo, Sliders, Clock, PanelRight, PanelLeft, ChatPlu
 import { loadBoard, saveBoard, archiveBoard, episodeIdeas, outlineFor, draftScenes, loadBible, saveBible, bibleFromAnswers, loadLedger, saveLedger, emptyLedger } from "../../story";
 import { useAssistantLink, getLinkBeat, LINK_KEY, cleanBible, sameBible } from "../../assistant-link";
 import { KEYS, write, subscribe, ensureSeriesDoc, updateSeriesDoc, readSeriesDoc, readRawStrict, saveNotes, appendToNotes } from "../../store";
-import { mergeEpisodePatch, conflictNote, appendNote, mergeNotes } from "../../lib/doc-merge.mjs";
+import { mergeEpisodePatch, copyBeforeWrite, appendNote, mergeNotes, pendingSave, takeTitle } from "../../lib/doc-merge.mjs";
 import { openFromAddress, patchEpisode, updateEpisode, addEpisode, removeEpisode, setCurrent, beforeLeave, crossTabChange, upsertEpisode, reorder } from "../../lib/series-doc.mjs";
 import { isDefaultTitle } from "../../lib/link-merge.mjs";
 import { planProblems } from "../../lib/shapes.mjs";
-import { boardKey, hasAnswers, shouldAdopt } from "../../lib/store-core.mjs";
+import { boardKey, hasAnswers } from "../../lib/store-core.mjs";
 import { AssistantDialog, linkLabel } from "../../assistant";
 import { Storyboard, FullStoryboard } from "../../storyboard";
 import { reviewFor, FeedbackRail } from "../../feedback";
@@ -503,8 +503,11 @@ export default function EpisodePage() {
   const announced = useRef(false);
   const textRef = useRef("");
   useEffect(() => { textRef.current = text; }, [text]);
+  // The title and Notes this tab shows, set together with the screen (showTitle, showNotes, the inputs), never from a
+  // render: a save queued for an older value checks it (pendingSave), so that value is not written once another tab's
+  // has been taken in.
   const titleRef = useRef("");
-  useEffect(() => { titleRef.current = title; }, [title]);
+  const showTitle = (v) => { titleRef.current = v; setTitle(v); };
   const streamRef = useRef(null);
   streamRef.current = stream;
   // The episode text as this browser last stored it: textRef differs from it while a change waits for the save.
@@ -528,12 +531,12 @@ export default function EpisodePage() {
   // change into what is stored now (app/store.js saveNotes), and another tab's save is taken in (takeNotes).
   const notesRef = useRef("");
   const notesBase = useRef(null);
+  const showNotes = (v) => { notesRef.current = v; setNotes(v); };
   const takeNotes = (stored) => {
     const s = typeof stored === "string" ? stored : "";
     const m = notesBase.current === null ? s : mergeNotes({ base: notesBase.current, mine: notesRef.current, stored: s, time: clock() });
     notesBase.current = s;
-    notesRef.current = m;
-    setNotes(m);
+    showNotes(m);
   };
   // An entry at the end of Notes, stored at once (so it is kept even if the page goes away next); when the browser
   // refuses, it stays on the page and the Notes save tries again.
@@ -542,7 +545,7 @@ export default function EpisodePage() {
     const r = appendToNotes(entry);
     track(NOTES_KEY, r.ok);
     if (r.ok) takeNotes(r.notes);
-    else setNotes((n) => { const next = appendNote(n, entry); notesRef.current = next; return next; });
+    else showNotes(appendNote(notesRef.current, entry));
     return r.ok;
   };
   // One field of the open episode. Text and title carry this tab's base (what it last stored or took in), so a save
@@ -554,11 +557,13 @@ export default function EpisodePage() {
     let copied = false;
     const r = updateSeriesDoc((d) => mergeEpisodePatch(d, id, { [field]: value }, base), {
       beforeWrite: (out) => {
-        const entry = conflictNote(out.conflicts, { n: out.n, time: clock() });
-        if (!entry) return true;
-        const a = appendToNotes(entry);
-        if (a.ok) { copied = true; takeNotes(a.notes); }
-        return a.ok;
+        const now = readRawStrict(NOTES_KEY);
+        return copyBeforeWrite(out, {
+          notes: now.ok ? now.raw : "",
+          time: clock(),
+          append: (entry) => { const a = appendToNotes(entry); if (a.ok) takeNotes(a.notes); return a.ok; },
+          kept: () => { copied = true; },
+        });
       },
     });
     if (r.ok && copied) setToast(`Another tab saved this episode's ${field} too. This tab's is kept; the other is in Notes.`);
@@ -769,7 +774,7 @@ export default function EpisodePage() {
     apply: (s) => {
       const before = textRef.current; // read before the new text replaces it
       setText(s.text || "");
-      setTitle(s.title || "Untitled Episode");
+      showTitle(s.title || "Untitled Episode");
       ingest(s, before);
     },
     // Taken in without a notice after it (a refused send whose story had not moved): ingest says itself what happened
@@ -838,16 +843,19 @@ export default function EpisodePage() {
     return () => clearTimeout(t);
   }, [text, stream]); // eslint-disable-line react-hooks/exhaustive-deps
   // Notes are saved as they change, merged into what is stored now (app/store.js saveNotes): another tab's Notes are
-  // never written over. When the merge holds more than this tab showed, the page shows the merged Notes.
+  // never written over. When the merge holds more than this tab showed, the page shows the merged Notes. A save for
+  // Notes the screen no longer shows (another tab's were taken in after this render) does not run: the next one, for
+  // what the screen shows now, does (pendingSave).
   useEffect(() => {
-    notesRef.current = notes;
     if (!ready) return;
-    if (notes === notesBase.current) { track(NOTES_KEY, true); return; }
+    const p = pendingSave({ value: notes, screen: notesRef.current, base: notesBase.current });
+    if (p === "stale") return;
+    if (p === "stored") { track(NOTES_KEY, true); return; }
     const r = saveNotes({ base: notesBase.current, mine: notes, time: clock() });
     track(NOTES_KEY, r.ok);
     if (!r.ok) return;
     notesBase.current = r.notes;
-    if (r.notes !== notes) { notesRef.current = r.notes; setNotes(r.notes); }
+    if (r.notes !== notes) showNotes(r.notes);
   }, [notes, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the page (closing the tab, switching app on a phone) writes what the 900 ms wait still holds. Only a
   // change this tab has not stored yet is written, so a tab left open on an older copy never writes it back.
@@ -908,13 +916,10 @@ export default function EpisodePage() {
       } else setToast("This episode was changed in another tab. Your unsaved text here is kept.");
     }
     // The title likewise: taken in when this tab has no title change waiting; a waiting one stays (its save then copies
-    // the other tab's title into Notes).
-    const incomingTitle = ep.title || "Untitled Episode";
-    if (incomingTitle !== savedTitle.current) {
-      const t = shouldAdopt({ incoming: incomingTitle, current: titleRef.current, saved: savedTitle.current, streaming: false });
-      if (t !== "keep") savedTitle.current = incomingTitle;
-      if (t === "adopt") setTitle(incomingTitle);
-    }
+    // the other tab's title into Notes). The rule is takeTitle (lib/doc-merge.mjs, tested).
+    const tt = takeTitle({ incoming: ep.title, current: titleRef.current, saved: savedTitle.current });
+    savedTitle.current = tt.saved;
+    if (tt.show !== null) showTitle(tt.show);
     const st = editorStatusOf(ep.status);
     setEpStatus((cur) => (cur.status === st.status && cur.publishedAt === st.publishedAt && cur.publishedWords === st.publishedWords ? cur : st));
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -941,10 +946,13 @@ export default function EpisodePage() {
     }, 3500);
     return () => clearTimeout(t);
   }, [review, laser]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The title is stored as it changes; one that is already what this browser holds (from another tab) is not written.
+  // The title is stored as it changes; one that is already what this browser holds (from another tab) is not written,
+  // nor one the screen no longer shows (another tab's was taken in after this render; pendingSave).
   useEffect(() => {
     if (!ready) return;
-    if (title === savedTitle.current) track("series:title", true);
+    const p = pendingSave({ value: title, screen: titleRef.current, base: savedTitle.current });
+    if (p === "stale") return;
+    if (p === "stored") track("series:title", true);
     else if (saveField("title", title)) savedTitle.current = title;
   }, [title, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -1138,7 +1146,7 @@ export default function EpisodePage() {
       dropSteps();
       pickedAt.current = new Date().toISOString();
       setChosen(i);
-      setTitle(ideas[i].title);
+      showTitle(ideas[i].title);
       setOpenCard("outline");
       push({ kind: "outline" });
     }, 1500);
@@ -1388,7 +1396,7 @@ export default function EpisodePage() {
           </nav>
           <img className="ep-thumb" alt="" src="/placeholders/cover.svg" />
           {renaming
-            ? <input className="ep-name-input" autoFocus value={title} aria-label="Episode title" onChange={(e) => setTitle(e.target.value)} onBlur={() => setRenaming(false)} onKeyDown={(e) => e.key === "Enter" && setRenaming(false)} />
+            ? <input className="ep-name-input" autoFocus value={title} aria-label="Episode title" onChange={(e) => showTitle(e.target.value)} onBlur={() => setRenaming(false)} onKeyDown={(e) => e.key === "Enter" && setRenaming(false)} />
             : <button type="button" className="ep-name" onClick={() => setRenaming(true)}>{epN || 1}. {title || "Untitled Episode"}</button>}
           <button type="button" className="ep-caret" aria-label="Rename episode" onClick={() => setRenaming(true)}><ChevronDown /></button>
           <span className={"ep-status " + epStatus.status}>{epStatus.status === "published" ? "Published" : epStatus.status === "review" ? "In review" : "Draft"}</span>
@@ -1554,7 +1562,7 @@ export default function EpisodePage() {
             {side === "notes" && (
               <div className="notes">
                 <label htmlFor="notes" className="sr-only">Notes</label>
-                <textarea id="notes" placeholder="Jot down ideas, names and loose threads. Notes save in this browser." value={notes} onChange={(e) => { notesRef.current = e.target.value; setNotes(e.target.value); }} />
+                <textarea id="notes" placeholder="Jot down ideas, names and loose threads. Notes save in this browser." value={notes} onChange={(e) => showNotes(e.target.value)} />
               </div>
             )}
             {side === "bible" && (
