@@ -28,6 +28,7 @@ This wiki was started in grow mode: it covers the areas worked in so far, not th
 - [[0003-ledger-row-cap]] -- the ledger's row cap: 6 state rows and 3 threads per episode, 400 and 200 for the series; the connector refuses, the browser holds.
 - [[0004-contest-brief-through-the-connector]] -- the Contest Brief as an optional top-level connector field sent over the link; the browser is its author; the connector strips prizes from anything the co-writer reads.
 - [[0005-ledger-restore-part]] -- the ledger as a seventh restore part, restored only when named: rows naming episodes the restore leaves out, or over the caps, are dropped and counted.
+- [[0008-history-as-changes]] -- the connector's history as changes (newest entry whole, older ones as diffs, rewritten once after a pre-history copy), a save lock shared by every connector process, the poll cache and the 413 that keeps the connection; measured on a 100,000-word series.
 - [[README]] -- the decisions folder index: what a decision record is, and the table of records with their status.
 
 ## reference

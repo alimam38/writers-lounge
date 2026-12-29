@@ -9,7 +9,7 @@ sources:
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
   - code: app/create/episode/page.jsx
-verified_at: bd6f6b1
+verified_at: cc16c1e
 ---
 
 # 0003: The episode ledger has a row cap per episode and a stop for the series
@@ -18,6 +18,11 @@ verified_at: bd6f6b1
 
 Accepted, 2026-12-13 (the owner's decision; built on branch `feat/ledger-row-cap`). It adds to
 [[0002-publish-gate-ledger]] and changes nothing that record decided.
+
+Updated 2026-12-29: the two size consequences below ("The ceiling is still large" and "The restore-point size
+limit is in reach") describe a history whose 20 entries are each the whole series. [[0008-history-as-changes]] keeps
+only the newest whole and the rest as changes; its measured 100,000-word series with the full ledger is 1,882,943 bytes,
+not 19,816,111, and the cap rules here are unchanged.
 
 ## Context
 
@@ -64,7 +69,7 @@ Bad, accepted:
 
 - **The ceiling is still large.** The owner's estimate: about 230 KB per copy and about 5 MB with 20 history entries.
   Measured on 2026-12-13 with a script that builds the series the way the connector writes it (`JSON.stringify(state,
-  null, 2)`, `mcp/storyline-mcp.mjs:199`, the ledger in the current copy and in each history entry, `:217`): 74
+  null, 2)` in `save()` of `mcp/storyline-mcp.mjs`, the ledger in the current copy and in each history entry, `commit()`): 74
   episode ids of the `ep-<uuid>` form, 400 states and 200 threads with every text at its maximum (400 and 240
   characters), names like "Mara 1", thread ids in the link's `t<time>-<n>` form. Result: 268,914 bytes (about 263 KB)
   of compact JSON, 299,335 bytes (about 292 KB) per indented copy, and 6,558,435 bytes (about 6.3 MB) for the current
@@ -72,12 +77,12 @@ Bad, accepted:
   every text was at its maximum. Names have no length cap (`ledgerProblems` checks only that a name is non-empty
   text), so a ledger with long names is larger still.
 - **The restore-point size limit is in reach at the extremes (sized from synthetic JSON, not from a live file).** The
-  connector does not read a restore point larger than 20 MB (`MAX_POINT_BYTES`, `mcp/storyline-mcp.mjs:614`), so
+  connector does not read a restore point larger than 20 MB (`MAX_POINT_BYTES`, `mcp/storyline-mcp.mjs:738`), so
   `series.bak` or a snapshot of that size would be listed as unreadable. History entries also carry every episode.
   The same script with 74 episodes of 1,800 short words (about 4.6 bytes a word), no plans and no reviews, measured
   13,310,387 bytes (about 12.7 MB) over the current copy and 20 history entries, and 19,870,427 bytes (about 19 MB)
   with the full ledger: just under the limit. At the connector's own estimate of about 12 KB per 2,000-word episode
-  per entry (`mcp/storyline-mcp.mjs:214`), the episodes alone come to about 16.8 MB and the full ledger takes the
+  per entry (`mcp/storyline-mcp.mjs:214` at 6516812, a comment [[0008-history-as-changes]] removed), the episodes alone come to about 16.8 MB and the full ledger takes the
   file past 20 MB. Not changed here; the episodes alone are already most of the way there. Both measurements are one
   byte per character: the synthetic text is plain ASCII. The connector writes the file as UTF-8, where a character
   outside ASCII takes 2 or 3 bytes (3 for curly quotes and for Chinese, Japanese or Korean text), so a 74-episode file

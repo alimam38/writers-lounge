@@ -21,6 +21,8 @@ sources:
   - code: scripts/serve.mjs
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
+  - code: mcp/history.mjs
+  - code: mcp/file-lock.mjs
   - code: mcp/README.md
   - code: .claude/launch.json
   - code: next.config.mjs
@@ -35,7 +37,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: c5116b0
+verified_at: e8ce319
 ---
 
 # Running Storyline
@@ -264,7 +266,10 @@ was before the connector moved it to episodes, written once, never deleted), `se
 file as it was before words an older connector left outside the episodes were moved into an episode; never deleted)
 and, if the file was ever damaged,
 `series.corrupt-<time>.json` (the damaged file, renamed and never overwritten). The file's `history` holds the last 20
-versions. Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
+versions: the newest whole, each older one as the changes from the version after it ([[0008-history-as-changes]]). A
+`series.pre-history-<time>.json` is the file as it was before the connector first stored its history that way (written
+once, never deleted). `series.lock` is there only while a connector saves, and a `series.lock.<pid>-<hex>.stale` or
+`.probe` only for a moment (one a stopped connector left is removed when a connector starts). Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
 it is kept is in [[recovery]].
 
 Changes that replace work ask first: a new idea in the chat when a storyboard exists (the old one is kept as the
@@ -277,7 +282,7 @@ assistant's).
 ## 2. The MCP connector
 
 One file, no dependencies: `mcp/storyline-mcp.mjs` (with `mcp/series-file.mjs` and `mcp/restore.mjs` beside it). A
-normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1105-1108`): MCP over stdio *and* the studio's
+normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1274-1279`): MCP over stdio *and* the studio's
 editor link on `127.0.0.1:4723`.
 
 - **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fifteen
@@ -326,7 +331,8 @@ anywhere yet), not a repoint. The absolute path must match where the repo lives
   Exact commands, install lines, sources and the one-link-holder note are in `mcp/README.md`, "Other assistants";
   ready-to-copy config files are in `docs/operations/clients/`. With several assistants attached, each starts its
   own connector over the same `series.json`, only the first holds `:4723` (a later one logs `EADDRINUSE` and
-  runs over stdio), and there is no file lock, so do not let two write at once.
+  runs over stdio), and every save takes `series.lock`, so two of them saving at once never write over each other's
+  change: one waits for the other ([[0008-history-as-changes]]).
 
 Registering the server is what spawns the connector; the `:4723` link rides along in the
 same process. Then open the studio editor, choose **⋮ → Connect AI assistant**, and turn
@@ -380,7 +386,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   is refused with nothing written: "The series changed since you read it (version 1 to 2). The current text is
   included; read it, then post with base_version 2." (`code` 409 in the answer, with the episode's current `text` and
   `title`); a post without it, with one that is not a whole number, or with one above the largest safe integer, is
-  refused with `code` 400 and a sentence naming `base_version` (no version number in it) (`checkReviewVersion`, `mcp/storyline-mcp.mjs:524-549`). The check is
+  refused with `code` 400 and a sentence naming `base_version` (no version number in it) (`checkReviewVersion`, `mcp/storyline-mcp.mjs:657-673`). The check is
   series-wide: a bible save or another post also asks for a fresh read. The studio's own staleness check (the
   fingerprint against the review's stamp, `app/lib/gate.mjs`) is unchanged.
 - **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
@@ -392,9 +398,13 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   or where `order` puts it. `rekey` (`{ connectorId: studioId }`) gives the provisional episode the studio's id;
   `remove` drops episodes by id (never the last one). An older studio's top-level `title` and `text` go to the current
   episode. A refused PUT (409, the version moved) answers with the whole series, so the studio can merge. A PUT over
-  2 MB is refused with 413 and nothing saved.
-- **History** keeps the whole series in each of its 20 entries, so the file grows with the number of episodes (about
-  12 KB per entry for every 2,000-word episode). The `hash` covers the storyboard, the bible, every episode, the
+  2 MB is refused with 413 and a sentence, nothing saved, and the connection kept. A PUT waits for `series.lock` while
+  another connector process saves; after 5 s it is refused with 503 ("Another assistant is saving; try again.").
+  A rename over `series.json` that Windows refuses because another program has the file open is tried again for
+  about 1.5 s; then the PUT is refused with 503 ("Another program is reading the story; try again."), nothing saved.
+- **History** keeps the newest of its 20 entries whole and each older one as the changes from the one after it
+  ([[0008-history-as-changes]]): a 60-episode, 100,000-word series with a full ledger is about 1.8 MB with 20 entries
+  (about 19 MB when every entry was whole). A poll reads the file only when it changed on disk. The `hash` covers the storyboard, the bible, every episode, the
   draft request, the ledger, the contest brief and the publish progress (each of the last two only when set, so a
   series without them hashes as an older connector hashes it).
 - **Tests only:** the browser key `storyline-link-url` can point the studio's link at another port on this computer
@@ -404,7 +414,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
 > link**, though the attached Claude's stdio tools still work
-> (`mcp/storyline-mcp.mjs:1098`). If the studio won't link, check that port first.
+> (`mcp/storyline-mcp.mjs:1267`). If the studio won't link, check that port first.
 
 > ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
 > update the path** in the `claude mcp add` command / Desktop config, or the client will
@@ -461,7 +471,8 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 200 checks (quoted from the 2026-12-29 run on feat/save-warnings-and-publish-progress rebased onto main at 994cc11; one SKIP with no network is possible)
+npm run test:mcp      # 216 checks on Windows (quoted from the 2026-12-29 run on feat/connector-scale rebased onto main at 0168955; one SKIP with no network is possible; elsewhere three checks are one SKIP)
+npm run test:history  # 23 checks on the history as changes: diff and apply round trips, the rewrite of a whole history, damaged diffs, the diff entry shape
 npm run test:series   # 127 checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count
 npm run test:store    # 70 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore
@@ -511,8 +522,8 @@ Chromium (`npx playwright-core install chromium`).
 `.github/workflows/checks.yml` ("Checks") runs on every pull request and on every push to `main`, on
 `ubuntu-latest` with Node 22. Steps, in order: `npm ci`; `npm run lint:js`; `npm run build`; Chromium for the harness
 (`npx playwright-core install --with-deps chromium`, playwright-core's own CLI so the browser matches its version); one
-step that runs every `test:*` script it finds in `package.json` (eighteen today, `test:serve` and `test:harness`
-included), in order, and stops at the first failure (a new script is gated without editing the workflow); docs-lint;
+step that runs every `test:*` script it finds in `package.json` (nineteen today, `test:serve`, `test:harness`
+and `test:history` included), in order, and stops at the first failure (a new script is gated without editing the workflow); docs-lint;
 and, on pull requests only, a diff check that fails if the PR adds an em dash under `app/`, `mcp/` or `scripts/`.
 
 - **Every step blocks**, docs-lint included: it fails on a broken link, an orphan page, missing frontmatter, a broken

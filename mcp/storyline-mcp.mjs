@@ -25,7 +25,9 @@ import { MAX_SCENES, isText, isObject, planProblems, draftRequestProblems } from
 import { cleanLedger, cleanPublishProgress, episodePacket, ledgerProblems } from "../app/lib/packet.mjs";
 import { briefForCoWriter, briefSummary, isIsoDate, validateBrief } from "../app/lib/contest.mjs";
 import { planSchedule } from "../app/lib/schedule.mjs";
-import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, preMigrationName, preRecoveryName, undoSentence } from "./restore.mjs";
+import { PARTS, CONFIRM, BOARD_FIELDS, SNAPSHOT_NAME, PRE_RESTORE_NAME, PRE_MIGRATION_NAME, PRE_RECOVERY_NAME, PRE_HISTORY_NAME, CORRUPT_NAME, parseSource, parseParts, partsFromSeries, readSourceText, planRestore, describePoint, sortPoints, preRestoreStamp, preRestoreName, preMigrationName, preRecoveryName, preHistoryName, undoSentence, historyPoints, historyPoint } from "./restore.mjs";
+import { needsCompaction, compactHistory, pushHistory, entryMeta } from "./history.mjs";
+import { createLock, LockBusy, retryBusy, sweepLeftovers, BUSY_CODES, RETRY_TRIES } from "./file-lock.mjs";
 import { BLANK_EPISODE_ID, blankEpisode, isFlat, migrateFlat, recoverStray, normalizeSeries, currentEpisode, episodeList, pickEpisode, patchEpisode, applyLinkEpisodes, withAliases } from "./series-file.mjs";
 
 const NAME = "storyline";
@@ -40,6 +42,16 @@ const FIELDS = BOARD_FIELDS;
 const HISTORY = 20;
 const MAX_PUT_BYTES = 2_000_000; // per link PUT
 const log = (...a) => process.stderr.write(`[storyline] ${a.join(" ")}\n`);
+// STORYLINE_TRACE=1 logs each time series.json is read from disk (mcp/test.mjs counts them to check the poll cache).
+const TRACE = process.env.STORYLINE_TRACE === "1";
+// Every connector process saving this series takes this lock around its read, change and write (mcp/file-lock.mjs).
+const LOCK = join(DATA_DIR, "series.lock");
+const lock = createLock(LOCK, { log });
+const BUSY = "Another assistant is saving; try again.";
+// The new file could not replace series.json because another program kept it open (save, below): nothing was saved.
+const READER_BUSY = "Another program is reading the story; try again.";
+const READER_BUSY_TOOL = "Another program has the series file open, so it could not be replaced; try again in a moment. Nothing was changed.";
+class FileBusy extends Error {}
 
 // ---------- the series file ----------
 // The rules for the episodes are in mcp/series-file.mjs. The series' own fields:
@@ -73,7 +85,7 @@ let lastUnreadable = null; // the last read error logged, so a 1 s poll doesn't 
 let lastStuck = null; // likewise the last damaged file that could not be moved aside (why it is damaged, and why it stayed)
 export function load() {
   let raw;
-  try { raw = readFileSync(FILE, "utf8"); } catch (e) {
+  try { raw = readFileSync(FILE, "utf8"); if (TRACE) log("trace: read series.json"); } catch (e) {
     if (e && e.code === "ENOENT") { lastStuck = null; return blank(); }
     const why = (e && (e.code || e.message)) || String(e);
     if (lastUnreadable !== why) { lastUnreadable = why; log(`could not read ${FILE} (${why}); nothing will be saved over it until it can be read`); }
@@ -84,12 +96,26 @@ export function load() {
   try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
   if (isObject(parsed) && Number.isInteger(parsed.version) && parsed.version >= 0) {
     lastStuck = null;
-    if (isFlat(parsed)) return migrate(parsed, raw);
+    if (isFlat(parsed)) return lock.held() ? migrate(parsed, raw) : loadLocked(() => migrate(parsed, raw, false));
     const { episodes: _e, currentEpisodeId: _c, ...base } = blank();
     const r = recoverStray(normalizeSeries({ ...base, ...parsed }));
-    return r.recovered ? recover(r, raw) : r.series;
+    compactOnLoad(r.series, raw);
+    if (!r.recovered) return r.series;
+    return lock.held() ? recover(r, raw) : loadLocked((e) => recover(r, raw, e));
   }
+  if (!lock.held()) return loadLocked(() => ({ ...blank(), [UNREADABLE]: true }));
   return quarantine(parsed === undefined ? "is not valid JSON" : "has no version number") ? blank() : { ...blank(), [UNREADABLE]: true };
+}
+
+// A read that has to write (moving a flat file to episodes, recovering words an older connector left, moving a damaged
+// file aside) does it with the lock held, on the file read again under the lock, so a change another connector process
+// saved between the first read and the lock is never written over. When the lock can't be had within 5 s, busy says
+// what the read gives instead: the write waits for a later read, and nothing is saved over the file meanwhile.
+function loadLocked(busy) {
+  try { return withSeriesLock(() => load()); } catch (e) {
+    if (e instanceof LockBusy) return busy(e);
+    throw e;
+  }
 }
 
 // A file saved before episodes (title, text, plan and aiReview at the top) becomes one episode (mcp/series-file.mjs
@@ -99,10 +125,12 @@ export function load() {
 // write without it). Migrating twice changes nothing: a migrated file is no longer flat.
 const PRE_MIGRATION = Symbol("pre-migration"); // the flat file's text, on a migrated series not yet written
 let lastMigrationError = null;
-function migrate(parsed, raw) {
+function migrate(parsed, raw, write = true) {
   const { episodes: _e, currentEpisodeId: _c, ...base } = blank();
   const s = normalizeSeries({ ...base, ...migrateFlat(parsed).series });
   s[PRE_MIGRATION] = raw;
+  compactOnLoad(s, raw);
+  if (!write) return s; // another process holds the lock: used in memory, written at a later read or save
   try {
     save(s);
     log(`${FILE} was saved before episodes; it now holds them as one episode (a copy of the file as it was is in ${DATA_DIR}, series.pre-migration-<time>.json).`);
@@ -120,6 +148,30 @@ function keepPreMigration(raw) {
   writeFileSync(join(DATA_DIR, preMigrationName(stamp)), raw);
 }
 
+// A history written before history was kept as changes (every entry the whole series), or one an older connector put a
+// whole entry into, is rewritten once: the newest entry whole and every older one a diff against the one just newer
+// (mcp/history.mjs, docs/decisions/0008-history-as-changes.md). The rewrite is made in memory when the file is read and
+// lands with the next save, which first keeps the file as it was, byte for byte, as series.pre-history-<time>.json
+// (CONTRIBUTING.md rule 12); if that copy can't be written, the save is refused and the file stays as it was. Nothing in
+// the story changes and the version does not move. A rewritten history needs no second rewrite.
+const PRE_HISTORY = Symbol("pre-history"); // the file's text, on a series whose history was rewritten but not yet saved
+function compactOnLoad(s, raw) {
+  if (!needsCompaction(s.history)) return s;
+  const c = compactHistory(s.history);
+  if (c.changed) { s.history = c.history; s[PRE_HISTORY] = raw; }
+  return s;
+}
+function keepPreHistory(raw) {
+  mkdirSync(DATA_DIR, { recursive: true });
+  const first = preRestoreStamp();
+  let stamp = first;
+  for (let i = 2; existsSync(join(DATA_DIR, preHistoryName(stamp))); i++) stamp = `${first}-${i}`;
+  try { writeFileSync(join(DATA_DIR, preHistoryName(stamp)), raw, { flag: "wx" }); } catch (e) {
+    throw new Error(`Nothing was saved. Before keeping the history as changes the connector keeps a copy of ${FILE} as it was (${preHistoryName(stamp)}), and that could not be written in ${DATA_DIR} (${why(e)}). The file is unchanged.`);
+  }
+  log(`${FILE} kept every history entry whole; older entries are now kept as changes (a copy of the file as it was is ${join(DATA_DIR, preHistoryName(stamp))}).`);
+}
+
 // Words an older connector left at the top of a file that holds episodes (mcp/series-file.mjs recoverStray) move into a
 // new episode at the end, recorded in history as a recovery (the version moves: the series gained an episode). First a
 // copy of the file as it was is kept as series.pre-recovery-<time>.json. If that copy (or the save) fails, the file is
@@ -128,9 +180,12 @@ function keepPreMigration(raw) {
 // recovered file has no stray words left.
 const RECOVERY_BLOCKED = Symbol("recovery-blocked"); // the refusal, on a series whose recovery could not be saved
 let lastRecoveryError = null;
-function recover(r, raw) {
+function recover(r, raw, busy = null) {
   const s = r.series;
   const episodes = [...s.episodes, r.episode];
+  // Another connector process held the lock for over 5 s: nothing is written now (no copy either), and the next read
+  // tries again.
+  if (busy) return { ...s, episodes, [RECOVERY_BLOCKED]: `Nothing was saved. ${FILE} holds words an older connector left outside the episodes, and another assistant is saving the series, so they are moved into an episode at the next read. Try again in a moment.` };
   const blocked = (e) => {
     const w = why(e);
     if (lastRecoveryError !== w) { lastRecoveryError = w; log(`${FILE} holds words an older connector left outside the episodes, and they could not be moved into an episode (${w}); the file is unchanged and nothing will be saved until it can be`); }
@@ -138,6 +193,7 @@ function recover(r, raw) {
   };
   let pre;
   try { pre = keepPreRecovery(raw); } catch (e) { return blocked(e); }
+  delete s[PRE_HISTORY]; // the pre-recovery copy is the same bytes: the history rewrite in this save needs no second copy
   try {
     const n = commit(s, { episodes }, s.by === "writer" ? "writer" : "assistant", { note: `recovered words an older connector left outside the episodes, as episode ${episodes.length}`, recoveredEpisode: r.episode.id, preRecovery: pre });
     lastRecoveryError = null;
@@ -173,14 +229,20 @@ function quarantine(why) {
 
 // Before each save: the file as it was goes to series.bak (one rolling copy), and the first save of each day also
 // copies it to snapshots/series-YYYY-MM-DD.json (this computer's date), keeping the newest SNAPSHOTS of those.
-// A copy that fails is logged and the save goes ahead: the copies are a safety net, not a condition.
+// A copy that fails is logged and the save goes ahead: the copies are a safety net, not a condition. The copy to
+// series.bak is tried again while another program holds one of the two files open (retryBusy), and each copy that
+// still fails is counted in its log line, so a series.bak that keeps falling behind shows.
 const BAK = join(DATA_DIR, "series.bak");
 const SNAP_DIR = join(DATA_DIR, "snapshots");
 const SNAPSHOTS = 14;
 const SNAP_NAME = SNAPSHOT_NAME;
+let bakFailures = 0;
 function keepCopies() {
   if (!existsSync(FILE)) return;
-  try { copyFileSync(FILE, BAK); } catch (e) { log(`could not copy the series to ${BAK} (${(e && (e.code || e.message)) || e})`); }
+  try { retryBusy(() => copyFileSync(FILE, BAK)); } catch (e) {
+    bakFailures++;
+    log(`could not copy the series to ${BAK} (${(e && (e.code || e.message)) || e}${e && BUSY_CODES.has(e.code) ? `, after ${RETRY_TRIES} tries` : ""}); ${bakFailures} such failure${bakFailures === 1 ? "" : "s"} since this connector started, so series.bak may be older than the file before this save`);
+  }
   try {
     const d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -193,15 +255,68 @@ function keepCopies() {
   } catch (e) { log(`could not keep today's snapshot in ${SNAP_DIR} (${(e && (e.code || e.message)) || e})`); }
 }
 
+// The new file is written under a name of this process's own (series.json.<pid>.tmp), then renamed over series.json in
+// one step, so a reader sees the old file or the new one, never half of one, and two processes never share a temporary
+// file. The save holds the lock (a change already holds it from its read; see withSeriesLock). On Windows the rename is
+// refused (EPERM, EBUSY or EACCES) while another program has series.json open without letting it be replaced; it is
+// tried again (retryBusy, about 1.5 s in all), and if it still fails the temporary file is removed, series.json is as
+// it was, and the save fails with FileBusy (the link answers 503, a tool a plain refusal). A series.json marked
+// read-only is not busy: that fails at once, as any other error does.
+const tmpFile = () => `${FILE}.${process.pid}.tmp`;
+const readOnly = (path) => { try { return (statSync(path).mode & 0o200) === 0; } catch { return false; } };
+function replaceFile(tmp) {
+  try {
+    retryBusy(() => renameSync(tmp, FILE), { onRetry: (e) => { if (readOnly(FILE)) throw e; } });
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    if (e && BUSY_CODES.has(e.code) && !readOnly(FILE)) {
+      log(`could not replace ${FILE} (${e.code} after ${RETRY_TRIES} tries: another program has it open); nothing was saved`);
+      throw new FileBusy(READER_BUSY);
+    }
+    throw e;
+  }
+}
 function save(state) {
   if (state[UNREADABLE]) throw new Error(`${FILE} could not be read, so it was not replaced`);
   if (state[RECOVERY_BLOCKED]) throw new Error(state[RECOVERY_BLOCKED]);
   mkdirSync(DATA_DIR, { recursive: true });
-  if (typeof state[PRE_MIGRATION] === "string") { keepPreMigration(state[PRE_MIGRATION]); delete state[PRE_MIGRATION]; }
-  keepCopies();
-  const tmp = FILE + ".tmp";
-  writeFileSync(tmp, JSON.stringify(state, null, 2));
-  renameSync(tmp, FILE);
+  lock.withLock(() => {
+    // The pre-history copy: once, before the first rewrite. Not when the pre-migration copy of the same bytes is written
+    // in this save, and not again once one is in the folder: a later rewrite (a whole entry an older connector added)
+    // is checked to rebuild every entry exactly (compactHistory), and series.bak holds the file as it was.
+    if (typeof state[PRE_HISTORY] === "string" && typeof state[PRE_MIGRATION] !== "string" && !listNames(DATA_DIR, PRE_HISTORY_NAME).length) keepPreHistory(state[PRE_HISTORY]);
+    delete state[PRE_HISTORY];
+    if (typeof state[PRE_MIGRATION] === "string") { keepPreMigration(state[PRE_MIGRATION]); delete state[PRE_MIGRATION]; }
+    keepCopies();
+    const tmp = tmpFile();
+    writeFileSync(tmp, JSON.stringify(state, null, 2));
+    replaceFile(tmp);
+    pollCache = null; // the next poll reads the new file once
+  });
+}
+
+// A change: its read of the file, its work and its save, with the lock held, so a change made by another connector
+// process meanwhile is never written over (each process reads the other's saved version, and the version check refuses
+// an edit based on an older one). A wait over 5 s gives up with LockBusy and nothing is saved.
+const withSeriesLock = (fn) => { mkdirSync(DATA_DIR, { recursive: true }); return lock.withLock(fn); };
+
+// The link's polls. The editor asks every second whether anything is new; reading and parsing a 100,000-word series
+// with its history each time is wasted work. The series last read is kept with the file's identity, size, modification
+// time and change time; a poll reads the file again only when one of those changed (another process saved, or the file
+// was edited by hand), and otherwise answers from what it has. They are read with statSync bigint (the times in
+// nanoseconds), so no part of the key is rounded through a float; the change time also moves when a file is renamed
+// over this one. The key is taken before the read, so a file replaced during the read is read again at the next poll.
+// A save by this process clears it (the next poll reads once). A series that is not the file as it is (unreadable, a
+// recovery or migration not yet saved) is never kept.
+let pollCache = null; // { key, state, hash }
+function pollState() {
+  let key = null;
+  try { const st = statSync(FILE, { bigint: true }); if (st.isFile()) key = `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`; } catch { /* missing or unreadable: load() says which */ }
+  if (key && pollCache && pollCache.key === key) return pollCache;
+  const state = load();
+  const entry = { key, state, hash: contentHash(state) };
+  pollCache = key && !state[UNREADABLE] && !state[RECOVERY_BLOCKED] && typeof state[PRE_MIGRATION] !== "string" ? entry : null;
+  return entry;
 }
 
 // What the series holds, as opposed to when and by whom it was last saved (and which episode is current).
@@ -219,12 +334,13 @@ export const contentHash = (s) => fingerprint(JSON.stringify(hashKeys(s).map((k)
 // Apply a change: keep the old version in history, raise the version, save. note adds fields to that
 // history entry (write_episode uses it to record which draft request it fulfilled). A change that leaves the
 // content as it was (only the time and author move) adds no history entry, so it can't push a real one out.
-// Each history entry holds the whole series as it was (every episode), so it grows with the series: about 12 KB per
-// 2,000-word episode per entry.
+// The newest history entry holds the whole series as it was (every episode); each older one holds only what differs
+// from the entry just newer (mcp/history.mjs, docs/decisions/0008-history-as-changes.md), so 20 entries cost about one
+// copy of the series plus the edits, not 20 copies.
 function commit(state, patch, by, note) {
   const prev = { version: state.version, board: state.board, bible: state.bible || [], episodes: state.episodes, currentEpisodeId: state.currentEpisodeId, ledger: state.ledger || null, contest: state.contest || null, publishProgress: state.publishProgress ?? null, at: state.updated, by: state.by, ...(note || {}) };
   const next = { ...state, ...patch, version: state.version + 1, updated: new Date().toISOString(), by };
-  next.history = note || !sameContent(state, next) ? [prev, ...(state.history || [])].slice(0, HISTORY) : state.history || [];
+  next.history = note || !sameContent(state, next) ? pushHistory(prev, state.history, HISTORY) : state.history || [];
   save(next);
   return next;
 }
@@ -237,7 +353,7 @@ const UNCHECKED = "written without a version check; the writer changed the serie
 function writerChangedSinceRead(s) {
   const since = lastReadVersion ?? -1;
   if (s.by === "writer" && s.version > since) return true;
-  return (s.history || []).some((h) => h && h.by === "writer" && typeof h.version === "number" && h.version > since);
+  return (s.history || []).map(entryMeta).some((h) => h.by === "writer" && typeof h.version === "number" && h.version > since);
 }
 
 // get_series: the series, the episode list, and one episode in full (the one named, else the current one), with its
@@ -638,11 +754,12 @@ function listNames(dir, pattern) {
 const CORRUPT_NOTE = "moved aside because it failed to parse as a series; usable only through file:<path> after it has been repaired (or if it is a studio browser backup)";
 const PRE_MIGRATION_NOTE = "the series file as it was before the connector moved it to episodes; usable through its file: id";
 const PRE_RECOVERY_NOTE = "the series file as it was before the connector moved words an older connector left outside the episodes into an episode of their own; usable through its file: id";
+const PRE_HISTORY_NOTE = "the series file as it was before the connector kept its history as changes (every history entry whole); its series is usable through its file: id, and its history entries are the ones history: lists now";
 const firstIdOf = (s) => (s.episodes && s.episodes[0] ? s.episodes[0].id : BLANK_EPISODE_ID);
 function filePoint(id, kind, path, s) {
   const file = basename(path);
   const r = readText(path);
-  const note = kind === "corrupt" ? { note: CORRUPT_NOTE } : kind === "pre-migration" ? { note: PRE_MIGRATION_NOTE } : kind === "pre-recovery" ? { note: PRE_RECOVERY_NOTE } : {};
+  const note = kind === "corrupt" ? { note: CORRUPT_NOTE } : kind === "pre-migration" ? { note: PRE_MIGRATION_NOTE } : kind === "pre-recovery" ? { note: PRE_RECOVERY_NOTE } : kind === "pre-history" ? { note: PRE_HISTORY_NOTE } : {};
   if (!r.ok) return describePoint({ id, kind, when: mtimeOf(path), file, problem: `could not be read (${r.error})`, extra: note });
   const src = readSourceText(r.text, { firstId: firstIdOf(s) });
   if (!src.ok) return describePoint({ id, kind, when: mtimeOf(path), file, problem: src.error, extra: note });
@@ -653,16 +770,21 @@ function filePoint(id, kind, path, s) {
 export function listRestorePoints(s) {
   const firstId = firstIdOf(s);
   const points = [describePoint({ id: "current", kind: "current", when: s.updated || null, version: s.version, parts: partsFromSeries(s).parts, usable: false, extra: { note: "the series now" } })];
-  for (const h of s.history || []) {
-    if (!isObject(h) || !Number.isInteger(h.version)) continue;
+  // Each history entry rebuilt from the newest (mcp/restore.mjs historyPoints); one that can't be rebuilt is listed as unreadable.
+  for (const p of historyPoints(s.history)) {
+    const h = p.entry;
     const extra = { by: h.by || null, ...(typeof h.note === "string" ? { note: h.note } : {}) };
-    points.push(describePoint({ id: `history:${h.version}`, kind: "history", when: typeof h.at === "string" ? h.at : null, version: h.version, parts: partsFromSeries(h, { firstId }).parts, extra }));
+    const when = typeof h.at === "string" ? h.at : null;
+    points.push(p.ok
+      ? describePoint({ id: `history:${h.version}`, kind: "history", when, version: h.version, parts: partsFromSeries(h, { firstId }).parts, extra })
+      : describePoint({ id: `history:${h.version}`, kind: "history", when, version: h.version, problem: p.error, extra }));
   }
   if (existsSync(BAK)) points.push(filePoint("bak", "bak", BAK, s));
   for (const n of listNames(SNAP_DIR, SNAP_NAME)) points.push(filePoint(`snapshot:${n.match(SNAP_NAME)[1]}`, "snapshot", join(SNAP_DIR, n), s));
   for (const n of listNames(DATA_DIR, PRE_RESTORE_NAME)) points.push(filePoint(`pre-restore:${n.match(PRE_RESTORE_NAME)[1]}`, "pre-restore", join(DATA_DIR, n), s));
   for (const n of listNames(DATA_DIR, PRE_MIGRATION_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "pre-migration", join(DATA_DIR, n), s));
   for (const n of listNames(DATA_DIR, PRE_RECOVERY_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "pre-recovery", join(DATA_DIR, n), s));
+  for (const n of listNames(DATA_DIR, PRE_HISTORY_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "pre-history", join(DATA_DIR, n), s));
   for (const n of listNames(DATA_DIR, CORRUPT_NAME)) points.push(filePoint(`file:${join(DATA_DIR, n)}`, "corrupt", join(DATA_DIR, n), s));
   return sortPoints(points);
 }
@@ -677,12 +799,11 @@ function sourceParts(source, s) {
   let label;
   if (p.kind === "history") {
     label = `history:${p.version}`;
-    const entry = (s.history || []).find((h) => isObject(h) && h.version === p.version);
-    if (!entry) {
-      const have = (s.history || []).filter((h) => isObject(h) && Number.isInteger(h.version)).map((h) => h.version);
-      throw new ToolError(`The history has no version ${p.version} (it holds ${have.length ? have.join(", ") : "none"}). Call list_restore_points. Nothing was restored.`);
-    }
-    found = { ...partsFromSeries(entry, { firstId }), ignored: [], version: p.version };
+    // The entry rebuilt from the newest one through the diffs in between (mcp/restore.mjs historyPoint).
+    const hp = historyPoint(s.history, p.version);
+    if (!hp.ok && hp.missing) throw new ToolError(`The history has no version ${p.version} (it holds ${hp.have.length ? hp.have.join(", ") : "none"}). Call list_restore_points. Nothing was restored.`);
+    if (!hp.ok) throw new ToolError(`history:${p.version} can't be used: ${hp.error}. Nothing was restored.`);
+    found = { ...partsFromSeries(hp.entry, { firstId }), ignored: [], version: p.version };
   } else {
     label = p.kind === "bak" ? "bak" : p.kind === "snapshot" ? `snapshot:${p.date}` : p.kind === "pre-restore" ? `pre-restore:${p.stamp}` : `file:${p.path}`;
     const path = p.kind === "bak" ? BAK : p.kind === "snapshot" ? join(SNAP_DIR, `series-${p.date}.json`) : p.kind === "pre-restore" ? join(DATA_DIR, preRestoreName(p.stamp)) : p.path;
@@ -803,7 +924,18 @@ function episodeFor(s, args, write) {
 }
 const changeEpisode = (s, ep, fields) => ({ episodes: patchEpisode(s, ep.id, fields) });
 
+// An action that can change the series reads, changes and saves it with the lock held (withSeriesLock); a reading
+// action takes none. Another process saving for more than 5 s makes the action a plain refusal, with nothing changed.
+const WRITES = new Set(TOOLS.filter((t) => !(t.annotations && t.annotations.readOnlyHint)).map((t) => t.name));
+const BUSY_TOOL = "Another assistant is saving the series; try again in a moment. Nothing was changed.";
 export function callTool(name, args = {}) {
+  try { return WRITES.has(name) ? withSeriesLock(() => runTool(name, args)) : runTool(name, args); } catch (e) {
+    if (e instanceof LockBusy) throw new ToolError(BUSY_TOOL);
+    if (e instanceof FileBusy) throw new ToolError(READER_BUSY_TOOL);
+    throw e;
+  }
+}
+function runTool(name, args) {
   const s = load();
   switch (name) {
     case "get_series": {
@@ -1028,8 +1160,8 @@ export function startLink(port = PORT) {
     if (req.headers["x-storyline"] !== "1") return send(403, { error: "Missing x-storyline header." });
 
     if (req.method === "GET") {
-      const s = load();
-      const hash = contentHash(s);
+      // From the poll cache: the file is read and parsed again only when it changed on disk (pollState).
+      const { state: s, hash } = pollState();
       // 204 (nothing new) needs the version to match and, when the editor sends the hash it last had, the content too.
       const since = url.searchParams.get("since");
       const hadHash = url.searchParams.get("hash");
@@ -1037,80 +1169,93 @@ export function startLink(port = PORT) {
       return send(200, stateBody(s));
     }
     if (req.method === "PUT") {
-      // The cap is per request: a series with many episodes should PUT only the episodes that changed.
+      // The cap is per request: a series with many episodes should PUT only the episodes that changed. A body over it is
+      // answered 413 at once, and the rest of it is read and dropped, so the connection stays open: the editor reads the
+      // answer instead of a reset connection, and its next request can use the same connection.
       let size = 0;
+      let tooBig = false;
       const chunks = [];
-      req.on("data", (c) => { size += c.length; if (size > MAX_PUT_BYTES) { send(413, { error: "Too large: send only the episodes that changed." }); req.destroy(); } else chunks.push(c); });
+      const refuseSize = () => { tooBig = true; chunks.length = 0; send(413, { error: `Too large: the link takes at most ${(MAX_PUT_BYTES / 1_000_000).toLocaleString("en-US")} MB in one save, so nothing was saved. Send only the episodes that changed.` }); };
+      if (Number(req.headers["content-length"]) > MAX_PUT_BYTES) refuseSize();
+      req.on("data", (c) => { if (tooBig) return; size += c.length; if (size > MAX_PUT_BYTES) refuseSize(); else chunks.push(c); });
       req.on("end", () => {
-        if (res.writableEnded) return;
+        if (tooBig || res.writableEnded) return;
         // Anything that throws below (a save that fails, say) must not kill the connector: log it, tell the
-        // editor, and carry on. Nothing is half-saved, since each request reads the file afresh.
+        // editor, and carry on. Nothing is half-saved, since each request reads the file afresh. The read, the checks
+        // and the save hold the lock (withSeriesLock); another process saving for more than 5 s is a 503. The answer is
+        // sent once the lock is released, so an editor that has its answer never finds the lock still held.
         try {
           let body;
           try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(400, { error: "Bad JSON." }); }
           // Valid JSON that isn't an object (null, a list, a number, text) has no base_version to read.
           if (!body || typeof body !== "object" || Array.isArray(body)) return send(400, { error: "The body must be a JSON object." });
-          const s = load();
-          // The editor adopts this body as it would a GET, so it is the whole series: every episode, the bible, each
-          // episode's review and plan, and the draft request.
-          if (body.base_version !== s.version) return send(409, { error: "The story changed.", ...stateBody(s) });
-          // The episodes (mcp/series-file.mjs applyLinkEpisodes): the ones present are changed or added, an older
-          // studio's top-level text, title and plan change the current episode, and rekey, remove, order and
-          // currentEpisodeId apply. Each episode's aiReview is deliberately not read: only post_review sets it.
-          // Anything malformed refuses the whole PUT (400, nothing saved) with its problem named.
-          const eps = applyLinkEpisodes(s, body, cleanPlan);
-          if (!eps.ok) return send(400, { error: eps.error });
-          const patch = { ...eps.patch };
-          const episodesAfter = patch.episodes || s.episodes;
-          const currentAfter = patch.currentEpisodeId || s.currentEpisodeId;
-          if (body.board && typeof body.board === "object" && body.board.answers && typeof body.board.answers === "object") {
-            const answers = {};
-            FIELDS.forEach((f) => { if (typeof body.board.answers[f] === "string") answers[f] = body.board.answers[f]; });
-            patch.board = { name: typeof body.board.name === "string" ? body.board.name : s.board.name, answers };
-          }
-          // The writer's canon.
-          if (Array.isArray(body.bible)) patch.bible = cleanBible(body.bible);
-          // The writer's ask for a draft, for one episode (an older studio's, with none named, is for the current
-          // one). null clears it; a malformed one, or one naming an episode the series lacks, is refused whole.
-          if ("draftRequest" in body) {
-            try { patch.draftRequest = body.draftRequest === null ? null : cleanDraftRequest(body.draftRequest, currentAfter); } catch (e) {
-              if (e instanceof ToolError) return send(400, { error: e.message });
-              throw e;
+          const reply = (code, out) => [code, out];
+          const [code, out] = withSeriesLock(() => {
+            const s = load();
+            // The editor adopts this body as it would a GET, so it is the whole series: every episode, the bible, each
+            // episode's review and plan, and the draft request.
+            if (body.base_version !== s.version) return reply(409, { error: "The story changed.", ...stateBody(s) });
+            // The episodes (mcp/series-file.mjs applyLinkEpisodes): the ones present are changed or added, an older
+            // studio's top-level text, title and plan change the current episode, and rekey, remove, order and
+            // currentEpisodeId apply. Each episode's aiReview is deliberately not read: only post_review sets it.
+            // Anything malformed refuses the whole PUT (400, nothing saved) with its problem named.
+            const eps = applyLinkEpisodes(s, body, cleanPlan);
+            if (!eps.ok) return reply(400, { error: eps.error });
+            const patch = { ...eps.patch };
+            const episodesAfter = patch.episodes || s.episodes;
+            const currentAfter = patch.currentEpisodeId || s.currentEpisodeId;
+            if (body.board && typeof body.board === "object" && body.board.answers && typeof body.board.answers === "object") {
+              const answers = {};
+              FIELDS.forEach((f) => { if (typeof body.board.answers[f] === "string") answers[f] = body.board.answers[f]; });
+              patch.board = { name: typeof body.board.name === "string" ? body.board.name : s.board.name, answers };
             }
-            if (patch.draftRequest && !episodesAfter.some((e) => e.id === patch.draftRequest.episodeId)) return send(400, { error: "The draft request was not saved. draftRequest.episodeId must name one of the episodes." });
-          }
-          if ("ledger" in body) {
-            if (body.ledger === null) patch.ledger = null;
-            else {
-              const problems = ledgerProblems(body.ledger, episodesAfter.map((e) => e.id));
-              if (problems.length) return send(400, { error: `The ledger was not saved. ${problems.join(". ")}.` });
-              patch.ledger = cleanLedger(body.ledger);
+            // The writer's canon.
+            if (Array.isArray(body.bible)) patch.bible = cleanBible(body.bible);
+            // The writer's ask for a draft, for one episode (an older studio's, with none named, is for the current
+            // one). null clears it; a malformed one, or one naming an episode the series lacks, is refused whole.
+            if ("draftRequest" in body) {
+              try { patch.draftRequest = body.draftRequest === null ? null : cleanDraftRequest(body.draftRequest, currentAfter); } catch (e) {
+                if (e instanceof ToolError) return reply(400, { error: e.message });
+                throw e;
+              }
+              if (patch.draftRequest && !episodesAfter.some((e) => e.id === patch.draftRequest.episodeId)) return reply(400, { error: "The draft request was not saved. draftRequest.episodeId must name one of the episodes." });
             }
-          }
-          // The writer's Contest Brief: stored as sent when validateBrief passes, refused whole otherwise; null clears it.
-          if ("contest" in body) {
-            if (body.contest === null) patch.contest = null;
-            else {
-              const v = validateBrief(body.contest);
-              if (!v.ok) return send(400, { error: `The contest brief was not saved. ${v.problems.join(" ")}` });
-              patch.contest = body.contest;
+            if ("ledger" in body) {
+              if (body.ledger === null) patch.ledger = null;
+              else {
+                const problems = ledgerProblems(body.ledger, episodesAfter.map((e) => e.id));
+                if (problems.length) return reply(400, { error: `The ledger was not saved. ${problems.join(". ")}.` });
+                patch.ledger = cleanLedger(body.ledger);
+              }
             }
-          }
-          // The studio's publication aggregate: stored as cleanPublishProgress returns it, refused whole otherwise (400
-          // "The publish progress was not saved. ..." with every problem); null clears it. No tool writes it.
-          if ("publishProgress" in body) {
-            if (body.publishProgress === null) patch.publishProgress = null;
-            else {
-              const c = cleanPublishProgress(body.publishProgress);
-              if (!c.ok) return send(400, { error: c.error });
-              patch.publishProgress = c.value;
+            // The writer's Contest Brief: stored as sent when validateBrief passes, refused whole otherwise; null clears it.
+            if ("contest" in body) {
+              if (body.contest === null) patch.contest = null;
+              else {
+                const v = validateBrief(body.contest);
+                if (!v.ok) return reply(400, { error: `The contest brief was not saved. ${v.problems.join(" ")}` });
+                patch.contest = body.contest;
+              }
             }
-          }
-          if (!Object.keys(patch).length) return send(200, { version: s.version, hash: contentHash(s) });
-          if (s[RECOVERY_BLOCKED]) return send(500, { error: s[RECOVERY_BLOCKED] });
-          const n = commit(s, patch, "writer");
-          return send(200, { version: n.version, hash: contentHash(n) });
+            // The studio's publication aggregate: stored as cleanPublishProgress returns it, refused whole otherwise (400
+            // "The publish progress was not saved. ..." with every problem); null clears it. No tool writes it.
+            if ("publishProgress" in body) {
+              if (body.publishProgress === null) patch.publishProgress = null;
+              else {
+                const c = cleanPublishProgress(body.publishProgress);
+                if (!c.ok) return reply(400, { error: c.error });
+                patch.publishProgress = c.value;
+              }
+            }
+            if (!Object.keys(patch).length) return reply(200, { version: s.version, hash: contentHash(s) });
+            if (s[RECOVERY_BLOCKED]) return reply(500, { error: s[RECOVERY_BLOCKED] });
+            const n = commit(s, patch, "writer");
+            return reply(200, { version: n.version, hash: contentHash(n) });
+          });
+          return send(code, out);
         } catch (e) {
+          if (e instanceof LockBusy) { log(`a save from the editor waited more than 5 s for another connector process and was refused (503)`); if (!res.headersSent) send(503, { error: BUSY }); return; }
+          if (e instanceof FileBusy) { if (!res.headersSent) send(503, { error: READER_BUSY }); return; }
           log("error", e.stack || e);
           if (!res.headersSent) send(500, { error: "Could not save the story." });
         }
@@ -1128,6 +1273,7 @@ export function startLink(port = PORT) {
 const isMain = !!process.argv[1] && import.meta.url.toLowerCase() === pathToFileURL(process.argv[1]).href.toLowerCase();
 if (isMain) {
   if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+  sweepLeftovers(LOCK, { log }); // a lock moved aside, or a probe file, that a stopped connector left (mcp/file-lock.mjs)
   if (process.env.STORYLINE_NO_LINK !== "1") startLink();
   startStdio();
 }

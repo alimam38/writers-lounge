@@ -6,10 +6,12 @@ updated: 2026-12-29
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
+  - code: mcp/history.mjs
+  - code: mcp/file-lock.mjs
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: bd6f6b1
+verified_at: cc16c1e
 ---
 
 # Recovering your writing
@@ -42,18 +44,39 @@ your series (`mcp/storyline-mcp.mjs`).
 
 | File | What it is | What writes it, and when | How long it is kept |
 |---|---|---|---|
-| `series.json` | Your series as the connector holds it now: every episode (its text, title, plan and co-writer review) and which one is current, the storyboard, the story bible, the ledger (character and power state and open threads), the contest brief, the publish progress (published words and episodes as the studio last sent them), the open draft request, and inside it `history`, the last 20 earlier versions (each a copy of the whole series) | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
+| `series.json` | Your series as the connector holds it now: every episode (its text, title, plan and co-writer review) and which one is current, the storyboard, the story bible, the ledger (character and power state and open threads), the contest brief, the publish progress (published words and episodes as the studio last sent them), the open draft request, and inside it `history`, the last 20 earlier versions: the newest a copy of the whole series, each older one stored as the changes from the version after it (a restore rebuilds it whole; [[0008-history-as-changes]]) | Every save: each change Claude makes, each save the studio sends over the link, each restore | Always; it is the current copy. Its `history` keeps 20 entries, newest first |
 | `series.bak` | `series.json` as it was just before the latest save | Copied before every save | Until the next save replaces it (one copy only) |
 | `snapshots/series-YYYY-MM-DD.json` | `series.json` as it was before the first save of that day (this computer's date) | Copied at the first save of each day | The newest 14 are kept; older ones are deleted at the next day's first save |
 | `series.corrupt-<time>.json` | A `series.json` that was damaged (failed to parse as a series), moved aside untouched; never directly restorable (see scenario 3) | The connector, the moment it finds the damage; it then starts a blank series | Never deleted by the connector; delete it yourself once you are sure |
 | `series.pre-restore-<time>.json` | A full copy of `series.json` taken just before a restore through Claude | Every real restore (`restore_series`), before it changes anything | Never deleted by the connector; delete old ones yourself |
 | `series.pre-migration-<time>.json` | `series.json` byte for byte as it was before the connector moved it to episodes (a file saved with one episode's text and title at the top) | The connector, once, the first time it reads such a file, before it rewrites it | Never deleted by the connector; restorable through its `file:` id (`list_restore_points` lists it) |
 | `series.pre-recovery-<time>.json` | `series.json` byte for byte as it was before the connector moved words an older connector left outside the episodes (a `title` or `text` at the top) into an episode of their own | The connector, the first time it reads such a file, before it rewrites it | Never deleted by the connector; restorable through its `file:` id (`list_restore_points` lists it) |
+| `series.pre-history-<time>.json` | `series.json` byte for byte as it was before the connector first stored its history as changes (a file whose 20 history entries were each the whole series; for a 100,000-word series, about 19 MB) | The connector, once, at the first save after the update, before it rewrites the file | Never deleted by the connector; its series is restorable through its `file:` id (`list_restore_points` lists it as `pre-history`); its history entries are the `history:` points of `series.json` |
+| `series.lock` | A small file that says a connector is saving right now (its process number and the time) | Every save, for the moment it takes, then removed | Removed by the connector when the save ends; one older than 10 seconds was left by a connector that stopped mid-save, and the next save removes it |
+| `series.lock.<pid>-<hex>.stale` | A `series.lock` older than 10 seconds that a connector moved aside to check it before removing it (`<pid>` is that connector's process number, `<hex>` eight random letters and digits) | A connector, when it finds a stale `series.lock` | Removed at once by that connector; one left behind (the connector stopped in between) and older than 10 seconds is removed the next time a connector starts, which logs its name |
+| `series.lock.<pid>-<hex>.probe` | An empty file a connector creates for a moment to tell whether the folder takes new files at all (only when it could not create `series.lock`) | A connector, when `series.lock` is refused | Removed at once; one left behind and older than 10 seconds is removed the next time a connector starts, which logs its name |
 
 `<time>` is when it happened, in world time (UTC), with `-` in place of `:`, for example
-`2026-11-30T10-15-30.123Z`. A `series.json.tmp` may appear for a moment during a save; ignore it.
+`2026-11-30T10-15-30.123Z`. A `series.json.<number>.tmp` (the number is the saving connector's process) may appear
+for a moment during a save; ignore it.
 
-After updating the connector, quit every Claude window that was open before the update. A connector process started
+**Several Claude windows on one series.** Each Claude window that uses Storyline runs its own connector, and all of
+them save the same `series.json`. Each save takes `series.lock` first, so two windows never write over each other's
+change: one waits for the other, usually for a few thousandths of a second. If one waits more than 5 seconds, the save
+is refused and nothing is changed: the studio shows the link as waiting and sends your words again at a later check,
+and Claude answers "Another assistant is saving the series; try again in a moment. Nothing was changed." Ask Claude to
+try again. If it keeps happening for more than 10 seconds, a connector has hung: quit the Claude windows you are not
+using. You never need to delete `series.lock` yourself; one older than 10 seconds is cleared by the next save.
+A save can also wait for another program that has `series.json` open (an antivirus scan, a backup or sync tool such
+as OneDrive or Dropbox): the connector tries again for about a second and a half. If the file is still held, nothing
+is saved: the studio shows the link as waiting and sends your words again at a later check, and Claude answers
+"Another program has the series file open, so it could not be replaced; try again in a moment. Nothing was changed."
+If that keeps happening, close the program that has the file open, or keep the folder out of its reach.
+
+After updating the connector, quit every Claude window that was open before the update. A connector from before the
+history was stored as changes does not take `series.lock`, so it can still write over a change another window just
+made, and it lists only the newest history entry: the older ones are stored as changes it does not read, so it can
+neither restore from them nor misread them (ask a window opened after the update to restore those). A connector process started
 from the older code (before episodes) can keep running in one, and once `series.json` holds episodes, whatever it
 writes lands at the top of the file as `title` and `text`. The new connector recovers those words the next time it
 reads the file: it first copies the file to `series.pre-recovery-<time>.json`, then adds an episode at the end titled

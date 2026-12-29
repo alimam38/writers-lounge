@@ -2,7 +2,7 @@
 title: Decisions (index of the decision records)
 type: decision
 created: 2026-11-30
-updated: 2026-12-13
+updated: 2026-12-29
 sources: []
 verified_at: 47a988b
 ---
@@ -18,3 +18,4 @@ Each file here is an architecture decision record (ADR): one decision that is ha
 | [0003: The episode ledger has a row cap per episode and a stop for the series](0003-ledger-row-cap.md) | accepted, 2026-12-13 |
 | [0004: The Contest Brief crosses to the connector over the link, without its prizes](0004-contest-brief-through-the-connector.md) | accepted, 2026-12-13 |
 | [0005: The episode ledger is a restore part, restored only when named](0005-ledger-restore-part.md) | accepted, 2026-12-13 |
+| [0008: The connector keeps its history as changes, and saves under a lock shared by every connector process](0008-history-as-changes.md) | accepted, 2026-12-29 (0006 and 0007 are being written on another branch) |

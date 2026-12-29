@@ -27,7 +27,7 @@ sources:
   - code: app/lib/serial.mjs
   - code: app/lib/packet.mjs
   - code: docs/decisions/0002-publish-gate-ledger.md
-verified_at: c5116b0
+verified_at: e8ce319
 ---
 
 # Engineering brief: state of the repo (update at 5e014af, snapshot at 50dfd6c)
@@ -133,6 +133,13 @@ suites, 1,184 checks. `engines` asks for Node `>=22.13`. See [[running]], sectio
 
 On branch `fix/editor-safety` (rebased onto `main` at 09b59f2): the editor's Publish checks its save, Back, Previous, Next and the episode menu are guarded, the Fix on a span is Unicode-aware, and "New series" is "Replace storyboard" (`app/lib/gate.mjs`, `app/create/episode/page.jsx`, `app/create/dashboard/page.jsx`, `app/store.js`; plan `docs/plans/2026-12-29-editor-safety/plan.md`). `test:gate` 93 (was 64), `test:store` 70 (was 68); eighteen suites, 1,215 checks.
 
+Then, on branch `feat/connector-scale` (code at e8ac0e2 and its review fixes 1291bad and 256acaa, rebased onto `main` at 0168955 with 4ca4396 and cc16c1e; before the rebase 27d257b, 8896bbd and 668f238; not yet merged): recommendation 6 below,
+the history stored as changes, with a write lock shared by every connector process, a poll cache on `GET /series` and a
+413 that keeps the connection ([[0008-history-as-changes]]; plan `docs/plans/2026-12-29-connector-scale/plan.md`). On
+a 60-episode, 100,000-word series with a full ledger and 20 history entries, `series.json` is 1,882,943 bytes instead
+of 19,816,111 (measured). `test:mcp` 216 (on Windows), and a nineteenth suite, `test:history` (23); nineteen suites,
+1,315 checks.
+
 ## 7 December snapshot (state at 50dfd6c)
 
 For the engineering team that reviews, merges and keeps `main` releasable. Owner: Aliman Neal. Every figure below
@@ -175,10 +182,10 @@ Tests, one npm script per file:
 
 **How the browser and the connector talk.** The studio calls `http://127.0.0.1:4723/series` with the header
 `x-storyline: 1` (`app/assistant-link.js:50`); the connector refuses a missing header or a non-local origin with 403.
-`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1017`), so a
+`GET /series?since=<version>&hash=<hash>` answers 204 only when the version matches, and the content hash when the editor sends one (`mcp/storyline-mcp.mjs:1168`), so a
 file edited by hand at the same version still reaches the editor. The hash is FNV-1a over the board, bible, episodes
 and draft request. A PUT carries `base_version`; a mismatch is a 409 whose body is the whole series
-(`mcp/storyline-mcp.mjs:1037`); over 2 MB is a 413.
+(`mcp/storyline-mcp.mjs:1197`); over 2 MB is a 413.
 
 ## Data model and rule of truth
 
@@ -247,7 +254,7 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 
 | Risk | Evidence | Effect |
 |---|---|---|
-| History size grows with episodes | plan, "History size": about 12 KB per 2,000-word episode per entry, 20 entries; about 2.4 MB at 10 episodes (estimated in the phase-2 plan, not measured) | slower saves and link reads as series grow |
+| History size grows with episodes | measured on branch `feat/connector-scale`: 19,816,111 bytes for a 60-episode, 100,000-word series with a full ledger and 20 entries, 1,155,409 under the 20 MiB restore limit; 1,882,943 bytes with the history stored as changes ([[0008-history-as-changes]], not yet merged) | slower saves and link reads as series grow; past 20 MiB, `series.bak`, snapshots and pre-restore copies stop being restore points |
 | 12 docs-lint problems | lint run above | the linter always fails, so a new problem is easy to miss |
 | Stale docs | lint: `running` 9 commits behind its `verified_at` d9a737e; `HANDOFF.md` still says Phase 2 is "awaiting review and merge" | readers act on outdated state |
 | Two linked tabs share one sync record | plan, "Known risks"; PR #12 "Known limits" | Notes overwritten by the last tab to save |
@@ -273,7 +280,7 @@ then `npm start`; updates are manual (Pull from GitHub, then Publish Now). The d
 4. **A stable migration id**: derive it from the file's bytes, as `recoverStray` already does for recovered
    episodes (plan, choices table). Connector change: needs a test and a live rehearsal.
 5. **A connector-side reorder tool**, so order no longer flows from the studio only. Touches the data-loss surface.
-6. **History stored as differences** (or only the changed episodes), as the plan's "History size" section suggests.
+6. **Built on branch `feat/connector-scale` (27d257b and 8896bbd, not yet merged; [[0008-history-as-changes]]).** **History stored as differences** (or only the changed episodes), as the plan's "History size" section suggests.
    Highest payoff at scale, highest risk: it changes the file format, so it needs a migration with a pre-change copy,
    a decision record and updates to `restore.mjs`.
 7. **A browser rehearsal script in `scripts/`**, so the manual rehearsals become repeatable. Today the harness is

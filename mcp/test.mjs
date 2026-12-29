@@ -1,8 +1,8 @@
 // Starts the connector as an assistant would, calls every action, and checks the editor link's
 // rules (this computer only, local pages only, versioned edits). Run: npm run test:mcp
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, request } from "node:http";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { Agent, createServer, request } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import { buildBackup } from "../app/lib/backup.mjs";
 import { KEYS, serialize } from "../app/lib/store-core.mjs";
 import { migrateFlat, recoverStray, RECOVERED_TITLE, applyLinkEpisodes, pickEpisode, normalizeSeries } from "./series-file.mjs";
 import { contentHash } from "./storyline-mcp.mjs";
+import { historyEntries, isDiffEntry } from "./history.mjs";
 import { wc } from "../app/lib/plan.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -87,6 +88,7 @@ let episodesChild = null; // the third connector (phase 2: many episodes), likew
 let strayChild = null; // the fourth (words an older connector left beside the episodes), likewise
 let ledgerChild = null; // the fifth (the episode ledger: version, hash, stale PUT, tools and restore), likewise
 let contestChild = null; // the sixth (the contest brief: link PUT and GET, get_contest_brief, history and restore), likewise
+const scaleChildren = []; // the seventh and eighth (two processes on one series: history as changes, poll cache, lock), likewise
 
 try {
   // Wait for the link to open.
@@ -838,11 +840,12 @@ try {
       "when today's snapshot can't be kept (snapshots is a file), the save still lands (200) and the failure is logged", JSON.stringify({ status: noSnap.status, snapLogged }));
     rmSync(snapDir, { force: true });
 
-    // Writing the new copy fails (series.json.tmp is a folder): 500, logged, and series.json is left as it was.
+    // Writing the new copy fails (series.json.<pid>.tmp, the connector process's own temporary name, is a folder): 500,
+    // logged, and series.json is left as it was.
     // A failure of the final rename alone is not simulated: on Windows a rename onto a file fails only while another
     // program holds it open without sharing, and on Linux and macOS only through permissions, so no setup here would
     // make just that step fail on every system.
-    const tmpDir = seriesFile + ".tmp";
+    const tmpDir = `${seriesFile}.${child.pid}.tmp`;
     mkdirSync(tmpDir);
     const keptFile = readFileSync(seriesFile, "utf8");
     const errsBefore = (stderr.match(/\[storyline\] error/g) || []).length;
@@ -1479,10 +1482,29 @@ try {
       && contentHash({ ...F1, contest: FP }) !== contentHash({ ...F1, publishProgress: FP }),
       "hash: progress changes the hash, a different aggregate gives a different hash, and a brief and progress cannot stand in for each other");
 
-    // 2 MB per request: a bigger PUT is refused (413) and nothing is saved.
-    const big = await link3("PUT", undefined, "", JSON.stringify({ base_version: a21.version, episodes: [{ id: "ep-A", text: "x".repeat(2_000_001) }] })).catch(() => ({ status: 0 }));
-    check((big.status === 413 || big.status === 0) && read3().version === a21.version && ep3(read3(), "ep-A").text === "Old studio words.",
-      "a PUT over 2 MB is refused (413) and nothing is saved", JSON.stringify({ status: big.status }));
+    // 2 MB per request: a bigger PUT is refused with a 413 and a sentence, nothing is saved, and the connection is kept:
+    // the next request on the same kept-alive connection is served (it used to be destroyed, so the editor saw a reset
+    // connection, status 0 here, instead of the answer). Once with a Content-Length, once streamed without one.
+    const keep = new Agent({ keepAlive: true, maxSockets: 1 });
+    const onKept = (method, raw, chunked = false) => new Promise((res, rej) => {
+      const headers = { host: `127.0.0.1:${port3}`, ...H, "content-type": "application/json", ...(chunked ? {} : { "content-length": Buffer.byteLength(raw || "") }) };
+      const req = request({ host: "127.0.0.1", port: port3, method, path: "/series", agent: keep, headers }, (r) => {
+        let t = ""; r.on("data", (c) => { t += c; }); r.on("end", () => { let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } res({ status: r.statusCode, body: b, reused: req.reusedSocket }); });
+      });
+      req.on("error", rej);
+      if (raw !== undefined) { if (chunked) { for (let i = 0; i < raw.length; i += 65536) req.write(raw.slice(i, i + 65536)); } else req.write(raw); }
+      req.end();
+    });
+    const bigBody = JSON.stringify({ base_version: a21.version, episodes: [{ id: "ep-A", text: "x".repeat(2_000_001) }] });
+    const big = await onKept("PUT", bigBody).catch((e) => ({ status: 0, error: e.code || e.message }));
+    const afterBig = await onKept("GET").catch((e) => ({ status: 0, error: e.code || e.message }));
+    const bigStreamed = await onKept("PUT", bigBody, true).catch((e) => ({ status: 0, error: e.code || e.message }));
+    const afterStreamed = await onKept("GET").catch((e) => ({ status: 0, error: e.code || e.message }));
+    keep.destroy();
+    check(big.status === 413 && /^Too large: the link takes at most 2 MB in one save, so nothing was saved\. Send only the episodes that changed\.$/.test(big.body?.error || "")
+      && afterBig.status === 200 && afterBig.reused === true && bigStreamed.status === 413 && afterStreamed.status === 200 && afterStreamed.reused === true
+      && read3().version === a21.version && ep3(read3(), "ep-A").text === "Old studio words.",
+      "a PUT over 2 MB (with a Content-Length, and streamed without one) gets a 413 with a sentence, nothing is saved, and the connection is kept (the next GET reuses it)", JSON.stringify({ big: [big.status, big.body, big.error], afterBig: [afterBig.status, afterBig.reused], streamed: [bigStreamed.status, bigStreamed.error], afterStreamed: [afterStreamed.status, afterStreamed.reused] }));
 
     // remove: the studio removed an episode; the last one can't go.
     p = await link3("PUT", { base_version: a21.version, remove: ["ep-C"] });
@@ -2000,11 +2022,12 @@ try {
     check(r4?.schedule?.publishedWords === 0 && !("progress" in r4) && /standing start/.test(r4.note || "") && (await link6("GET")).body.hash === p2.hash,
       "progress: a hand-edited progress that fails the check is not used: get_contest_brief plans from a standing start with the note", JSON.stringify(r4 && { keys: Object.keys(r4), note: r4.note }));
 
-    // The co-writer's tools keep it, and history entries carry it.
+    // The co-writer's tools keep it, and history entries carry it (older entries are stored as diffs: rebuilt here).
     const w = await call6("write_episode", { text: "More pier.", mode: "append", episode: "ep-1" });
     const afterTools = read6();
-    check(!w?.isError && isDeepStrictEqual(afterTools.contest, BRIEF) && isDeepStrictEqual(afterTools.history[0].contest, BRIEF) && afterTools.history.some((h) => h.contest === null),
-      "contest: write_episode keeps it, and history entries carry it (null in the entries from before it was set)", JSON.stringify(afterTools.history.map((h) => [h.version, !!h.contest])));
+    const rebuilt = historyEntries(afterTools.history);
+    check(!w?.isError && isDeepStrictEqual(afterTools.contest, BRIEF) && isDeepStrictEqual(afterTools.history[0].contest, BRIEF) && rebuilt.length === afterTools.history.length && rebuilt.some((h) => h.contest === null),
+      "contest: write_episode keeps it, and history entries carry it (null in the entries from before it was set)", JSON.stringify(rebuilt.map((h) => [h.version, !!h.contest])));
 
     // A restore leaves it as it is (it is not a restore part), on a dry run and a real restore from before it existed.
     const vNow = read6().version;
@@ -2015,9 +2038,9 @@ try {
     check(!dry?.isError && afterDry.version === vNow && isDeepStrictEqual(afterDry.contest, BRIEF)
       && !real?.isError && real.structuredContent.restored === true && afterReal.version === vNow + 1 && isDeepStrictEqual(afterReal.contest, BRIEF),
       "contest: restore_series leaves it alone, on a dry run and on a real restore", JSON.stringify({ dry: dry?.content?.[0]?.text?.slice(0, 200), real: real?.content?.[0]?.text?.slice(0, 200) }));
-    check(isDeepStrictEqual(afterTools.publishProgress, PROGRESS) && isDeepStrictEqual(afterTools.history[0].publishProgress, PROGRESS) && afterTools.history.some((h) => h.publishProgress === null)
+    check(isDeepStrictEqual(afterTools.publishProgress, PROGRESS) && isDeepStrictEqual(afterTools.history[0].publishProgress, PROGRESS) && rebuilt.some((h) => h.publishProgress === null)
       && isDeepStrictEqual(afterDry.publishProgress, PROGRESS) && isDeepStrictEqual(afterReal.publishProgress, PROGRESS) && (await link6("GET")).body.hash === contentHash(afterReal),
-      "progress: write_episode keeps it, history entries carry it (null before it was sent), and restore_series leaves it alone on a dry run and a real restore from before it existed", JSON.stringify({ h: afterTools.history.map((h) => [h.version, !!h.publishProgress]), real: afterReal.publishProgress }));
+      "progress: write_episode keeps it, history entries carry it (null before it was sent), and restore_series leaves it alone on a dry run and a real restore from before it existed", JSON.stringify({ h: rebuilt.map((h) => [h.version, !!h.publishProgress]), real: afterReal.publishProgress }));
     // A restore refused on an old version returns the series to the co-writer: the brief there has no prizes either.
     const old = await call6("restore_series", { source: "history:1", parts: ["episodes"], expected_version: 0, dry_run: true });
     check(old?.isError === true && old.structuredContent?.contest?.name === BRIEF.name && !Object.prototype.hasOwnProperty.call(old.structuredContent.contest, "prizes") && noPrize(old.structuredContent.contest),
@@ -2034,6 +2057,268 @@ try {
     check(pc.status === 200 && afterPc.publishProgress === null && read6().publishProgress === null && afterPc.hash === contentHash(read6()),
       "progress: a PUT with publishProgress null clears it; GET serves null", JSON.stringify({ pc, p: afterPc.publishProgress }));
   }
+
+  // ---- Scale (docs/decisions/0008-history-as-changes.md): history kept as changes, with the once-only rewrite of a
+  // whole history and its pre-history copy; the poll cache; two connector processes on one series under the lock ----
+  {
+    const data7 = mkdtempSync(join(tmpdir(), "storyline-scale-"));
+    const file7 = join(data7, "series.json");
+    const lock7 = join(data7, "series.lock");
+    const read7 = () => JSON.parse(readFileSync(file7, "utf8"));
+    const start7 = async (traced) => {
+      const port = await freePort();
+      const c = spawn(process.execPath, [join(here, "storyline-mcp.mjs")], { env: { ...process.env, STORYLINE_DATA: data7, STORYLINE_PORT: String(port), ...(traced ? { STORYLINE_TRACE: "1" } : {}) }, stdio: ["pipe", "pipe", "pipe"] });
+      const me = { child: c, port, err: "", data: data7 };
+      scaleChildren.push(me);
+      c.stderr.on("data", (d) => { me.err += d; });
+      c.stdin.on("error", () => {});
+      const wait = new Map();
+      let buf7 = "";
+      c.stdout.on("data", (d) => {
+        buf7 += d;
+        let i;
+        while ((i = buf7.indexOf("\n")) >= 0) { const line = buf7.slice(0, i); buf7 = buf7.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); const a = wait.get(m.id); if (a) { wait.delete(m.id); a(m); } }
+      });
+      c.on("exit", () => { for (const [id, a] of wait) { wait.delete(id); a(null); } });
+      let id7 = 1;
+      me.call = (name, args = {}, ms = 5000) => new Promise((res, rej) => {
+        const id = id7++;
+        const t = setTimeout(() => rej(new Error(`timeout on ${name}`)), ms);
+        wait.set(id, (m) => { clearTimeout(t); res(m && m.result); });
+        c.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
+      });
+      me.link = (method, body, query = "") => new Promise((res, rej) => {
+        const req = request({ host: "127.0.0.1", port, method, path: "/series" + query, headers: { host: `127.0.0.1:${port}`, ...H, "content-type": "application/json" } }, (r) => {
+          let t = ""; r.on("data", (x) => { t += x; }); r.on("end", () => { let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } res({ status: r.statusCode, body: b }); });
+        });
+        req.on("error", rej);
+        if (body !== undefined) req.write(JSON.stringify(body));
+        req.end();
+      });
+      for (let i = 0; i < 50 && !me.err.includes("Editor link on"); i++) await new Promise((r) => setTimeout(r, 100));
+      return me;
+    };
+    const reads = (me) => (me.err.match(/trace: read series\.json/g) || []).length;
+
+    // A series saved by a connector from before this change: three episodes, and a history of five entries, each whole.
+    const words = (n, tag) => Array.from({ length: n }, (_, i) => `${tag}${i}`).join(" ");
+    const epOf = (id, text) => ({ id, title: id.toUpperCase(), text, plan: null, aiReview: null, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" });
+    const seriesAt = (v) => ({ version: v, board: { name: "Scale", answers: { idea: "Many saves" } }, bible: [{ name: "Sera" }], episodes: [epOf("ep-1", words(300, "a") + ` v${v}`), epOf("ep-2", words(300, "b")), epOf("ep-3", words(300, "c") + (v > 2 ? " later" : ""))], currentEpisodeId: "ep-1", ledger: null, contest: null, at: `2026-12-0${v}T00:00:00.000Z`, by: v % 2 ? "assistant" : "writer" });
+    const oldHistory = [5, 4, 3, 2, 1].map(seriesAt);
+    const now7 = seriesAt(6);
+    const { at: _at, by: _by, ...nowBody } = now7;
+    const wholeFile = { ...nowBody, updated: "2026-12-06T00:00:00.000Z", by: "writer", draftRequest: null, history: oldHistory };
+    const wholeText = JSON.stringify(wholeFile, null, 2);
+    writeFileSync(file7, wholeText);
+    const preHistory = () => readdirSync(data7).filter((n) => /^series\.pre-history-.*\.json$/.test(n));
+
+    // Files a connector that stopped mid-step left beside the lock: a lock moved aside (.stale) and a probe file, one of
+    // each older than 10 s, and a .stale one just made (another process may be checking it right now).
+    const leftOld = ["series.lock.4321-0a1b2c3d.stale", "series.lock.4321-0a1b2c3e.probe"];
+    const leftNew = "series.lock.4322-0a1b2c3f.stale";
+    const longAgo = new Date(Date.now() - 60_000);
+    for (const n of leftOld) { writeFileSync(join(data7, n), "4321 2026-12-01T00:00:00.000Z gone"); utimesSync(join(data7, n), longAgo, longAgo); }
+    writeFileSync(join(data7, leftNew), "4322 just moved aside");
+
+    const A = await start7(true);
+    const B = await start7(false);
+    check(A.err.includes("Editor link on") && B.err.includes("Editor link on"), "scale: two connector processes run on one series folder, each with its own link", A.err + B.err);
+    check(leftOld.every((n) => !existsSync(join(data7, n))) && existsSync(join(data7, leftNew)) && /removed 2 files older than 10 s left beside the lock/.test(A.err) && leftOld.every((n) => A.err.includes(n)),
+      "scale: on start the connector removes a moved-aside lock (.stale) and a probe file older than 10 s, logs their names, and leaves a .stale file just made", JSON.stringify({ files: readdirSync(data7), err: A.err.slice(0, 600) }));
+    rmSync(join(data7, leftNew), { force: true });
+
+    // Reading changes nothing on disk: the rewrite lands with the next save.
+    const listed = (await A.call("list_restore_points"))?.structuredContent;
+    const hist = (listed?.points || []).filter((p) => p.kind === "history");
+    check(readFileSync(file7, "utf8") === wholeText && preHistory().length === 0 && hist.length === 5 && hist.every((p) => p.usable && p.episodes === 3),
+      "scale: a whole history is read as it is (five restore points), and reading rewrites nothing", JSON.stringify({ hist: hist.map((p) => [p.id, p.usable]), pre: preHistory() }));
+
+    let g = await A.link("GET");
+    let p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: words(300, "b") + " edited once" }] });
+    const once = read7();
+    const pre = preHistory();
+    const rebuiltOnce = historyEntries(once.history);
+    check(p.status === 200 && once.version === 7 && once.history.length === 6 && !isDiffEntry(once.history[0]) && once.history.slice(1).every(isDiffEntry)
+      && pre.length === 1 && readFileSync(join(data7, pre[0]), "utf8") === wholeText && !pre[0].includes(":")
+      && rebuiltOnce.length === 6 && oldHistory.every((h, i) => isDeepStrictEqual(rebuiltOnce[i + 1], h)) && rebuiltOnce[0].version === 6 && A.err.includes("older entries are now kept as changes"),
+    "scale: the first save keeps the file as it was (series.pre-history-<time>.json, byte for byte), then writes the newest history entry whole and the rest as diffs that rebuild every old entry exactly", JSON.stringify({ status: p.status, v: once.version, kinds: once.history.map((h) => (isDiffEntry(h) ? "diff" : "whole")), pre }));
+    g = await A.link("GET");
+    p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: words(300, "b") + " edited twice" }] });
+    const pointsNow = (await B.call("list_restore_points"))?.structuredContent?.points || [];
+    check(p.status === 200 && preHistory().length === 1 && read7().history.slice(1).every(isDiffEntry) && pointsNow.some((x) => x.kind === "pre-history" && x.usable && x.id === `file:${join(data7, pre[0])}`),
+      "scale: the rewrite happens once (no second pre-history copy), and list_restore_points lists the copy as a pre-history point usable through its file: id", JSON.stringify(pointsNow.map((x) => x.kind)));
+
+    // A diffed point restores like a whole one: dry run, then RESTORE, from the oldest entry.
+    const vR = read7().version;
+    const dryR = (await B.call("restore_series", { source: "history:1", parts: ["episodes"], expected_version: vR, dry_run: true }))?.structuredContent;
+    const realR = (await B.call("restore_series", { source: "history:1", parts: ["episodes"], expected_version: vR, confirm: "RESTORE" }))?.structuredContent;
+    const afterR = read7();
+    check(dryR?.dry_run === true && dryR.after.totalWords === 901 && realR?.restored === true && afterR.version === vR + 1
+      && isDeepStrictEqual(afterR.episodes.map((e) => [e.id, e.text]), seriesAt(1).episodes.map((e) => [e.id, e.text])) && afterR.history.slice(1).every(isDiffEntry),
+    "scale: restore_series from a point stored as a diff (history:1, rebuilt through every diff above it) restores exactly that point's episodes", JSON.stringify({ dry: dryR?.lines, real: realR?.restored }));
+
+    // The poll cache: after a save, the first poll reads the file once; the rest answer 204 without reading it.
+    g = await A.link("GET");
+    const polls = [];
+    const r0 = reads(A);
+    for (let i = 0; i < 10; i++) polls.push((await A.link("GET", undefined, `?since=${g.body.version}&hash=${g.body.hash}`)).status);
+    const r1 = reads(A);
+    check(polls.every((s) => s === 204) && r1 - r0 === 0,
+      "scale: ten polls with nothing new answer 204 and read the file no more (it was read once, for the GET after the save)", JSON.stringify({ polls, reads: r1 - r0 }));
+    p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-3", text: "Saved by A." }] });
+    const r2 = reads(A);
+    const pollsAfter = [];
+    for (let i = 0; i < 10; i++) pollsAfter.push((await A.link("GET", undefined, `?since=${p.body.version}&hash=${p.body.hash}`)).status);
+    const r3 = reads(A);
+    // Another process saves: A's next poll reads the file once and serves it.
+    const byB = await B.link("PUT", { base_version: p.body.version, episodes: [{ id: "ep-3", text: "Saved by B." }] });
+    const seen = await A.link("GET", undefined, `?since=${p.body.version}&hash=${p.body.hash}`);
+    const r4 = reads(A);
+    const quiet = [];
+    for (let i = 0; i < 5; i++) quiet.push((await A.link("GET", undefined, `?since=${byB.body.version}&hash=${byB.body.hash}`)).status);
+    const r5 = reads(A);
+    check(p.status === 200 && pollsAfter.every((s) => s === 204) && r3 - r2 === 1 && byB.status === 200 && seen.status === 200 && seen.body.version === byB.body.version
+      && seen.body.episodes.find((e) => e.id === "ep-3").text === "Saved by B." && r4 - r3 === 1 && quiet.every((s) => s === 204) && r5 - r4 === 0,
+    "scale: after its own save ten polls cause one read; a save by the other process is read once at the next poll and served; then polls read nothing", JSON.stringify({ afterOwn: r3 - r2, afterOther: r4 - r3, quiet: r5 - r4, seen: seen.status }));
+
+    // Two processes interleaving writes: A's co-writer appends to ep-1 through the tool, while the editor PUTs ep-2 to A
+    // and ep-3 to B (each retrying a refused PUT on the version it is told). Every write that answered success landed:
+    // no append is missing, the version rose once per success, and no two successes share a version.
+    const v0 = read7().version;
+    const K = 12;
+    const ok = [];
+    const appends = (async () => { for (let i = 0; i < K; i++) { const r = await A.call("write_episode", { episode: "ep-1", mode: "append", text: `Append ${i}.` }, 15000); if (r && !r.isError) ok.push(r.structuredContent.version); } })();
+    const putter = (me, id) => (async () => {
+      for (let i = 0; i < K; i++) {
+        for (let tries = 0; tries < 50; tries++) {
+          const cur = await me.link("GET");
+          const r = await me.link("PUT", { base_version: cur.body.version, episodes: [{ id, text: `${id} save ${i} from port ${me.port}.` }] });
+          if (r.status === 200) { ok.push(r.body.version); break; }
+          if (r.status !== 409 && r.status !== 503) break;
+        }
+      }
+    })();
+    await Promise.all([appends, putter(A, "ep-2"), putter(B, "ep-3")]);
+    const fin = read7();
+    const ep1 = fin.episodes.find((e) => e.id === "ep-1").text;
+    const missing = Array.from({ length: K }, (_, i) => `Append ${i}.`).filter((t) => !ep1.includes(t));
+    check(ok.length === 3 * K && fin.version === v0 + 3 * K && new Set(ok).size === ok.length && missing.length === 0
+      && fin.episodes.find((e) => e.id === "ep-2").text === `ep-2 save ${K - 1} from port ${A.port}.` && fin.episodes.find((e) => e.id === "ep-3").text === `ep-3 save ${K - 1} from port ${B.port}.`
+      && !existsSync(lock7) && readdirSync(data7).filter((n) => /\.tmp$/.test(n)).length === 0 && historyEntries(fin.history).length === fin.history.length,
+    `scale: two processes interleaving ${3 * K} writes (tool appends on one, link PUTs on both) lose none: the version rose by ${3 * K}, every success has its own version, every append is there, and no lock or temporary file is left`,
+    JSON.stringify({ successes: ok.length, rose: fin.version - v0, distinct: new Set(ok).size, missing, files: readdirSync(data7) }));
+
+    // A stale lock (its process stopped while saving, more than 10 s ago) is reclaimed: the save goes ahead at once.
+    writeFileSync(lock7, "99999 2026-12-01T00:00:00.000Z dead");
+    const old = new Date(Date.now() - 20_000);
+    utimesSync(lock7, old, old);
+    g = await B.link("GET");
+    const t0 = Date.now();
+    p = await B.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "After a stale lock." }] });
+    const took = Date.now() - t0;
+    check(p.status === 200 && took < 2000 && !existsSync(lock7) && /lock file older than 10 s was left by a connector that stopped while saving \(99999/.test(B.err),
+      "scale: a lock file older than 10 s is reclaimed (logged with its owner) and the save goes ahead at once", JSON.stringify({ status: p.status, took, lock: existsSync(lock7), err: B.err.slice(-600) }));
+
+    // A lock held by another process for more than 5 s: the PUT answers 503 with the sentence, the co-writer's edit is a
+    // plain refusal, a reading action still answers, and nothing is saved.
+    const heldBefore = readFileSync(file7, "utf8");
+    writeFileSync(lock7, "4242 now held");
+    g = await A.link("GET");
+    const t1 = Date.now();
+    const [busyPut, busyTool, reading] = await Promise.all([
+      A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Never saved." }] }),
+      B.call("write_episode", { episode: "ep-1", mode: "append", text: "Never appended." }, 15000),
+      B.call("list_episodes", {}, 15000),
+    ]);
+    const waited = Date.now() - t1;
+    const heldAfter = readFileSync(file7, "utf8");
+    rmSync(lock7, { force: true });
+    p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Saved once the lock went." }] });
+    check(busyPut.status === 503 && busyPut.body?.error === "Another assistant is saving; try again." && waited >= 4900
+      && busyTool?.isError === true && busyTool.content?.[0]?.text === "Another assistant is saving the series; try again in a moment. Nothing was changed." && !busyTool.structuredContent
+      && reading && !reading.isError && heldAfter === heldBefore && p.status === 200,
+    "scale: with the lock held over 5 s, a PUT gets 503 \"Another assistant is saving; try again.\", the co-writer's write is a plain error, list_episodes still answers, nothing is saved, and the save goes through once the lock is gone",
+    JSON.stringify({ put: [busyPut.status, busyPut.body], tool: busyTool?.content, waited, same: heldAfter === heldBefore, after: p.status }));
+
+    // Another program holds series.json open without letting it be replaced (an antivirus scan, a backup or sync tool):
+    // on Windows the rename over it fails EPERM. A reader that lets go within the retries (about 1.5 s) costs only a
+    // wait; one that holds on longer gets a 503 with its sentence, a tool a plain refusal, nothing saved and no
+    // temporary file left. The reader is a PowerShell process opening the file with FileShare.Read only.
+    if (process.platform === "win32") {
+      const holdFile = (ms, path = file7) => new Promise((res, rej) => {
+        const ps = `$f=[System.IO.File]::Open($env:HOLD_FILE,'Open','Read','Read'); [Console]::Out.WriteLine('open'); [Console]::Out.Flush(); Start-Sleep -Milliseconds ${ms}; $f.Close()`;
+        const c = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { env: { ...process.env, HOLD_FILE: path }, stdio: ["ignore", "pipe", "pipe"] });
+        const done = new Promise((r) => c.on("exit", r));
+        c.on("error", rej);
+        c.stdout.on("data", (d) => { if (String(d).includes("open")) res({ done }); });
+      });
+      const tmps = () => readdirSync(data7).filter((n) => /\.tmp$/.test(n));
+      g = await A.link("GET");
+      const short = await holdFile(600);
+      const t2 = Date.now();
+      p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Saved while a reader held the file." }] });
+      const tookShort = Date.now() - t2;
+      await short.done;
+      check(p.status === 200 && read7().version === g.body.version + 1 && read7().episodes.find((e) => e.id === "ep-2").text === "Saved while a reader held the file." && tookShort >= 200 && tmps().length === 0 && !/could not replace/.test(A.err),
+        "scale: a program holding series.json open (no delete sharing) for 0.6 s while the editor saves: the rename is tried again and the save lands (200), with no temporary file left", JSON.stringify({ status: p.status, body: p.body, tookShort, tmps: tmps() }));
+
+      g = await A.link("GET");
+      const before7 = readFileSync(file7, "utf8");
+      const long = await holdFile(5000);
+      const t3 = Date.now();
+      const longPut = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Never saved past a reader." }] });
+      const tookLong = Date.now() - t3;
+      const longTool = await A.call("write_episode", { episode: "ep-1", mode: "append", text: "Never appended past a reader." }, 15000);
+      const during = readFileSync(file7, "utf8");
+      const tmpsDuring = tmps();
+      await long.done;
+      p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Saved once the reader let go." }] });
+      check(longPut.status === 503 && longPut.body?.error === "Another program is reading the story; try again." && tookLong >= 1000
+        && longTool?.isError === true && longTool.content?.[0]?.text === "Another program has the series file open, so it could not be replaced; try again in a moment. Nothing was changed."
+        && during === before7 && tmpsDuring.length === 0 && !existsSync(lock7) && /could not replace .*EPERM after 10 tries/.test(A.err) && p.status === 200,
+        "scale: a program holding series.json open for 5 s: after 10 tries the PUT gets 503 \"Another program is reading the story; try again.\", the co-writer's write a plain refusal, the file is unchanged, no temporary file or lock is left, and the save lands once it lets go",
+        JSON.stringify({ put: [longPut.status, longPut.body], tookLong, tool: longTool?.content, same: during === before7, tmpsDuring, after: p.status }));
+
+      // series.bak held open the same way: the copy is tried again, then the save goes ahead without it, and the log
+      // counts the failure.
+      const bak7 = join(data7, "series.bak");
+      const bakBefore = readFileSync(bak7, "utf8");
+      g = await A.link("GET");
+      const bakHold = await holdFile(3000, bak7);
+      p = await A.link("PUT", { base_version: g.body.version, episodes: [{ id: "ep-2", text: "Saved while series.bak was held." }] });
+      const bakDuring = readFileSync(bak7, "utf8");
+      await bakHold.done;
+      check(p.status === 200 && read7().episodes.find((e) => e.id === "ep-2").text === "Saved while series.bak was held." && bakDuring === bakBefore
+        && /could not copy the series to .*series\.bak \((EBUSY|EPERM|EACCES), after 10 tries\); 1 such failure since this connector started/.test(A.err),
+        "scale: series.bak held open by another program: the copy is tried 10 times, the save still lands, and the log counts the failure", JSON.stringify({ status: p.status, err: A.err.slice(-400) }));
+    } else console.log("SKIP  a program holding series.json open while the connector saves (only Windows refuses a rename over an open file)");
+
+    // An older connector (from before the history as changes) saves: it puts a whole entry in front of the history,
+    // so two whole entries lead. The next save here rewrites the second as a diff, with no second pre-history copy
+    // (series.bak holds the file as it was), and every entry still rebuilds.
+    const cur7 = read7();
+    const olderSave = { ...cur7, version: cur7.version + 1, by: "assistant", updated: new Date().toISOString(), history: [{ version: cur7.version, board: cur7.board, bible: cur7.bible, episodes: cur7.episodes, currentEpisodeId: cur7.currentEpisodeId, ledger: cur7.ledger ?? null, contest: cur7.contest ?? null, at: cur7.updated, by: cur7.by }, ...cur7.history].slice(0, 20) };
+    writeFileSync(file7, JSON.stringify(olderSave, null, 2));
+    const wantEntries = historyEntries(olderSave.history);
+    p = await A.link("PUT", { base_version: olderSave.version, episodes: [{ id: "ep-3", text: "After an older connector saved." }] });
+    const afterOlder = read7();
+    const gotEntries = historyEntries(afterOlder.history);
+    check(p.status === 200 && preHistory().length === 1 && !isDiffEntry(afterOlder.history[0]) && afterOlder.history.slice(1).every(isDiffEntry)
+      && gotEntries.length === afterOlder.history.length && wantEntries.slice(0, 19).every((e, i) => isDeepStrictEqual(gotEntries[i + 1], e)),
+    "scale: after an older connector puts a whole entry in front, the next save rewrites it as a diff (no second pre-history copy) and every entry still rebuilds", JSON.stringify({ status: p.status, pre: preHistory().length, kinds: afterOlder.history.map((h) => (isDiffEntry(h) ? "d" : "w")).join("") }));
+
+    // A read that has to write waits for the lock and reads again under it: with the lock held by another process, a
+    // damaged file is not moved aside (the poll gets nothing saved over it); once the lock is gone, the next poll moves it.
+    const corrupt7 = () => readdirSync(data7).filter((n) => /^series\.corrupt-.*\.json$/.test(n));
+    writeFileSync(lock7, "4243 now held");
+    writeFileSync(file7, '{"version": 3, "text": "cut off');
+    const pollHeld = await A.link("GET");
+    const stillThere = existsSync(file7) && readFileSync(file7, "utf8") === '{"version": 3, "text": "cut off' && corrupt7().length === 0;
+    rmSync(lock7, { force: true });
+    const pollFree = await A.link("GET");
+    check(pollHeld.status === 200 && stillThere && pollFree.status === 200 && pollFree.body.version === 0 && corrupt7().length === 1 && !existsSync(file7),
+      "scale: a damaged file is moved aside only with the lock held (not while another process holds it), then a blank series is served", JSON.stringify({ held: pollHeld.status, stillThere, free: [pollFree.status, pollFree.body?.version], corrupt: corrupt7() }));
+  }
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {
@@ -2045,6 +2330,12 @@ try {
   if (strayChild) { strayChild.child.stdin.end(); strayChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(strayChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   if (ledgerChild) { ledgerChild.child.stdin.end(); ledgerChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(ledgerChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   if (contestChild) { contestChild.child.stdin.end(); contestChild.child.kill(); await new Promise((r) => setTimeout(r, 100)); rmSync(contestChild.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+  if (scaleChildren.length) {
+    for (const c of scaleChildren) { c.child.stdin.end(); c.child.kill(); }
+    await new Promise((r) => setTimeout(r, 100));
+    const dirs = [...new Set(scaleChildren.map((c) => c.data))];
+    for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

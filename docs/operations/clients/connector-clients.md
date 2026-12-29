@@ -17,7 +17,7 @@ sources:
   - ext: https://docs.grok.com/build/agents-window/help/getting-started/install.md
   - ext: https://developers.openai.com/codex/mcp
   - ext: https://raw.githubusercontent.com/openai/codex/main/README.md
-verified_at: c5116b0
+verified_at: e8ce319
 ---
 
 # Connector config files for Gemini CLI, Kimi Code CLI, Grok Build and Codex CLI
@@ -49,5 +49,7 @@ run `node` on `mcp\storyline-mcp.mjs`. The setup steps, install lines and the no
 ## With more than one assistant
 
 Each tool starts its own connector process over the same `%USERPROFILE%\.storyline\series.json`. Only the first holds
-the editor link on `127.0.0.1:4723`; later ones run actions over stdio only. There is no file lock, so do not let two
-assistants write at the same moment. Detail and code lines: `mcp/README.md`, "Other assistants".
+the editor link on `127.0.0.1:4723`; later ones run actions over stdio only. Every save takes a lock file, `series.lock`, so two
+assistants saving at once never lose each other's change: one waits for the other, and after 5 s it is refused with
+nothing changed ([[0008-history-as-changes]]). A connector from before that lock does not take it: quit assistant
+windows opened before an update. Detail and code lines: `mcp/README.md`, "Other assistants".
