@@ -36,14 +36,14 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `npm run lint:prose` | Vale prose rules over `episodes/` and `drafts/` (or the `.md` files you name); needs Vale installed, else says so and exits 0 |
 | `npm run lint:js` | Code lint: no undefined names, no unused variables (`eslint.config.mjs`); blocking in CI (branch `chore/hygiene-and-gates`) |
 | `test:mcp` | Connector, episodes, restore, the ledger and the contest brief: 192 checks (191 with no non-loopback network address, one SKIP; one more SKIP where the account can create files in a denied folder) |
-| `test:gate` | Publish-gate rules, the Fix on a span and the publish outcome: 88 |
+| `test:gate` | Publish-gate rules, the Fix on a span and the publish outcome: 93 |
 | `test:map` | Series map rules: 56 |
 | `test:scaffold` | Offline scaffold: 14 (needs Node 22.7 or newer) |
 | `test:eval` | Eval scorer: 158 |
 | `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
 | `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take, the take after a ledger restore and the reconnect record: 55 |
-| `test:store` | Browser storage registry: 68 |
+| `test:store` | Browser storage registry: 70 |
 | `test:backup` | Backup files and restore diff: 60 |
 | `test:series` | Episodes document, its migration and the link merge (the contest brief's link rule too): 103 |
 | `test:contest` | Contest Brief record, validator, summary and the co-writer's fields: 68 |

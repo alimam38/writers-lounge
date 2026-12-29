@@ -9,7 +9,7 @@ sources:
   - code: app/lib/review.mjs
   - code: app/lib/serial.mjs
   - code: app/lib/gate.mjs
-verified_at: 190b0ae
+verified_at: 515d956
 ---
 
 Voice-narration constraints for Storyline drafts and publish-gate checks. The browser publish review counts a few of them; Vale still lints exported manuscripts.

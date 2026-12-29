@@ -472,3 +472,12 @@ Append-only. Newest entries at the bottom.
   31; sixteen suites, 1,105 checks); `npm run build` exit 0; docs-lint ok with no stale page; no em dash added.
 - Open for the owner (HANDOFF item 13): the action with no storyboard, the `/create/` title and the chat's "Start a new
   series" confirm, Clear episode's save check, the browser Back button and tab close.
+- Review fixes (independent review, CONDITIONAL; code commit 515d956, 2026-12-29): leaving also guards the title (a
+  refused title save keeps the page: "This episode's title is not saved; copy it first") and the `pagehide` flush
+  retries the title when the text is unchanged; a refused Publish no longer leaves `series:status` in the NOT SAVED
+  keys; a damaged or missing stored story is said as that ("Not published. This episode could not be saved (the stored
+  story is damaged or missing). Download a backup from the dashboard.") instead of blaming the browser
+  (`updateSeriesDoc` returns a `reason`, `publishOutcome` takes it); a test pins the edge rule of `wordRe`
+  (`x“Hello”`, `Mr.Grant`); the episode menu's links open on Space; the dashboard's empty card says "No storyboard yet.
+  Your episodes are kept." when episodes with writing are stored. `test:gate` 88 to 93, `test:store` 68 to 70 (sixteen
+  suites, 1,112 checks). Plan Known limits gained the Unicode edges. Rehearsal addition: `rehearsal.md`, "Review fixes".

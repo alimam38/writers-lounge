@@ -7,7 +7,7 @@ sources:
   - code: app/create/episode/page.jsx
   - code: app/create/dashboard/page.jsx
   - code: app/lib/gate.mjs
-verified_at: 190b0ae
+verified_at: 515d956
 ---
 
 # Editor safety, rehearsal record
@@ -107,3 +107,38 @@ The script skips a step when an earlier one already left the page or covered it,
 
 A screenshot of the fixed dashboard header is at
 `C:\Users\alima\AppData\Local\Temp\wl-rehearsal\dashboard-fixed.png` (outside the repository).
+
+## Review fixes, 2026-12-29 (independent review CONDITIONAL)
+
+Run after the review-fix code commit 515d956 (branch `fix/editor-safety`, rebuilt with `npm run build`). Script, outside
+the repository: `C:\Users\alima\AppData\Local\Temp\wl-editor-fixes\rehearse.mjs`, the reviewer's
+`review-rehearsal.mjs` with three scenarios added (B12, B13, A6). Same setup as above (seeded fresh context, storage
+refused by replacing `Storage.prototype.setItem`, a temp `STORYLINE_DATA`, a random link port from 4800 to 4899; nothing
+touched `~/.storyline` or port 4723). The lines are quoted as printed (the label `[fixed]` of the script is shown as
+`[review-fix]`); the rest of that run (C and D, and the other A and B lines) ended with `page errors: none`.
+
+- **A1, A2** (reviewer's A2): refused Publish, storage back on, one text save. **B11** (reviewer's): rename with storage
+  refused, then Previous. **B4**: Space on a menu item with unsaved text and storage refused (the guard holds on Space).
+  **B12** (added): the title refused, storage back on, `pagehide`. **B13** (added): storage on, Space and Enter on menu
+  items. **A6** (added): Publish with the stored story damaged (`{not json`). **D**: stored episodes, no storyboard.
+
+```text
+[review-fix] A1. refused Publish -> badge "Draft" | voice 0 | top bar "SAVED" | stored {"status":"draft","publishedAt":null} | toast "Not published. This browser refused to save. Copy your text, or download a backup from the dashboard, before closing this page."
+[review-fix] A2. storage on, typed and waited for the save -> top bar "SAVED" | stored text ends with z: true
+[review-fix] A3. storage on, Publish -> badge "Published" | voice 1 | stored published | top bar "SAVED"
+[review-fix] B4. Space on '3. Three' -> at /create/episode/?n=2 | menu still open false | toast "This episode has unsaved text; copy it first"
+[review-fix] B11. renamed with storage refused -> top bar "NOT SAVED" | title shown "2. Renamed Two"
+[review-fix] B11. click Previous -> at /create/episode/?n=2 | stored ep 2 title "Two" | toast "This episode's title is not saved; copy it first"
+[review-fix] B12. title refused, storage back on, pagehide -> stored ep 2 title "Renamed Two" | top bar "SAVED"
+[review-fix] B13. storage on, Space on '3. Three' -> at /create/episode/?n=3 | toast "(no toast)"
+[review-fix] B13. storage on, Enter on '1. One' -> at /create/episode/?n=1
+[review-fix] A6. stored story damaged, Publish -> badge "Draft" | voice 0 | top bar "SAVED" | toast "Not published. This episode could not be saved (the stored story is damaged or missing). Download a backup from the dashboard."
+[review-fix] D. episodes but no storyboard -> action [] | describedby null | note "(no note)" | empty "No storyboard yet. Your episodes are kept.Start your first series"
+```
+
+What it shows: a refused title save blocks Previous with its own toast and the stored title stays "Two" (B11); after a
+refused Publish, storage back on and a text save, the bar says SAVED, not NOT SAVED (A1, A2); Space on a menu item
+navigates with storage on (B13) and is guarded like a click with storage refused (B4); the `pagehide` flush stores a
+title that was refused earlier (B12); a damaged stored story gets its own toast (A6); stored episodes with no
+storyboard get "No storyboard yet. Your episodes are kept." (D). Not run: a control build of the commit before 515d956
+(the reviewer's runs on that build are the control for B11 and A2).
