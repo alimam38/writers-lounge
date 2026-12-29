@@ -28,6 +28,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Blocking: only no-undef and no-unused-vars, as errors (eslint.config.mjs).
+      - name: Lint JavaScript (lint:js)
+        run: npm run lint:js
+
+      # Before the tests: test:harness serves the built out/ folder.
+      - name: Build
+        run: npm run build
+
+      # The browser for test:harness. playwright-core's own CLI, so the Chromium build matches the installed
+      # playwright-core version. Under CI (CI is set on every runner) the harness fails instead of skipping without one.
+      - name: Install Chromium for the browser harness
+        run: npx playwright-core install --with-deps chromium
+
       # Every test:* script in package.json, discovered at run time, so a new script is gated without editing this file.
       # test:mcp has network-dependent checks that print SKIP where the account can create files in a denied
       # folder (root on a runner, for example), so its count can be a little lower on CI than on a laptop.
@@ -36,18 +49,14 @@ jobs:
         run: |
           node -e "const s=Object.keys(require('./package.json').scripts).filter(k=>k.startsWith('test:'));console.log(s.join('\n'))" | while read s; do echo "== $s"; npm run "$s" < /dev/null || exit 1; done
 
-      - name: Build
-        run: npm run build
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.x"
 
-      # Advisory: docs-lint exits 0 on main (0 problems since PR #18). The step stays continue-on-error so a linter or
-      # Python hiccup does not block a merge; remove that line to make it blocking.
-      - name: docs-lint (advisory)
-        continue-on-error: true
+      # Blocking: docs-lint exits 1 on any problem (broken link, orphan, missing frontmatter, broken source, citation
+      # past the end of a file). Stale and unverified pages are reported, not failed.
+      - name: docs-lint
         env:
           PYTHONUTF8: "1"
         run: python .claude/scripts/docs-lint.py --root .
