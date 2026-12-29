@@ -34,7 +34,7 @@ sources:
   - code: app/lib/eval/style-gate.test.mjs
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
-verified_at: 137ef40
+verified_at: 867eb7b
 ---
 
 # Running Storyline
@@ -451,7 +451,7 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 192 checks (quoted from the 2026-12-29 run on fix/post-review-version-check; one SKIP with no network is possible)
+npm run test:mcp      # 192 checks (quoted from the 2026-12-29 run on fix/editor-safety rebased onto main at 09b59f2; one SKIP with no network is possible)
 npm run test:series   # 103 checks on the episodes document, its migration and the link merge (the contest brief's link rule too)
 npm run test:store    # 70 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore

@@ -481,3 +481,13 @@ Append-only. Newest entries at the bottom.
   (`x“Hello”`, `Mr.Grant`); the episode menu's links open on Space; the dashboard's empty card says "No storyboard yet.
   Your episodes are kept." when episodes with writing are stored. `test:gate` 88 to 93, `test:store` 68 to 70 (sixteen
   suites, 1,112 checks). Plan Known limits gained the Unicode edges. Rehearsal addition: `rehearsal.md`, "Review fixes".
+
+## [2026-12-29] chore | editor safety rebased onto main at 09b59f2 (PR #31 merged)
+
+- The branch `fix/editor-safety` was rebased onto `main` at 09b59f2; the two code commits are now 87bcad1 (was 190b0ae)
+  and b0fca41 (was 515d956), so the commit names above are the pre-rebase ones. The conflicts were `verified_at` lines
+  (main's stamps kept, then the ten stale pages and the plan and rehearsal moved to b0fca41 after the earlier checks
+  against the same code), `HANDOFF.md` (main's lint:js row and test:mcp 192 kept, test:gate 93; items 13 editor safety,
+  14 docs drift, 15 the hygiene branch, now merged) and this log (both sides kept, this branch last).
+- Gates on the rebased branch: eighteen `test:*` scripts, 1,215 checks, 0 failed (`test:mcp` 192, `test:gate` 93,
+  `test:store` 70, `test:serve` 68, `test:harness` 29); `npm run lint:js` exit 0; `npm run build` exit 0.

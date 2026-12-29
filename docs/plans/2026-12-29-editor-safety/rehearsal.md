@@ -7,7 +7,7 @@ sources:
   - code: app/create/episode/page.jsx
   - code: app/create/dashboard/page.jsx
   - code: app/lib/gate.mjs
-verified_at: 515d956
+verified_at: b0fca41
 ---
 
 # Editor safety, rehearsal record
