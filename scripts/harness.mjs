@@ -15,6 +15,7 @@ import { studioHandler, OUT } from "./serve.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CI = Boolean(process.env.CI);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SMOKE_LIMIT_MS = 10 * 60 * 1000;
 
 function skipOrFail(message) {
   if (CI) {
@@ -48,25 +49,46 @@ const connector = spawn(process.execPath, [path.join(ROOT, "mcp", "storyline-mcp
   env: { ...process.env, STORYLINE_DATA: data, STORYLINE_PORT: String(linkPort) },
   stdio: ["pipe", "ignore", "pipe"],
 });
+// Ctrl+C: stop the children and remove the temporary folder before leaving (the finally block below does not run).
+process.once("SIGINT", () => {
+  connector.kill();
+  smokeRun?.kill();
+  fs.rmSync(data, { recursive: true, force: true });
+  process.exit(130);
+});
+let smokeRun = null;
 let connectorErr = "";
 connector.stderr.on("data", (d) => { connectorErr += d; });
 
 let code = 1;
 try {
-  // Wait for the link to answer (up to 10 s).
+  // Wait for the link to answer (up to 10 s). The wait is the same whether the link refuses the connection or
+  // answers with something other than 200.
   let up = false;
-  for (let i = 0; i < 100 && !up && connector.exitCode === null; i++) {
-    try { up = (await fetch(link, { headers: { "x-storyline": "1" } })).status === 200; } catch { await sleep(100); }
+  for (let i = 0; i < 50 && !up && connector.exitCode === null; i++) {
+    try { up = (await fetch(link, { headers: { "x-storyline": "1" } })).status === 200; } catch { /* not listening yet */ }
+    if (!up) await sleep(200);
   }
   if (!up) throw new Error(`the connector did not answer on ${link}${connectorErr ? `: ${connectorErr.trim()}` : ""}`);
   console.log(`harness: studio ${base}, connector ${link}, data ${data}`);
 
-  const smoke = spawn(process.execPath, [path.join(ROOT, "scripts", "harness.smoke.mjs")], {
+  const smoke = smokeRun = spawn(process.execPath, [path.join(ROOT, "scripts", "harness.smoke.mjs")], {
     cwd: ROOT,
     env: { ...process.env, HARNESS_BASE: base, HARNESS_LINK: link },
     stdio: "inherit",
   });
-  code = await new Promise((r) => smoke.on("exit", (c) => r(c ?? 1)));
+  // A smoke run that hangs is killed and counted as a failure after ten minutes.
+  let timer;
+  const finished = new Promise((r) => smoke.on("exit", (c) => r(c ?? 1)));
+  const limit = new Promise((r) => {
+    timer = setTimeout(() => {
+      console.log(`FAIL  harness: the smoke run took longer than ${SMOKE_LIMIT_MS / 60000} minutes and was stopped`);
+      smoke.kill();
+      r(1);
+    }, SMOKE_LIMIT_MS);
+  });
+  code = await Promise.race([finished, limit]);
+  clearTimeout(timer);
 } catch (e) {
   console.log(`FAIL  harness: ${e.message}`);
   code = 1;

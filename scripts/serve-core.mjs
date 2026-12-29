@@ -39,21 +39,20 @@ export function typeFor(file) {
 
 // Cache-Control for a file served with 200. `rel` is the file's path inside out/, with forward slashes.
 // Next names everything under _next/static/ by its content, so a changed file gets a new name: cache it for good.
-// HTML is the entry point that names those files: always ask the server again. Anything else (the artwork in
-// public/, whose names are not hashed) gets no Cache-Control header.
+// Everything else is served under a name that does not change with its content: the HTML pages, Next's page-data
+// files (out/**/*.txt) and the artwork in public/. Those are always revalidated, so a rebuilt studio is never hidden
+// behind a stale copy.
 export function cacheControlFor(rel) {
   const parts = String(rel).split("/").filter(Boolean);
   if (parts[0] === "_next" && parts[1] === "static" && parts.length > 2) return IMMUTABLE;
-  if (typeFor(rel) === TYPES[".html"]) return NO_CACHE;
-  return null;
+  return NO_CACHE;
 }
 
 // Headers for one response. A redirect or an error page (404 and 405) keeps no-cache, so a browser never holds on to
-// one; a 200 file follows cacheControlFor.
+// one; a 200 file follows cacheControlFor. Every response carries a Cache-Control.
 export function responseHeaders({ status, type, length, rel = "" }) {
   const headers = { "Content-Type": type, "Content-Length": length, ...SECURITY_HEADERS };
-  const cache = status === 200 ? cacheControlFor(rel) : NO_CACHE;
-  if (cache) headers["Cache-Control"] = cache;
+  headers["Cache-Control"] = status === 200 ? cacheControlFor(rel) : NO_CACHE;
   return headers;
 }
 
@@ -91,6 +90,23 @@ export function resolveInside(root, pathname) {
   const target = path.resolve(root, "." + path.posix.normalize("/" + decoded.replace(/\\/g, "/")));
   if (target !== root && !target.startsWith(root + path.sep)) return null;
   return target;
+}
+
+// Whether this module is the program being run (not imported). `argv1` is process.argv[1], `scriptPath` is this
+// module's file path and `realpath` is fs.realpathSync. Both sides go through realpath, so starting the server through
+// a junction or symlink (argv[1] is the link, the module's own path is the target) still counts. A path realpath cannot
+// resolve is compared as given. On Windows the comparison ignores case.
+export function isMainModule(argv1, scriptPath, realpath) {
+  if (!argv1 || !scriptPath) return false;
+  const real = (p) => {
+    try {
+      return path.resolve(realpath(p));
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const fold = path.sep === "\\" ? (p) => p.toLowerCase() : (p) => p;
+  return fold(real(argv1)) === fold(real(scriptPath));
 }
 
 // The file's path inside `root`, with forward slashes, for cacheControlFor.

@@ -102,13 +102,14 @@ that folder with any static server to view it, for example `npx serve out`, then
 URL it prints. `npm run serve`, or double-clicking `Open Studio.cmd` in the repo root (it builds first, then opens the browser), does the same with no download.
 
 `scripts/serve.mjs` takes its rules from `scripts/serve-core.mjs` (`npm run test:serve`): the content-hashed files under
-`/_next/static/` are sent with `Cache-Control: public, max-age=31536000, immutable`, HTML with `no-cache`, the unhashed
-artwork with no Cache-Control, and redirects and error pages with `no-cache`; every response carries
+`/_next/static/` are sent with `Cache-Control: public, max-age=31536000, immutable`, everything else (HTML, Next's page-data
+`.txt` files, the unhashed artwork) with `no-cache`, and redirects and error pages with `no-cache`; every response carries
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`. A folder asked for without
 its slash is redirected to the same path with one, and leading slashes collapse, so `/.//create` goes to `/create/`, never
 to the protocol-relative `//create/`. An unreadable request target is a 400.
 
-> ⚠️ `scripts/serve.mjs` listens only when it is run as a program (the `isMain` check at the bottom); the browser harness
+> ⚠️ `scripts/serve.mjs` listens only when it is run as a program (the `isMain` check at the bottom, `isMainModule` in
+> `serve-core.mjs`, which compares real paths so a junction or symlink launch counts); the browser harness
 > imports `studioHandler` from it to serve `out/` the same way. Keep start-up work inside that block, or importing the
 > file starts a second server.
 
@@ -466,7 +467,7 @@ npm run test:schedule # 58 checks on the 100K scheduler and pace status
 npm run test:briefcard # 60 checks on the Contest brief card (dashboard and series map) and the contest page's form text
 npm run test:clipboard # 14 checks on the copy path (clipboard, old copy command, manual fallback, focus return)
 npm run test:prompts  # 31 checks on fillPrompt and prompts/premise.md
-npm run test:serve    # 58 checks on the static server's headers, redirect and path check
+npm run test:serve    # 68 checks on the static server's headers, redirect, path check and main-module check
 npm run build         # must exit 0, and before test:harness, which serves out/
 npm run test:harness  # 29 checks: the server's headers, then headless Chrome on four pages (below)
 npm run lint:js       # must exit 0: no undefined names, no unused variables

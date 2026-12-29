@@ -1,9 +1,9 @@
 // Checks the static server's pure rules (scripts/serve-core.mjs): cache headers, the security headers, the directory
-// redirect (never a protocol-relative Location), the request parse and the path check. Run: npm run test:serve
+// redirect (never a protocol-relative Location), the request parse, the path check and the main-module check. Run: npm run test:serve
 import path from "node:path";
 import {
   TYPES, OCTET, SECURITY_HEADERS, IMMUTABLE, NO_CACHE,
-  typeFor, cacheControlFor, responseHeaders, parseRequestUrl, directoryRedirect, resolveInside, relInside,
+  typeFor, cacheControlFor, responseHeaders, parseRequestUrl, directoryRedirect, resolveInside, relInside, isMainModule,
 } from "./serve-core.mjs";
 
 let failed = 0;
@@ -24,10 +24,13 @@ try {
   check(cacheControlFor("index.html") === NO_CACHE, "the home page is no-cache");
   check(cacheControlFor("create/dashboard/index.html") === NO_CACHE, "a nested page is no-cache");
   check(cacheControlFor("404.html") === NO_CACHE, "the 404 page is no-cache");
-  check(cacheControlFor("art/hero.png") === null, "unhashed artwork gets no Cache-Control");
-  check(cacheControlFor("_next/static") === null, "the folder name alone is not a hashed file");
-  check(cacheControlFor("_next/data/x.json") === null, "only _next/static/ is immutable, not all of _next/");
-  check(cacheControlFor("x/_next/static/y.js") === null, "_next/static/ must be at the top of out/");
+  check(cacheControlFor("art/hero.png") === NO_CACHE, "unhashed artwork is no-cache");
+  check(cacheControlFor("create/dashboard/index.txt") === NO_CACHE, "a Next page-data file (.txt) is no-cache");
+  check(cacheControlFor("index.txt") === NO_CACHE, "the top page-data file is no-cache");
+  check(cacheControlFor("_next/data/build/index.txt") === NO_CACHE, "page data outside _next/static/ is no-cache");
+  check(cacheControlFor("_next/static") === NO_CACHE, "the folder name alone is not a hashed file");
+  check(cacheControlFor("_next/data/x.json") === NO_CACHE, "only _next/static/ is immutable, not all of _next/");
+  check(cacheControlFor("x/_next/static/y.js") === NO_CACHE, "_next/static/ must be at the top of out/");
   check(cacheControlFor("_next/static/page.html") === IMMUTABLE, "anything under _next/static/ is hashed, even html");
 
   // Every response
@@ -37,7 +40,9 @@ try {
   check(SECURITY_HEADERS["Referrer-Policy"] === "strict-origin-when-cross-origin", "the referrer policy never blanks Origin", SECURITY_HEADERS["Referrer-Policy"]);
   check(ok["Cache-Control"] === IMMUTABLE && ok["Content-Length"] === 10 && ok["Content-Type"] === TYPES[".js"], "a 200 carries type, length and its cache rule", show(ok));
   const png = responseHeaders({ status: 200, type: TYPES[".png"], length: 1, rel: "art/a.png" });
-  check(!("Cache-Control" in png), "no Cache-Control key at all for unhashed artwork", show(png));
+  check(png["Cache-Control"] === NO_CACHE, "unhashed artwork 200 is no-cache", show(png));
+  const data = responseHeaders({ status: 200, type: TYPES[".txt"], length: 1, rel: "create/dashboard/index.txt" });
+  check(data["Cache-Control"] === NO_CACHE, "a page-data .txt 200 is no-cache", show(data));
   const html = responseHeaders({ status: 200, type: TYPES[".html"], length: 1, rel: "index.html" });
   check(html["Cache-Control"] === NO_CACHE, "html 200 is no-cache");
   for (const status of [301, 400, 404, 405]) {
@@ -83,6 +88,18 @@ try {
   check(resolveInside(root, "/%E0%A4%A") === null, "a broken escape is refused");
   check(resolveInside(root, "/..\\..\\x") === path.join(root, "x"), "backslashes are treated as slashes");
   check(relInside(root, path.join(root, "_next", "static", "a.js")) === "_next/static/a.js", "relInside uses forward slashes");
+
+  // Is this module the program being run (also through a link)
+  const script = path.resolve("/srv/app/scripts/serve.mjs");
+  const link = path.resolve("/srv/link/scripts/serve.mjs");
+  const real = (p) => (p === link ? script : p);
+  const broken = () => { throw new Error("ENOENT"); };
+  check(isMainModule(script, script, real) === true, "the same path is the main module");
+  check(isMainModule(link, script, real) === true, "a link to the script is the main module (the realpaths match)");
+  check(isMainModule(path.resolve("/srv/app/scripts/other.mjs"), script, real) === false, "another script is not the main module");
+  check(isMainModule(undefined, script, real) === false, "no argv[1] (node -e, a REPL) is not the main module");
+  check(isMainModule(link, script, broken) === false, "a path that cannot be resolved is compared as given (the link differs)");
+  check(isMainModule(script, script, broken) === true, "an unresolvable path equal to the script still matches");
 } catch (e) {
   check(false, "test ran to the end", e.stack);
 } finally {

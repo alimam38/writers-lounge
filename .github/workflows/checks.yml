@@ -13,6 +13,7 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out the repository (full history, for the em dash diff)
         uses: actions/checkout@v4

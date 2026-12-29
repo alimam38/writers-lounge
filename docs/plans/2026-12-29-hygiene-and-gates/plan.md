@@ -59,6 +59,9 @@ plan `docs/plans/2026-12-28-craft-structure-ledger-roadmap/plan.md`.
 - npm only warns when the host's Node is older than `engines`; which Node versions GoDaddy offers is not verified.
 - The handoff pages keep the owner's text unchanged, so two of them still contain em dashes (CI checks only `app/`,
   `mcp/` and `scripts/`).
+- `eslint.config.mjs` gives every file the browser and the node globals together, so `no-undef` cannot tell a browser-only
+  name used in `mcp/` (or a node-only name in `app/`) from a defined one. Known limit from the independent review,
+  left as it is: splitting the globals per folder is more config than two rules are worth.
 - Branch size: well over the 500-line guide (CONTRIBUTING.md rule 2), mostly the copied handoff pages and the
   lockfile; the code change itself is a few hundred lines in six commits.
 

@@ -5,8 +5,8 @@ import http from "node:http";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { TYPES, typeFor, responseHeaders, parseRequestUrl, directoryRedirect, resolveInside, relInside } from "./serve-core.mjs";
+import { fileURLToPath } from "node:url";
+import { TYPES, typeFor, responseHeaders, parseRequestUrl, directoryRedirect, resolveInside, relInside, isMainModule } from "./serve-core.mjs";
 
 export const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "out");
 const TEXT = "text/plain; charset=utf-8";
@@ -20,7 +20,8 @@ function statOf(file) {
 }
 
 // Headers come from responseHeaders (scripts/serve-core.mjs): nosniff and Referrer-Policy on every response, the
-// hashed files under _next/static/ cached for good, HTML always revalidated, redirects and errors never cached.
+// hashed files under _next/static/ cached for good, everything else (HTML, page data, artwork) always revalidated,
+// redirects and errors never cached.
 function send(res, req, status, type, body, { rel = "", extra = {} } = {}) {
   res.writeHead(status, { ...responseHeaders({ status, type, length: body.length, rel }), ...extra });
   res.end(req.method === "HEAD" ? undefined : body);
@@ -57,7 +58,7 @@ export function studioHandler(root = OUT) {
 }
 
 // Run as a program (not when the harness imports studioHandler).
-const isMain = !!process.argv[1] && import.meta.url.toLowerCase() === pathToFileURL(process.argv[1]).href.toLowerCase();
+const isMain = isMainModule(process.argv[1], fileURLToPath(import.meta.url), fs.realpathSync.native);
 if (isMain) {
   if (!fs.existsSync(OUT) || !fs.statSync(OUT).isDirectory()) {
     console.error("Run npm run build first");
