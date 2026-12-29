@@ -10,7 +10,7 @@ sources:
   - code: mcp/storyline-mcp.mjs
   - code: mcp/restore.mjs
   - code: mcp/test.mjs
-verified_at: 8896bbd
+verified_at: 668f238
 ---
 
 # 0008: The connector keeps its history as changes, and saves under a lock shared by every connector process
@@ -18,7 +18,8 @@ verified_at: 8896bbd
 ## Status
 
 Accepted, 2026-12-29 (the owner's decisions 1 to 5 for the connector at scale; built on branch
-`feat/connector-scale`, code commits 27d257b and, after an independent review, 8896bbd; not merged). Numbers 0006 and
+`feat/connector-scale`, code commits 27d257b, then 8896bbd after a first independent review and 668f238 after a
+second; not merged). Numbers 0006 and
 0007 are being written on another branch.
 It changes the history format that [[0001-rule-of-truth-for-series-data]] names as a restore source (the entries and
 their ids stay the same for the writer), and it updates the size figures of [[0003-ledger-row-cap]] ("The ceiling is
@@ -48,9 +49,15 @@ restorable, with several assistant windows (each its own connector process) able
 ## Decision
 
 1. **History as changes** (`mcp/history.mjs`, pure). The newest history entry stays whole: the series as it was before
-   the latest change. Every older entry keeps its `version`, `at`, `by` and `note` beside `base` and a `diff`: `diff`
-   is what to change in the entry just newer than it to get it back, and `base` is a fingerprint of that newer entry
-   (FNV-1a over its JSON with the keys sorted), so a diff is applied only to the entry it was stored against. A diff is JSON: `set` (a value whole), `obj` (fields changed or new,
+   the latest change. Every older entry is a diff entry, `{ kind: "diff", of, at, by, note, base, patch }`: `of` is its
+   version, `patch` is what to change in the entry just newer than it to get it back, and `base` is a fingerprint of
+   that newer entry (FNV-1a over its JSON with the keys sorted), so a patch is applied only to the entry it was stored
+   against. A diff entry has no top-level `version` on purpose: a connector from before this change reads only the
+   history entries that have an integer `version` (dc7afec, `listRestorePoints` and `sourceParts`), so it passes over
+   every diff entry instead of reading one as an entry with no episodes and no ledger. The first build (27d257b to
+   d25c179) kept `version` at the top and the patch under `diff`; an older connector then listed those points, and a
+   `restore_series parts ["ledger"]` from one cleared the series' ledger (the second review's script, rehearsal part 5).
+   That shape was never released; a history in it is still read, and rewritten at the next save. A diff is JSON: `set` (a value whole), `obj` (fields changed or new,
    fields gone), `arr` (a list: keep the first `p` and last `s` items, put new ones between, or change each middle item
    in place), `str` (a text: keep the first `p` and last `s` characters, the new middle between; never cut inside a
    surrogate pair). The base check, and the lengths and kinds `apply` checks, make a diff applied to the wrong entry
@@ -92,10 +99,23 @@ restorable, with several assistant windows (each its own connector process) able
      first; a permission error on the lock file alone counts as held, and the wait goes on;
    - a read that has to write (moving a flat file to episodes, recovering words an older connector left, moving a
      damaged file aside) reads the file again with the lock held and writes from that read; when the lock can't be had
-     within 5 s, it writes nothing and a later read tries again.
-   The new file is written as `series.json.<pid>.tmp` (this process's own name) and renamed over `series.json`.
-6. **The poll cache.** `GET /series` keeps the series it last read with the file's identity, size and modification time
-   (`ino:size:mtimeMs`, taken before the read). A poll reads the file again only when one of those changed (another
+     within 5 s, it writes nothing and a later read tries again;
+   - the new file is written as `series.json.<pid>.tmp` (this process's own name) and renamed over `series.json`.
+     Windows refuses that rename (EPERM, EBUSY or EACCES) while another program has `series.json` open without letting
+     it be replaced (an antivirus scan, a backup or sync tool; the second review saw 1 of 107 PUTs answer 500 from it
+     in a two-connector run). The rename is tried again, 10 tries with the pauses doubling from 20 ms to at most 200 ms
+     (about 1.5 s), with the lock held. If it still fails, the temporary file is removed, `series.json` is as it was,
+     and the PUT answers 503 `{"error":"Another program is reading the story; try again."}`; a tool answers "Another
+     program has the series file open, so it could not be replaced; try again in a moment. Nothing was changed."
+     A `series.json` marked read-only is not retried: that fails at once, as before. The copy to `series.bak` before
+     the save is tried again the same way; a copy that still fails is logged with the count of such failures since
+     the connector started, and the save goes ahead;
+   - a lock moved aside (`series.lock.<pid>-<hex>.stale`) or a probe file (`series.lock.<pid>-<hex>.probe`) is removed
+     by the process that made it; one left behind (the process stopped in between) and older than 10 s is removed
+     when a connector starts, and logged by name.
+6. **The poll cache.** `GET /series` keeps the series it last read with the file's identity, size, modification time
+   and change time (`ino:size:mtimeNs:ctimeNs`, from `statSync` with `bigint`, so no part is rounded through a float;
+   taken before the read). A poll reads the file again only when one of those changed (another
    process saved, or the file was edited by hand); a save by this process clears it, so the next poll reads once. A
    state that is not the file as it is (unreadable, a recovery or migration not yet saved) is never kept.
    `STORYLINE_TRACE=1` logs each read (for the test).
@@ -118,13 +138,18 @@ Good:
 
 Bad, accepted:
 
-- **An older connector can't use the diffed entries.** A connector process from before this change (an assistant
-  window opened before the update) reads a diff entry as an entry with no episodes: its `list_restore_points` shows
-  those points with no words and not usable, and it can't restore from them. It corrupts nothing: what it adds is a
-  whole entry in front, which the chain still reads and the next save of a new connector rewrites as a diff. The
-  runbook already says to quit such windows ([[recovery]]).
+- **An older connector sees only the newest whole entry; it cannot use or misread the others.** A connector process
+  from before this change (an assistant window opened before the update) lists only the newest history entry, the one
+  kept whole: the diff entries have no top-level `version`, so it passes over them, and `restore_series` from one is
+  refused with "The history has no version ..." and writes nothing (rehearsal, part 5). It corrupts nothing: what it
+  adds is a whole entry in front, which the chain still reads and the next save of a new connector rewrites as a diff
+  (rehearsal, part 5). The runbook already says to quit such windows ([[recovery]]).
 - **An older connector does not take the lock.** It can still lose a change to a new one, as before this change.
   Quit windows opened before the update.
+- **A program holding `series.json` open for more than about 1.5 s still refuses a save.** The save is then refused
+  with a 503 and nothing changes; the editor shows its waiting state and sends the writer's words again at its next
+  turn (rehearsal, part 4, shows that path for a busy lock). The lock is held during the retries, so another connector
+  waits that long too.
 - **A waiting process does one thing at a time.** The wait is synchronous (the connector's actions are), so while a
   process waits for the lock (up to 5 s) its link and its tools wait too. A lock is normally held for milliseconds.
 - **A save that holds the lock longer than 10 s can be overtaken.** Another process would take the lock as stale. A
@@ -153,10 +178,15 @@ Bad, accepted:
 
 ## Evidence
 
-- `npm run test:history`: 20 checks, among them `apply(diff(a, b), a)` deep-equals `b` both ways for episodes, the
+- `npm run test:history`: 23 checks, among them `apply(diff(a, b), a)` deep-equals `b` both ways for episodes, the
   ledger, the board and the bible, 300 random series, emoji at the cut, keys named like Object's own properties, a
-  damaged diff read as unreadable, and a diff whose base is gone or edited read as unreadable.
-- `npm run test:mcp`: 198 checks, twelve of them new (the scale section) and the 413 check changed.
+  damaged diff read as unreadable, a diff whose base is gone or edited read as unreadable, and, since 668f238, the diff
+  entry shape (no top-level `version`), a history in the first shape read and rewritten, and a rewrite by a lossy
+  encoder refused by the exactness check.
+- `npm run test:mcp`: 202 checks at 668f238 on Windows (198 at 8896bbd): the scale section, the 413 check, and since
+  668f238 the startup sweep of leftover `.stale` and `.probe` files and three checks with a PowerShell process holding
+  `series.json` (0.6 s: the save lands; 5 s: 503, a plain tool refusal, nothing saved, no temporary file) or
+  `series.bak` (the copy is retried, the save lands, the failure is counted). Elsewhere those three are one SKIP line.
 - Mutation check: with the lock bypassed in a build, the two-process check failed in each of three runs (25 to 28
   writes answered success while the version rose by only 20 or 21, 3 to 7 of the 12 appends missing, and an error
   logged from inside `save()` (not diagnosed further)), and the stale-lock and held-lock checks failed; with the lock
@@ -168,7 +198,17 @@ Bad, accepted:
   a permission error on the lock file ran unlocked; duplicate pre-history copies. All are fixed in 8896bbd. It also ran
   200,000 random round trips and 5,000 mixed older-connector chains with no failure (as it reported; its scripts were
   not kept).
-- The measurements and the rehearsal: `docs/plans/2026-12-29-connector-scale/rehearsal.md`.
+- A second independent review of d25c179 (CONDITIONAL; a separate agent with scratch scripts) found: the rename over
+  `series.json` refused while another process read the file (1 of 107 PUTs answered 500 in its two-connector run); an
+  older connector reading diff entries as entries with an empty ledger and restoring from one (verified by script); a
+  poll key of float milliseconds; no test that fails when the exactness check is skipped; leftover `.stale` files
+  never removed. All are fixed in 668f238.
+- Mutation checks at 668f238, each reverted and confirmed byte for byte: one rename try instead of ten fails both reader
+  checks; no startup sweep fails the sweep check; skipping the exactness check fails its `test:history` check.
+- The second review's two-connector script (40 s: the editor polling and saving through one, the co-writer reading and
+  appending through the other, on a 100,000-word series) at 668f238: 111 PUTs answered 200, 8 answered 409, none 500 or
+  503; 95 appends, none missing.
+- The measurements and the rehearsals (live connector, older connector, browser): `docs/plans/2026-12-29-connector-scale/rehearsal.md`.
 
 ## Links
 

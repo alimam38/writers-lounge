@@ -268,7 +268,8 @@ and, if the file was ever damaged,
 `series.corrupt-<time>.json` (the damaged file, renamed and never overwritten). The file's `history` holds the last 20
 versions: the newest whole, each older one as the changes from the version after it ([[0008-history-as-changes]]). A
 `series.pre-history-<time>.json` is the file as it was before the connector first stored its history that way (written
-once, never deleted). `series.lock` is there only while a connector saves. Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
+once, never deleted). `series.lock` is there only while a connector saves, and a `series.lock.<pid>-<hex>.stale` or
+`.probe` only for a moment (one a stopped connector left is removed when a connector starts). Details in `mcp/README.md` ("Safety and your words"); the table of every file, what writes it and how long
 it is kept is in [[recovery]].
 
 Changes that replace work ask first: a new idea in the chat when a storyboard exists (the old one is kept as the
@@ -398,6 +399,8 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   episode. A refused PUT (409, the version moved) answers with the whole series, so the studio can merge. A PUT over
   2 MB is refused with 413 and a sentence, nothing saved, and the connection kept. A PUT waits for `series.lock` while
   another connector process saves; after 5 s it is refused with 503 ("Another assistant is saving; try again.").
+  A rename over `series.json` that Windows refuses because another program has the file open is tried again for
+  about 1.5 s; then the PUT is refused with 503 ("Another program is reading the story; try again."), nothing saved.
 - **History** keeps the newest of its 20 entries whole and each older one as the changes from the one after it
   ([[0008-history-as-changes]]): a 60-episode, 100,000-word series with a full ledger is about 1.8 MB with 20 entries
   (about 19 MB when every entry was whole). A poll reads the file only when it changed on disk. The `hash` covers the storyboard, the bible, every episode, the
@@ -467,8 +470,8 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # 200 checks (quoted from the 2026-12-29 run on feat/save-warnings-and-publish-progress rebased onto main at 994cc11; one SKIP with no network is possible)
-npm run test:history  # 20 checks on the history as changes: diff and apply round trips, the rewrite of a whole history, damaged diffs
+npm run test:mcp      # 216 checks on Windows (quoted from the 2026-12-29 run on feat/connector-scale rebased onto main at 0168955; one SKIP with no network is possible; elsewhere three checks are one SKIP)
+npm run test:history  # 23 checks on the history as changes: diff and apply round trips, the rewrite of a whole history, damaged diffs, the diff entry shape
 npm run test:series   # 127 checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count
 npm run test:store    # 70 checks on the browser storage registry
 npm run test:backup   # 60 checks on backup files and restore

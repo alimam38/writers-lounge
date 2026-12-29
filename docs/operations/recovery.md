@@ -11,7 +11,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: bd6f6b1
+verified_at: 668f238
 ---
 
 # Recovering your writing
@@ -53,6 +53,8 @@ your series (`mcp/storyline-mcp.mjs`).
 | `series.pre-recovery-<time>.json` | `series.json` byte for byte as it was before the connector moved words an older connector left outside the episodes (a `title` or `text` at the top) into an episode of their own | The connector, the first time it reads such a file, before it rewrites it | Never deleted by the connector; restorable through its `file:` id (`list_restore_points` lists it) |
 | `series.pre-history-<time>.json` | `series.json` byte for byte as it was before the connector first stored its history as changes (a file whose 20 history entries were each the whole series; for a 100,000-word series, about 19 MB) | The connector, once, at the first save after the update, before it rewrites the file | Never deleted by the connector; its series is restorable through its `file:` id (`list_restore_points` lists it as `pre-history`); its history entries are the `history:` points of `series.json` |
 | `series.lock` | A small file that says a connector is saving right now (its process number and the time) | Every save, for the moment it takes, then removed | Removed by the connector when the save ends; one older than 10 seconds was left by a connector that stopped mid-save, and the next save removes it |
+| `series.lock.<pid>-<hex>.stale` | A `series.lock` older than 10 seconds that a connector moved aside to check it before removing it (`<pid>` is that connector's process number, `<hex>` eight random letters and digits) | A connector, when it finds a stale `series.lock` | Removed at once by that connector; one left behind (the connector stopped in between) and older than 10 seconds is removed the next time a connector starts, which logs its name |
+| `series.lock.<pid>-<hex>.probe` | An empty file a connector creates for a moment to tell whether the folder takes new files at all (only when it could not create `series.lock`) | A connector, when `series.lock` is refused | Removed at once; one left behind and older than 10 seconds is removed the next time a connector starts, which logs its name |
 
 `<time>` is when it happened, in world time (UTC), with `-` in place of `:`, for example
 `2026-11-30T10-15-30.123Z`. A `series.json.<number>.tmp` (the number is the saving connector's process) may appear
@@ -65,10 +67,16 @@ is refused and nothing is changed: the studio shows the link as waiting and send
 and Claude answers "Another assistant is saving the series; try again in a moment. Nothing was changed." Ask Claude to
 try again. If it keeps happening for more than 10 seconds, a connector has hung: quit the Claude windows you are not
 using. You never need to delete `series.lock` yourself; one older than 10 seconds is cleared by the next save.
+A save can also wait for another program that has `series.json` open (an antivirus scan, a backup or sync tool such
+as OneDrive or Dropbox): the connector tries again for about a second and a half. If the file is still held, nothing
+is saved: the studio shows the link as waiting and sends your words again at a later check, and Claude answers
+"Another program has the series file open, so it could not be replaced; try again in a moment. Nothing was changed."
+If that keeps happening, close the program that has the file open, or keep the folder out of its reach.
 
 After updating the connector, quit every Claude window that was open before the update. A connector from before the
 history was stored as changes does not take `series.lock`, so it can still write over a change another window just
-made, and it cannot restore from the older history entries (it lists them with no words). A connector process started
+made, and it lists only the newest history entry: the older ones are stored as changes it does not read, so it can
+neither restore from them nor misread them (ask a window opened after the update to restore those). A connector process started
 from the older code (before episodes) can keep running in one, and once `series.json` holds episodes, whatever it
 writes lands at the top of the file as `title` and `text`. The new connector recovers those words the next time it
 reads the file: it first copies the file to `series.pre-recovery-<time>.json`, then adds an episode at the end titled

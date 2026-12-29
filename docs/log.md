@@ -609,3 +609,27 @@ Append-only. Newest entries at the bottom.
   The rehearsal and the measurements were run again at 8896bbd.
 - Left for the owner: `CLAUDE.md` and `AGENTS.md` still say `test:mcp` 186; a review by a person or the engineering
   team (rule 11); a browser rehearsal, if wanted (the browser code did not change).
+
+## [2026-12-29] fix | the connector at scale: second review fixes (branch `feat/connector-scale`, code at 668f238, not pushed)
+
+- A second independent review of d25c179 (CONDITIONAL) and its fixes, one code commit: the rename over `series.json`
+  retried on EPERM, EBUSY or EACCES (10 tries, 20 to 200 ms), then a 503 "Another program is reading the story; try
+  again." (a tool a plain refusal), never 500, and the copy to `series.bak` retried with its failures counted; history
+  diff entries stored as `{ kind: "diff", of, at, by, note, base, patch }` with no top-level `version`, so a dc7afec
+  connector lists only the newest entry (its ledger restore from a diff point had cleared the ledger); the poll key
+  `ino:size:mtimeNs:ctimeNs` from `statSync` bigint; a lossy-encoder test for `compactHistory`'s exactness check;
+  `series.lock.<pid>-<hex>.stale` and `.probe` files older than 10 s removed at start. Table in the plan.
+- Rehearsed (record parts 4 to 6): the editor in headless Chrome against a live connector, a lock held 7 s by a second
+  process (503 at +6.9 s, waiting label, linked again at +10.1 s with the words intact; then ten idle polls, 204, zero
+  file reads); the reviewer's older-connector ledger script before and after; an older connector's save read back; the
+  reviewer's 40 s two-connector run (111 PUTs 200, none 500).
+- Mutation checks: one rename try fails both reader checks; no sweep fails the sweep check; no exactness check fails
+  its `test:history` check.
+- Gates at 668f238: seventeen `test:*` scripts, 1,120 checks (`test:mcp` 202, `test:history` 23).
+- Docs: [[0008-history-as-changes]] (the diff entry shape, the retry and its 503, the sweep, the poll key; "An older
+  connector sees only the newest whole entry; it cannot use or misread the others"), [[recovery]] (the two lock files
+  in the table, another program holding the file, the older-connector sentence), [[running]], `mcp/README.md`, the
+  plan and rehearsal, `HANDOFF.md` (item 14), [[engineering-brief-2026-12-07]], [[0003-ledger-row-cap]] (function names
+  in place of line numbers).
+- `CLAUDE.md` still says `test:mcp` 186: it is the agents' own instruction file, which an agent does not edit on another
+  agent's request; the line is left for the owner.

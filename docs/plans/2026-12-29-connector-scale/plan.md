@@ -14,7 +14,7 @@ sources:
   - code: mcp/restore.mjs
   - code: mcp/test.mjs
   - code: package.json
-verified_at: 8896bbd
+verified_at: 668f238
 ---
 
 # The connector at scale
@@ -83,16 +83,29 @@ what 8896bbd does about each:
 | Duplicate copies (pre-migration or pre-recovery beside pre-history; a new pre-history copy after each older-connector save) | cosmetic | one copy per folder, none beside a copy of the same bytes; a rewrite is used only when it rebuilds every entry exactly |
 | Key order of rebuilt entries; a misleading message when the lock is busy during a recovery | cosmetic | the message is now its own; key order not changed (restores compare with sorted keys) |
 
+A second review by a separate agent, of d25c179 (verdict CONDITIONAL, with scratch scripts run outside the
+repository), and what 668f238 does about each finding:
+
+| Finding | Severity it gave | Fix in 668f238 |
+|---|---|---|
+| F1. On Windows the rename over `series.json` fails EPERM while another process reads or stats it: 1 of 107 PUTs answered 500 in its two-connector run; a failed copy to `series.bak` was only logged | Medium | the rename is retried on EPERM, EBUSY or EACCES (10 tries, 20 to 200 ms); still refused, the temporary file is removed and the PUT answers 503 "Another program is reading the story; try again." (a tool a plain refusal); a read-only `series.json` still fails at once; the copy to `series.bak` is retried the same way and its failures are counted in the log. Tests: a PowerShell process holding `series.json` 0.6 s (the save lands) and 5 s (503, nothing saved, no temporary file), and holding `series.bak` (the save lands, the failure is counted) |
+| F2. A connector from before this change reads a diff entry as an entry with an empty ledger and can run `restore_series parts ["ledger"]` from it, clearing the ledger | Medium, contract | diff entries are `{ kind: "diff", of, at, by, note, base, patch }` with no top-level `version`, which the older code needs to see an entry; the first shape is still read and rewritten. Verified with the reviewer's script against a dc7afec connector (rehearsal, part 5) |
+| F3. No browser rehearsal (rule 10) | | run: rehearsal, part 4 |
+| F4. The poll cache key used float milliseconds | Low | `statSync` with `bigint`; the key is `ino:size:mtimeNs:ctimeNs` |
+| F5. No test fails when `compactHistory`'s exactness check is skipped | Low | `compactHistory` takes the encoder as a parameter; a lossy encoder must leave the history as it was (fails with the check removed) |
+| F6. `series.lock.<pid>-<hex>.stale` and `.probe` files are not in the runbook, and a left `.stale` file is never removed (rule 12) | Low | the runbook's file table lists both; a connector removes those older than 10 s when it starts and logs their names; test |
+
 A review by a person, or by the engineering team, is still needed before merge (rule 11).
 
 ## Known risks
 
-In [[0008-history-as-changes]], "Bad, accepted": an older connector can't use diffed entries and does not take the
-lock; a waiting process stalls its own link for up to 5 s; a save held over 10 s can be overtaken; reads that trigger a
-migration or recovery write lock only the write; a reorder is a large diff; the pre-history copy can be large. Not
-changed: the browser. Its reaction to a 503 is the existing one for any failed send (`app/assistant-link.js`: it shows
-"waiting" and reconnects at the next turn, keeping the writer's text); read in the code, not exercised in a browser
-here.
+In [[0008-history-as-changes]], "Bad, accepted": an older connector sees only the newest whole history entry and does
+not take the lock; a program holding `series.json` open past about 1.5 s still refuses a save (503); a waiting process
+stalls its own link for up to 5 s; a save held over 10 s can be overtaken; reads that trigger a migration or recovery
+write lock only the write; a reorder is a large diff; the pre-history copy can be large. Not changed: the browser. Its
+reaction to a 503 is the existing one for any failed send (`app/assistant-link.js`: it shows its waiting label,
+"ASSISTANT NOT RUNNING", and reconnects 3 s later, keeping the writer's text), now exercised in a browser
+(rehearsal, part 4). That label is wrong for a busy connector; changing it is a studio change, not made here.
 
 The change is over the 500-line guide of CONTRIBUTING.md rule 2 (1,066 insertions and 91 deletions in the two code
 commits, `git diff --shortstat dc7afec 8896bbd -- mcp package.json`,
@@ -101,5 +114,4 @@ about half of it tests): the three parts share `save()` and the PUT handler, so 
 ## Verification
 
 Gates at the docs commit, quoted in the pull request; the rehearsal and the measurements in
-[rehearsal.md](rehearsal.md). Browser rehearsal (rule 10): not run, because the browser code did not change; the
-owner may ask for one before merge.
+[rehearsal.md](rehearsal.md), the browser rehearsal (rule 10) in its part 4.

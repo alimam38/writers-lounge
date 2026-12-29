@@ -1,5 +1,5 @@
 ---
-title: Connector scale rehearsal (live connector over HTTP and MCP, two processes)
+title: Connector scale rehearsal (live connector over HTTP and MCP, two processes, an older connector, the browser)
 type: operation
 created: 2026-12-29
 updated: 2026-12-29
@@ -8,7 +8,7 @@ sources:
   - code: mcp/history.mjs
   - code: mcp/file-lock.mjs
   - code: mcp/restore.mjs
-verified_at: 8896bbd
+verified_at: 668f238
 ---
 
 # Connector scale rehearsal (2026-12-29, America/New_York)
@@ -184,7 +184,137 @@ failed in each of three runs, for example:
 FAIL  scale: two processes interleaving 36 writes (tool appends on one, link PUTs on both) lose none: [...]  -> {"successes":26,"rose":21,"distinct":21,"missing":["Append 1.","Append 2.","Append 6.","Append 7.","Append 8.","Append 9.","Append 10."], [...]
 ```
 
+## After the second review (668f238)
+
+Run on 2026-12-29 at about 02:56 EST (07:56 UTC), Windows 11, Node v24.22.1, on the worktree at 668f238 (the code
+files byte for byte as committed). The scripts live outside the repository, in
+`C:\Users\alima\AppData\Local\Temp\wl-scale-fix\`: `browser-rehearsal.mjs` (new), and `oldledger.mjs`,
+`tworeal.mjs` and `lib.mjs` copied from the second reviewer's scratch folder with their paths changed. Every
+connector ran with `STORYLINE_DATA` a temp folder and `STORYLINE_PORT` a free port chosen at run time (never 4723);
+the owner's `~/.storyline` and port 4723 were not touched. "Older connector" is a detached worktree at `main` dc7afec
+made for this (`git worktree add --detach <Temp>\wl-scale-fix\old dc7afec`) and removed afterwards.
+
+### 4. The browser: the editor linked, typing, a lock held 7 s by a second process, idle polls
+
+`npm run build`, then `node browser-rehearsal.mjs C:/Users/alima/Code/wl-scale` (exit 0). It serves `out/` on a
+loopback port, starts the connector with `STORYLINE_TRACE=1` (each read of `series.json` is logged), seeds the
+browser's storage (one episode, a storyboard, the link on, `storyline-link-url` pointing at the connector's port) and
+opens the editor in headless Chrome (playwright-core). The second process is a Node process on the same data folder
+that takes the connector's own lock (`createLock` from `mcp/file-lock.mjs`, the code every connector process uses)
+and holds it 7 s; it is not a full connector, because a connector holds the lock only for the milliseconds a save
+takes. The lines that say "link state at +... s" and "editor ... /series" were collected while the script watched
+and printed after the hold, so their own time column is the print time; the "+... s" is from the moment the lock was
+taken. "link state" is the editor's link label (`.link-state`): `ASSISTANT NOT RUNNING` is its waiting state.
+
+```
+worktree=C:/Users/alima/Code/wl-scale
+STORYLINE_DATA=C:\Users\alima\AppData\Local\Temp\wl-scale-browser-BePtT2
+connector link http://127.0.0.1:63771/series; site http://127.0.0.1:63770 (out/)
+  1.5 s > open /create/episode/?n=1 with the link on
+  3.5 s   link state: ASSISTANT LINKED
+  3.5 s   connector: version 1, ep-a "Mara waited on the pier."
+  3.5 s > type " The tide came in." at the end of the text
+  5.5 s   connector saved it: version 2, ep-a "Mara waited on the pier. The tide came in."; file version 2
+  5.5 s > second process (pid 67604) holds C:\Users\alima\AppData\Local\Temp\wl-scale-browser-BePtT2\series.lock for 7 s: 67604 2026-12-29T07:56:32.372Z 223dd9fe83f4
+  5.5 s > type " Typed while the lock was held." while it is held
+ 15.6 s   link state at +1.0 s after the hold began: ASSISTANT LINKED
+ 15.6 s   link state at +6.9 s after the hold began: ASSISTANT NOT RUNNING
+ 15.6 s   link state at +10.1 s after the hold began: ASSISTANT LINKED
+ 15.6 s   editor PUT /series -> 503 at +6.9 s
+ 15.6 s   editor GET /series -> 200 at +9.9 s
+ 15.6 s   editor PUT /series -> 200 at +9.9 s
+ 15.6 s   holder released at +7.0 s
+ 15.6 s   after: editor text "Mara waited on the pier. The tide came in. Typed while the lock was held."
+ 15.6 s   after: connector version 3, ep-a "Mara waited on the pier. The tide came in. Typed while the lock was held."; recovered with the text intact: yes, at +10.1 s
+ 15.6 s   Notes in this browser: ""
+ 15.6 s > leave the editor idle and watch its polls
+ 26.7 s   10 polls: GET /series?since=3&hash=c1b0d2cf -> 204; statuses [204,204,204,204,204,204,204,204,204,204]
+ 26.7 s   connector reads of series.json during them (STORYLINE_TRACE): 0
+ 26.7 s   files in the data folder: series.bak, series.json, snapshots; lock or temporary files left: 0
+connector log (lines without trace):
+  [storyline] Editor link on http://127.0.0.1:63771/series; series file C:\Users\alima\AppData\Local\Temp\wl-scale-browser-BePtT2\series.json
+  [storyline] a save from the editor waited more than 5 s for another connector process and was refused (503)
+removed C:\Users\alima\AppData\Local\Temp\wl-scale-browser-BePtT2
+RESULT: pass
+```
+
+What it shows: the editor links and its typing is saved (version 2). With the lock held, the editor's save waits 5 s
+in the connector and gets the 503 (+6.9 s; the editor sent it about 1.9 s after the hold began, once the writer
+paused); the editor shows its waiting state, reconnects 3 s later (+9.9 s: GET 200, then its PUT 200) and is linked
+again at +10.1 s, with the words typed during the hold on the connector (version 3) and in the editor, and nothing in
+Notes. Then ten polls with nothing new answer 204 and the connector reads `series.json` 0 times for them. No lock,
+`.stale`, `.probe` or temporary file is left. The waiting label reads "ASSISTANT NOT RUNNING" although the connector
+is running and busy: that is the studio's existing label for any failed check, not changed here.
+
+### 5. An older connector (dc7afec) on a file this branch saved: the ledger restore from a diff point
+
+`node oldledger.mjs` (the second reviewer's script): this branch's connector sets a ledger of one state row and one
+thread and saves three times; then the dc7afec connector lists the restore points and restores `parts ["ledger"]`
+from the first diff point (dry run, then RESTORE); then this branch's connector lists the points again.
+
+Before, at d25c179 (diff entries kept `version` at the top):
+
+```
+ledger PUT 200 {"version":1,"hash":"9540ffb6"}
+history kinds w3 d2 d1 d0 ledger now rows 1
+old lists [["history:3",true,["text","title","board","bible","plan","episodes","ledger"],null],["history:2",false,["ledger"],null],["history:1",false,["ledger"],null],["history:0",false,["ledger"],null]]
+old dry lines ["Episode 1: 2 words now, 2 after the restore (no change).","Title: \"Untitled Episode\" now, \"Untitled Episode\" after.","Story bible entries: 0 now, 0 after.","Plan scenes: 0 now, 0 after.","Episodes: 1 now, 1 after; 2 words in all now, 2 after.","Ledger: 1 state row and 1 thread now, none after.","Replaced: ledger.","Not touched: text, title, board, bible, plan, episodes.","The version goes from 4 to 5."]
+old real true ledger rows after null version 4 -> 5
+new lists [["history:4",true,["text","title","board","bible","plan","episodes","ledger"]],["history:3",true,["text","title","board","bible","plan","episodes","ledger"]],["history:2",true,["text","title","board","bible","plan","episodes","ledger"]],["history:1",true,["text","title","board","bible","plan","episodes","ledger"]],["history:0",true,["text","title","board","bible","plan","episodes","ledger"]]]
+```
+
+After, at 668f238 (diff entries are `{ kind: "diff", of, ... }` with no top-level `version`):
+
+```
+ledger PUT 200 {"version":1,"hash":"9540ffb6"}
+history kinds w3 d2 d1 d0 ledger now rows 1
+old lists [["history:3",true,["text","title","board","bible","plan","episodes","ledger"],null]]
+old dry lines {"content":[{"type":"text","text":"The history has no version 2 (it holds 3). Call list_restore_points. Nothing was restored."}],"isError":true}
+old real "The history has no version 2 (it holds 3). Call list_restore_points. Nothing was restored." ledger rows after 1 version 4 -> 4
+new lists [["history:3",true,["text","title","board","bible","plan","episodes","ledger"]],["history:2",true,["text","title","board","bible","plan","episodes","ledger"]],["history:1",true,["text","title","board","bible","plan","episodes","ledger"]],["history:0",true,["text","title","board","bible","plan","episodes","ledger"]]]
+```
+
+Before, the older connector listed `history:2` to `history:0` with only a `ledger` part (an empty one) and its RESTORE
+cleared the ledger (1 row to null). After, it lists only `history:3`, the newest entry (kept whole), refuses
+`history:2` with "The history has no version 2 (it holds 3)." in the dry run and the real restore, and the ledger keeps
+its row; the version does not move (4 to 4). This branch's connector still lists every point as usable.
+
+Then the other direction, `node interop.mjs` (new): four saves by this branch's connector, one `write_episode` by the
+older connector, then this branch's connector lists the points, saves once and lists them again. `wN` is a whole
+entry of version N, `dN` a diff entry of version N.
+
+```
+old write 5
+after old save: w4 w3 d2 d1 d0
+new lists [["history:4",true,41],["history:3",true,41],["history:2",true,41],["history:1",true,41],["history:0",true,0]]
+after new save: w5 d4 d3 d2 d1 d0
+new lists [["history:5",true],["history:4",true],["history:3",true],["history:2",true],["history:1",true],["history:0",true]]
+```
+
+The older connector's save puts a whole entry in front (`w4 w3 d2 ...`); this branch reads every point, and its next
+save rewrites the second whole entry as a diff (`w5 d4 d3 ...`), every point still usable.
+
+### 6. Two connectors on a 100,000-word series for 40 s (the second review's script)
+
+`node tworeal.mjs 40`: 60 episodes of 1,650 words; through connector A the editor polls and saves (a PUT every 300 ms,
+following the version it is told on a 409); through connector B the co-writer reads (`get_series`) and appends
+(`write_episode`). The second review's run of the same script at d25c179 had 1 of 107 PUTs answer 500 (EPERM on the
+rename).
+
+```
+seed 200 file bytes 821232
+{"put200":111,"put409":8,"put503":0,"put500":0,"putOther":0,"get200":87,"get204":32,"getErr":0,"readOk":602,"readErr":0,"appendOk":95,"appendErr":0}
+missing appends 0 final version 207 file bytes 1661869
+errors (first 6): []
+A stderr tail: 
+B stderr tail: 
+```
+
+No PUT answered 500 or 503, and every append that answered success is in the file.
+
 ## Not rehearsed
 
-The browser: its code did not change. A 503 reaches it as any failed send does (`app/assistant-link.js`, `loop()`:
-"waiting", then a reconnect that keeps the writer's text); read in the code, not exercised.
+A program holding `series.json` open long enough for a 503 ("Another program is reading the story; try again.") with
+the editor watching: `test:mcp` holds the file from a PowerShell process and checks the PUT, the tool and the file, and
+the editor handles that 503 the same way as the one in part 4 (`app/assistant-link.js`, `loop()`), which part 4
+exercised.

@@ -133,11 +133,12 @@ suites, 1,184 checks. `engines` asks for Node `>=22.13`. See [[running]], sectio
 
 On branch `fix/editor-safety` (rebased onto `main` at 09b59f2): the editor's Publish checks its save, Back, Previous, Next and the episode menu are guarded, the Fix on a span is Unicode-aware, and "New series" is "Replace storyboard" (`app/lib/gate.mjs`, `app/create/episode/page.jsx`, `app/create/dashboard/page.jsx`, `app/store.js`; plan `docs/plans/2026-12-29-editor-safety/plan.md`). `test:gate` 93 (was 64), `test:store` 70 (was 68); eighteen suites, 1,215 checks.
 
-Then, on branch `feat/connector-scale` (code at 27d257b and its review fixes 8896bbd, on `main` at dc7afec, not yet merged): recommendation 6 below,
+Then, on branch `feat/connector-scale` (code at 27d257b and its review fixes 8896bbd and 668f238, on `main` at dc7afec, not yet merged): recommendation 6 below,
 the history stored as changes, with a write lock shared by every connector process, a poll cache on `GET /series` and a
 413 that keeps the connection ([[0008-history-as-changes]]; plan `docs/plans/2026-12-29-connector-scale/plan.md`). On
 a 60-episode, 100,000-word series with a full ledger and 20 history entries, `series.json` is 1,882,943 bytes instead
-of 19,816,111 (measured). `test:mcp` 198, and a seventeenth suite, `test:history` (20); seventeen suites, 1,113 checks.
+of 19,816,111 (measured). `test:mcp` 202 (on Windows), and a seventeenth suite, `test:history` (23); seventeen suites,
+1,120 checks.
 
 ## 7 December snapshot (state at 50dfd6c)
 
