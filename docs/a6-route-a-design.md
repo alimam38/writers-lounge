@@ -10,7 +10,7 @@ sources:
   - code: app/feedback.jsx
   - code: app/lib/review.mjs
   - code: app/voice.css
-verified_at: a81bc63
+verified_at: ec97a1f
 ---
 
 # A6 — Route A real-AI layer: build design

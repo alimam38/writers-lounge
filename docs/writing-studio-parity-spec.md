@@ -15,7 +15,7 @@ sources:
   - code: mcp/README.md
   - code: next.config.mjs
   - code: package.json
-verified_at: a81bc63
+verified_at: ec97a1f
 ---
 
 # Writer's Lounge — Build Spec: Writing-Studio Parity + Punch List

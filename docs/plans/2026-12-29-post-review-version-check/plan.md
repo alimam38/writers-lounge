@@ -11,7 +11,7 @@ sources:
   - code: mcp/test.mjs
   - code: app/lib/gate.test.mjs
   - raw: docs/handoffs/ChatGPT/Handoff - Writers-lounge-gemini-review 12.28.26.md (finding 1, in the owner's main tree, not committed)
-verified_at: a81bc63
+verified_at: ec97a1f
 ---
 
 # post_review names the version the reviewer read
