@@ -117,10 +117,15 @@ export default function Dashboard() {
 
       <div className="scroller">
         <div className="dash-col">
+          {/* The studio keeps one series per browser: a new idea replaces the storyboard only (the chat keeps the old one
+              as the previous storyboard), and the episodes, the bible, the ledger and the brief stay (owner decision E3,
+              docs/plans/2026-12-29-editor-safety/plan.md). So the action says that, and shows only once there is a
+              storyboard to replace; before that the empty card's "Start your first series" is the way in. */}
           <div className="dash-head">
             <h1>Your series</h1>
-            <a className="dash-pill" href="/create/"><Plus /> New series</a>
+            {series && <a className="dash-pill" href="/create/" aria-describedby="replace-note"><Plus /> Replace storyboard</a>}
           </div>
+          {series && <p id="replace-note" className="dash-note">Starts a new storyboard. Your episodes, story bible, STATE ledger and contest brief stay.</p>}
 
           {series ? (
             <div className="dash-series">
