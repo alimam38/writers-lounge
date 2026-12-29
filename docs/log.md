@@ -691,3 +691,12 @@ Append-only. Newest entries at the bottom.
   repeated copy into Notes, and a dated note. `mcp/README.md`: the migration id is a hash of the file's text, so a file
   edited before it is migrated gets a new id. Rehearsal record: `docs/plans/2026-12-29-two-tab-merge/rehearsal.md`,
   "Fix pass after the review".
+- Rebased onto `main` at b182b6f (PRs #28 to #34). Kept both sides: `updateSeriesDoc` returns `main`'s `reason` and
+  this branch's `beforeWrite` and `conflicts` (a refused copy into Notes is `reason: "refused"`); the editor keeps
+  `main`'s `saveEpisodeResult` for Publish and this branch's `saveField` for text, title and plan (`saveEpisode`, now
+  unused, removed for `lint:js`); `test:series` keeps both new blocks. Docs: `main`'s counts, stamps and line cites
+  kept, then this branch's added. Gates after the rebase: `npm ci`; `lint:js` exit 0; nineteen suites, 1,349 checks,
+  0 failed; build exit 0; docs-lint ok, no stale pages.
+- The review's R2 probe (a title typed in one tab while the other saves that episode's text) fails on this branch
+  before and after the fix and after the rebase, 4 to 5 rounds of 6: the storage lag, recorded in 0006 and the plan's
+  known risks, not fixed here.

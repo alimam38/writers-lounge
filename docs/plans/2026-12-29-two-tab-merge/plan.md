@@ -50,6 +50,10 @@ were not edited here (see the report).
   text save lands) undid one of the two changes in 2 of 30 rounds: either the added episode is gone from the list
   (the other tab's text stored, its screen showing the older copy until reload), or, seen once, the text save goes
   back to its earlier text in storage and on screen, which loses that save's words.
+- A title typed in one tab while the other tab saves that episode's text (the title saves on every key, and each text
+  save writes the whole document as it read it): the review's R2 probe lost a title character in 4 to 5 of 6 rounds,
+  and in 1 or 2 rounds one text save's words, on this branch before and after the review fix and after the rebase
+  (`rehearsal.md`). Needs both tabs typing in one episode at once.
 - A copy into Notes can repeat when a save is retried after the browser refused the episodes and something was added
   to Notes in between (otherwise the retry sees Notes end with the text and skips it).
 - The last save wins; the losing tab's text is in Notes, to be moved back by hand.
@@ -102,5 +106,10 @@ and the same shape in the title save now check `pendingSave`; `takeTitle` and `c
 75 to 76). Mutations on a copy, each reverted: `copyBeforeWrite` answering true without the copy fails 3 checks in
 `test:series` and 3 in `test:store`; `takeTitle` always taking the other title, 3; `pendingSave` never stale, 3; the
 skip of a text Notes already end with turned off, 2 and 1. The review's r4 probe went from whole in 0 of 6 rounds at
-0 ms to 6 of 6 (`rehearsal.md`, "Fix pass after the review"). The final gate output is in the PR. No live connector rehearsal: the connector change
+0 ms to 6 of 6 (`rehearsal.md`, "Fix pass after the review").
+
+After the rebase onto `main` at b182b6f (2026-12-29, Windows, Node v24.22.1): `npm ci`; `npm run lint:js` exit 0;
+nineteen `test:*` suites, 1,349 checks, 0 failed (`test:mcp` 218, `test:series` 151, `test:store` 78, the others as
+on `main`); `npm run build` exit 0; docs-lint ok with no stale pages. The r4 and passive probes repeated on the
+rebased build with the same results (`rehearsal.md`). No live connector rehearsal: the connector change
 is the migration id alone, exercised against a running connector by the denied-folder check in `test:mcp`.

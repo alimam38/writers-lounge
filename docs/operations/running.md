@@ -38,7 +38,7 @@ sources:
   - code: scripts/stylometric_distance.py
   - code: styles/gold/function_words.txt
   - code: app/lib/doc-merge.mjs
-verified_at: e8ce319
+verified_at: 90c1161
 ---
 
 # Running Storyline
@@ -289,7 +289,7 @@ assistant's).
 ## 2. The MCP connector
 
 One file, no dependencies: `mcp/storyline-mcp.mjs` (with `mcp/series-file.mjs` and `mcp/restore.mjs` beside it). A
-normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1274-1279`): MCP over stdio *and* the studio's
+normal launch starts **two things at once** (`mcp/storyline-mcp.mjs:1276-1281`): MCP over stdio *and* the studio's
 editor link on `127.0.0.1:4723`.
 
 - **MCP over stdio**: how an attached Claude (Claude Code or Desktop) calls the fifteen
@@ -393,7 +393,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
   is refused with nothing written: "The series changed since you read it (version 1 to 2). The current text is
   included; read it, then post with base_version 2." (`code` 409 in the answer, with the episode's current `text` and
   `title`); a post without it, with one that is not a whole number, or with one above the largest safe integer, is
-  refused with `code` 400 and a sentence naming `base_version` (no version number in it) (`checkReviewVersion`, `mcp/storyline-mcp.mjs:657-673`). The check is
+  refused with `code` 400 and a sentence naming `base_version` (no version number in it) (`checkReviewVersion`, `mcp/storyline-mcp.mjs:659-675`). The check is
   series-wide: a bible save or another post also asks for a fresh read. The studio's own staleness check (the
   fingerprint against the review's stamp, `app/lib/gate.mjs`) is unchanged.
 - **The link's PUT** takes `{ base_version, episodes: [{ id, title, text, plan }], order?, rekey?, remove?, bible,
@@ -421,7 +421,7 @@ the browser. Rules in `mcp/series-file.mjs`; design in `docs/plans/2026-12-07-mu
 > ⚠️ If `STORYLINE_PORT` (default 4723) is already in use, the connector logs
 > "Port … is in use, so the editor link is off in this copy" and **the studio will not
 > link**, though the attached Claude's stdio tools still work
-> (`mcp/storyline-mcp.mjs:1267`). If the studio won't link, check that port first.
+> (`mcp/storyline-mcp.mjs:1269`). If the studio won't link, check that port first.
 
 > ⚠️ The registration path is absolute and Windows-specific. **If the repo folder moves,
 > update the path** in the `claude mcp add` command / Desktop config, or the client will
@@ -478,10 +478,10 @@ Flags (`app/lib/eval/capture.mjs`): `--model <name>`, `--dry-run`, `--out <path>
 Run from the repo root before calling a change done:
 
 ```bash
-npm run test:mcp      # XXXMCP checks on Windows (quoted from the 2026-12-29 run on fix/two-tab-document-merge rebased onto main at b182b6f; one SKIP with no network is possible; elsewhere three checks are one SKIP)
+npm run test:mcp      # 218 checks on Windows (quoted from the 2026-12-29 run on fix/two-tab-document-merge rebased onto main at b182b6f; one SKIP with no network is possible; elsewhere three checks are one SKIP)
 npm run test:history  # 23 checks on the history as changes: diff and apply round trips, the rewrite of a whole history, damaged diffs, the diff entry shape
-npm run test:series   # XXXSERIES checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too), the publish-time count and the two-tab merge
-npm run test:store    # XXXSTORE checks on the browser storage registry, the episodes saves and Notes
+npm run test:series   # 151 checks on the episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too), the publish-time count and the two-tab merge
+npm run test:store    # 78 checks on the browser storage registry, the episodes saves and Notes
 npm run test:backup   # 60 checks on backup files and restore
 npm run test:gate     # 93 checks on the publish-gate rules
 npm run test:map      # 58 checks on the series map rules

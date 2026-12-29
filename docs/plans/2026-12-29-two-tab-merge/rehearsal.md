@@ -168,3 +168,69 @@ Reading: the Medium is closed (whole in 14 of 14 r4 rounds, no write from a pass
 the same instant, is unchanged at 2 of 5: that is the storage lag decision record 0006 records, not this save. The
 review's R1 probe (tab A adds an episode while tab B's text save lands) undid something in 2 of 30 rounds, and a copy
 recording tab B's screen in 4 of 42; 0006 (Consequences, "Not airtight") describes both outcomes.
+
+### After the rebase onto `main` at b182b6f
+
+The same probes on the rebased build (totals verbatim):
+
+```text
+[rebased] alternate, key delay 0 ms: whole in 6 of 6
+[rebased] alternate, key delay 40 ms: whole in 4 of 4
+[rebased] alternate, key delay 90 ms: whole in 4 of 4
+[rebased] notes, A alone (no tab B), delay 0: whole in 3 of 3
+[rebased] notes, tab B passive, delay 0: whole in 5 of 5
+[rebased] notes, tab B passive, delay 90 ms: whole in 4 of 4
+[rebased] title, tab B passive on the same episode, delay 0: whole in 5 of 5
+[rebased] title, tab B passive on the same episode, delay 90 ms: whole in 4 of 4
+```
+
+Every passive round printed "tab B wrote 0". The review's whole script (`review-tabs.mjs`) on the rebased build
+passed R1, R3, R4 and R6a to R6d and failed R2 (a title typed slowly in tab A while tab B saves that episode's text
+four times). R2 was then run six times on each of three builds, the two before the rebase from `git archive` copies
+built outside the repository: it fails at the same rate on all three, so it is the storage lag decision record 0006
+describes (Consequences, "A title typed in one tab ..."), not the guard and not the rebase. Verbatim:
+
+```text
+d7791b5 (before the review fix):
+[review] R2 tab A title input "One renamed slowly in tab A" | tab B title "One renamed slowly in tab A" | stored title "One renamed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renaed slowly in tab A" | tab B title "One renaed slowly in tab A" | stored title "One renaed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renaed slwly in tab A" | tab B title "One renaed slwly in tab A" | stored title "One renaed slwly in tab A"
+[review] R2 stored text "Seed one. b1 b3 b4" | tab A text "Seed one. b1 b3 b4" | stored Notes "Episode 1 title saved in another tab, replaced by this tab's: One renaed slo"
+[review] R2 tab A title input "One renamed slowly in tab " | tab B title "One renamed slowly in tab A" | stored title "One renamed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renamed slowly in tab A" | tab B title "One renamed slowly in tab A" | stored title "One renamed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renaed slowly in tab A" | tab B title "One renaed slowly in tab A" | stored title "One renaed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+0162df2 (the review fix, before the rebase):
+[review] R2 tab A title input "One renamed slowly in tab A" | tab B title "One renamed slowly in tab A" | stored title "One renamed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renamed slowly in tab A" | tab B title "One renamed slowly in tab A" | stored title "One renamed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renaed slowly in tab A" | tab B title "One renaed slowly in tab A" | stored title "One renaed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renamed slwly in tab A" | tab B title "One renamed slwly in tab A" | stored title "One renamed slwly in tab A"
+[review] R2 stored text "Seed one. b1 b3 b4" | tab A text "Seed one. b1 b3 b4" | stored Notes "Episode 1 title saved in another tab, replaced by this tab's: One renamed slo"
+[review] R2 tab A title input "One renaed slowly i tab A" | tab B title "One renaed slowly i tab A" | stored title "One renaed slowly i tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renaed slowly in tab A" | tab B title "One renaed slowly in tab A" | stored title "One renaed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+after the rebase onto main at b182b6f:
+[review] R2 tab A title input "One renamed slowly i tab A" | tab B title "One renamed slowly i tab A" | stored title "One renamed slowly i tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renamed slowly in tab A" | tab B title "One renamed slowly in tab A" | stored title "One renamed slowly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renamed slwly in tab A" | tab B title "One renamed slwly in tab A" | stored title "One renamed slwly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes "Episode 1 title saved in another tab, replaced by this tab's: One renamed slo"
+[review] R2 tab A title input "One renaed slwly in tab " | tab B title "One renaed slwly in tab A" | stored title "One renaed slwly in tab A"
+[review] R2 stored text "Seed one. b1 b3" | tab A text "Seed one. b1 b3 b4" | stored Notes "Episode 1 title saved in another tab, replaced by this tab's: One renaed slo"
+[review] R2 tab A title input "One renaed slwly in tab A" | tab B title "One renaed slwly in tab A" | stored title "One renaed slwly in tab A"
+[review] R2 stored text "Seed one. b1 b2 b3 b4" | tab A text "Seed one. b1 b2 b3 b4" | stored Notes null
+[review] R2 tab A title input "One renamed slwly in tab A" | tab B title "One renamed slwly in tab A" | stored title "One renamed slwly in tab A"
+[review] R2 stored text "Seed one. b1 b3 b4" | tab A text "Seed one. b1 b3 b4" | stored Notes "Episode 1 title saved in another tab, replaced by this tab's: One renamed slo"
+```
+
+In R6c the link's copy into Notes and the tab merge no longer both copy the same text: " A-unsaved." is in Notes once
+(twice in the review's run on d7791b5).

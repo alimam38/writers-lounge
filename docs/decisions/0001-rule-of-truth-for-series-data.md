@@ -12,7 +12,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/lib/doc-merge.mjs
   - code: mcp/series-file.mjs
-verified_at: cc16c1e
+verified_at: 90c1161
 ---
 
 # 0001: The rule of truth for series data

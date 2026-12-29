@@ -9,7 +9,7 @@ sources:
   - code: app/create/episode/page.jsx
   - code: app/lib/series-doc.mjs
   - code: app/lib/store-core.mjs
-verified_at: 0162df2
+verified_at: 90c1161
 ---
 
 # 0006: Two tabs of one browser merge by episode and field, and Notes by appending
@@ -110,8 +110,17 @@ Bad, accepted:
     earlier text in storage, and B, which has nothing unsaved, takes that older copy in, so **the words of that one
     save are lost** from storage and from both screens, with no copy in Notes. A same-field save inside the moment
     likewise goes unnoticed, with no copy in Notes (the review's same-episode probe kept the loser in Notes in 4 of 6
-    rounds). The text save waits 900 ms after typing stops, so this needs another tab's save to land within a few
-    milliseconds of it.
+    rounds). The text save waits 900 ms after typing stops, so between two text saves this needs another tab's save
+    to land within the lag.
+  - **A title typed in one tab while the other tab saves that episode's text.** The title is saved on every key, and
+    each of the other tab's text saves writes the whole document as it read it, title included. In the review's
+    probe (tab A types a title, a key every 180 ms, while tab B saves four text changes 1.1 s apart) a text save
+    carried a title a key or two old in 4, 4 and 5 of 6 rounds on three builds (this branch before the review fix,
+    after it, and after the rebase onto `main` at b182b6f): tab A, with nothing unsaved at that instant, took the
+    older title in and lost a character of what it was typing ("One renaed slwly"). In 1 or 2 of the 6 rounds on each
+    build, one of tab B's text saves was also undone (stored "Seed one. b1 b3 b4", without " b2"), the other direction
+    of the same lag: a title save from tab A read the copy from before it. Those words are lost. It needs both tabs
+    typing in the same episode at once, which takes two people or a script.
   For Notes, which save on every keystroke, it was measured: with both tabs typing into Notes in the same instant,
   which no person can do, some characters of one tab were lost in some rounds, both tabs then showing the same Notes
   (rehearsal, probe 4). Notes typed in one tab and then the other, which is how a person uses two tabs, come through
@@ -137,7 +146,9 @@ Notes were taken in. It held the screen's older Notes and treated them as this t
 4 of 4 at 40 ms and at 90 ms). Decision 4 (`pendingSave`) is the fix: the save runs only for Notes the screen still
 shows, and the page sets what it shows together with the screen. After it: whole in 6 of 6 at 0 ms and 4 of 4 at
 40 and 90 ms, and a passive tab wrote nothing in 18 of 18 rounds (Notes and title). The title save had the same
-shape and takes the same rule. The tests are in `test:series` (the rule, a passive tab typed into from another tab,
+shape and takes the same rule. After the rebase onto `main` at b182b6f: whole in 6 of 6 at 0 ms and 4 of 4 at 40 and
+90 ms again, and no write from a watching tab. The guard does not cover the document's own lag (the title probe
+above fails at the same rate with and without it). The tests are in `test:series` (the rule, a passive tab typed into from another tab,
 the title rule and the copy before a write) and `test:store` (a retried save copies once).
 
 
