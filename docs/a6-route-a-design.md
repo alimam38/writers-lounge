@@ -2,7 +2,7 @@
 title: "A6 Route A real-AI layer: build design"
 type: history
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-12-29
 sources:
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
@@ -10,7 +10,7 @@ sources:
   - code: app/feedback.jsx
   - code: app/lib/review.mjs
   - code: app/voice.css
-verified_at: 924072c
+verified_at: a81bc63
 ---
 
 # A6 — Route A real-AI layer: build design
@@ -142,6 +142,8 @@ Batch 1.5 landed: `get_series` exposes `bible`+`aiReview`; `post_review` stamps 
 4. **Reject duplicate item `id`s within a tier** in `post_review` (clear message naming the tier + id). The page's human-status merge and the rail both key by id; duplicates corrupt both.
 
 **Known limitation, documented not fixed (governance-layer thread):** `reviewedHash` is the draft at *post* time, not the draft the co-writer *read*. It detects an edit made *after* the review posts, not one made *during* the review (before the post lands). The honest fix is an optional `expected_version` on `post_review` that fingerprints that version's text from `history`; it is deferred to the co-writer governance layer, where the skill will instruct the co-writer to pass what it read. Until then the studio's stale banner is a best-effort signal, not a guarantee.
+
+**Closed, 2026-12-29 (dated note; the text above stays as it was):** `post_review` now requires `base_version`, the version the co-writer read, and refuses any other version with nothing stored, so the stamp is always the text the co-writer read. It is required rather than optional, and a mismatch is refused rather than fingerprinted from `history` (the ChatGPT review of 2026-12-28 reproduced the gap). See [[co-writer-governance]] (note of 2026-12-29) and `docs/plans/2026-12-29-post-review-version-check/plan.md`.
 
 ## Addendum C — Batch 2a outcome, Batch 2b scope, deferrals (2026-11-10)
 

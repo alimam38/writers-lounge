@@ -5,7 +5,7 @@ created: 2026-12-29
 updated: 2026-12-29
 sources:
   - code: mcp/storyline-mcp.mjs
-verified_at: 365776e
+verified_at: a81bc63
 ---
 
 # post_review version check rehearsal (2026-12-29, America/New_York)
@@ -20,6 +20,8 @@ No browser rehearsal: this change touches no browser code, and the studio's stal
 (`test:gate` 64 passed).
 
 ## After: the branch fix/post-review-version-check
+
+Run on the working tree just before it was committed as a81bc63; the connector code is the same in that commit.
 
 Output as printed:
 

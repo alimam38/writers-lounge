@@ -11,7 +11,7 @@ sources:
   - code: mcp/test.mjs
   - code: app/lib/gate.test.mjs
   - raw: docs/handoffs/ChatGPT/Handoff - Writers-lounge-gemini-review 12.28.26.md (finding 1, in the owner's main tree, not committed)
-verified_at: 365776e
+verified_at: a81bc63
 ---
 
 # post_review names the version the reviewer read
@@ -64,6 +64,8 @@ Reproduced again here against `origin/main` (rehearsal.md, "Before").
 | `docs/co-writer-governance.md` | Dated note, 2026-12-29 |
 | `HANDOFF.md` | Connector paragraph, `test:mcp` 191 / 190 |
 | `docs/log.md` | Entry |
+| `docs/a6-route-a-design.md` | Dated closing note under its "Known limitation" paragraph, which predicted this gap |
+| The 13 pages docs-lint marked stale by the fix commit a81bc63 | Read for claims the change touches; `verified_at` to a81bc63; line cites into the connector moved in [0003](../../decisions/0003-ledger-row-cap.md) (`:608`), the engineering brief (`:1011`, `:1031`) and the 2026-12-07 handoff (`:1033`) |
 
 ## Risks
 

@@ -374,5 +374,9 @@ Append-only. Newest entries at the bottom.
 - Docs: [[running]], [[co-writer-governance]] (a dated note), `mcp/README.md`, `HANDOFF.md`. Plan and live rehearsal:
   `docs/plans/2026-12-29-post-review-version-check/`. In [[running]] two line cites into the connector moved to the
   current lines (the launch, `:1099-1102`; the port-in-use log, `:1092`).
+- docs-sync after the fix commit a81bc63: the 13 pages it made stale were read for claims the change touches and
+  moved to `verified_at` a81bc63; line cites into the connector moved in [[0003-ledger-row-cap]] (`:608`),
+  [[engineering-brief-2026-12-07]] (`:1011`, `:1031`) and [[2026-12-07-update-handoff]] (`:1033`); [[a6-route-a-design]]
+  gets a dated note closing its "Known limitation" (the stamp was the draft at post time, not the draft read).
 - Open for the owner: `base_version` beside the other tools' `expected_version`; whether the 409 sentence should say
   "series" rather than "text" when only the bible changed; a per-episode review revision if refusals prove frequent.

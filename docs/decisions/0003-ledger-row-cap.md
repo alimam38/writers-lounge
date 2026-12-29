@@ -2,14 +2,14 @@
 title: "0003: The episode ledger has a row cap per episode and a stop for the series"
 type: decision
 created: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-29
 sources:
   - code: app/lib/packet.mjs
   - code: app/ledger.jsx
   - code: mcp/storyline-mcp.mjs
   - code: app/assistant-link.js
   - code: app/create/episode/page.jsx
-verified_at: 924072c
+verified_at: a81bc63
 ---
 
 # 0003: The episode ledger has a row cap per episode and a stop for the series
@@ -72,7 +72,7 @@ Bad, accepted:
   every text was at its maximum. Names have no length cap (`ledgerProblems` checks only that a name is non-empty
   text), so a ledger with long names is larger still.
 - **The restore-point size limit is in reach at the extremes (sized from synthetic JSON, not from a live file).** The
-  connector does not read a restore point larger than 20 MB (`MAX_POINT_BYTES`, `mcp/storyline-mcp.mjs:587`), so
+  connector does not read a restore point larger than 20 MB (`MAX_POINT_BYTES`, `mcp/storyline-mcp.mjs:608`), so
   `series.bak` or a snapshot of that size would be listed as unreadable. History entries also carry every episode.
   The same script with 74 episodes of 1,800 short words (about 4.6 bytes a word), no plans and no reviews, measured
   13,310,387 bytes (about 12.7 MB) over the current copy and 20 history entries, and 19,870,427 bytes (about 19 MB)
