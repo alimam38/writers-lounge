@@ -162,9 +162,9 @@ number is its place in the list (first is Episode 1); it is never stored, so reo
   again and replaces that one field of that one episode, so an edit made to another episode, or to another field of
   this one, in another tab is kept. When another tab saved the same field (text or title) since this tab last saved or
   showed it, this tab's save wins and the other tab's text or title is copied into Notes first ("Episode N text saved
-  in another tab, replaced by this tab's (time): ..."); if Notes can't take the copy, nothing is saved and the top bar
-  says NOT SAVED. Notes are shared by every tab: each save adds to what is stored instead of replacing it, and a tab
-  shows the Notes another tab saved. Rules: `app/lib/doc-merge.mjs` (`npm run test:series`),
+  in another tab, replaced by this tab's (time): ..."), unless Notes already end with it; if Notes can't take the copy,
+  nothing is saved and the top bar says NOT SAVED. Notes are shared by every tab: each save adds to what is stored
+  instead of replacing it, and a tab shows the Notes another tab saved. Rules: `app/lib/doc-merge.mjs` (`npm run test:series`),
   [[0006-two-tab-document-merge]].
 - **Publish and Clear** act on the open episode only. Each episode's published status, plan and review decisions are
   its own. Publish also stores the episode's words at that moment (`status.publishedWords`): the published totals

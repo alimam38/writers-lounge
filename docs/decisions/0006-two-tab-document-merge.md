@@ -9,7 +9,7 @@ sources:
   - code: app/create/episode/page.jsx
   - code: app/lib/series-doc.mjs
   - code: app/lib/store-core.mjs
-verified_at: 1f0d1d9
+verified_at: 0162df2
 ---
 
 # 0006: Two tabs of one browser merge by episode and field, and Notes by appending
@@ -53,8 +53,11 @@ event that arrives after it.
    tab saved the same field in between: **this tab's value wins, and the other tab's text or title is copied into
    Notes first** ("Episode N text saved in another tab, replaced by this tab's (time): ...", `conflictNote`), the way
    [[0001-rule-of-truth-for-series-data]] copies a differing text and title into Notes when the connector's copy wins.
-   The copy is written before the document (`beforeWrite` in `updateSeriesDoc`); when Notes can't take it, the save
-   is not made and the top bar says NOT SAVED, so the other tab's words are never dropped. Status, plan, beat, arc and
+   The copy is written before the document (`beforeWrite` in `updateSeriesDoc`, the rule in `copyBeforeWrite`); when
+   Notes can't take it, the save is not made and the top bar says NOT SAVED, so the other tab's words are never
+   dropped. A text or title the stored Notes already end with is not copied again: the link put the same text into
+   Notes ("Your text before ..."), or an earlier try of this same save copied it and then the browser refused the
+   episodes. Status, plan, beat, arc and
    review decisions have no base: the last save wins, with no copy.
 2. **Notes merge on write by appending, never by replacing.** A Notes save reads the stored Notes again and puts this
    tab's change together with them (`mergeNotes`, through `saveNotes` in `app/store.js`): what this tab added at the end
@@ -64,8 +67,14 @@ event that arrives after it.
    text before ...") are appended to the stored Notes in one write (`appendToNotes`).
 3. **The storage listener takes in what another tab saved**, for every field this tab has not edited since its last
    write: the open episode's text (the existing `shouldAdopt` rule in `app/lib/store-core.mjs`), its title (now the
-   same rule: a title being typed here stays, and its save then copies the other title into Notes) and Notes (read as
-   stored now rather than from the event, and shown as they are, or merged with what this tab is still saving).
+   same rule, `takeTitle`: a title being typed here, or one whose save the browser refused, stays, and its save then
+   copies the other title into Notes) and Notes (read as stored now rather than from the event, and shown as they are,
+   or merged with what this tab is still saving).
+4. **A Notes or title save runs only for what the screen still shows** (`pendingSave`). The editor saves Notes and
+   the title after each render; another tab's Notes or title can be taken in between a render and its save. That
+   save then belongs to a value the screen no longer shows, and does not run: the next save, for what the screen
+   shows now, does. The page keeps what it shows (`notesRef`, `titleRef`) in step with the screen itself, not from a
+   render, so the check sees the value that replaced it.
 
 ## Consequences
 
@@ -86,19 +95,51 @@ Bad, accepted:
   get both additions, one after the other, with no separator between them.
 - **Not airtight.** There is no lock (see Alternatives). Each save is a read and a write in one turn of the page, but a
   tab's view of storage can lag another tab's write by a moment. Two saves inside that moment both read the older
-  copy: the later one writes the whole value it read. For the document, an episode the other tab saved in that moment
-  goes back to its earlier text (on screen in that tab too, which takes in the older copy), and a same-field conflict
-  goes unnoticed, with no copy in Notes; the text save waits 900 ms after typing stops, so this needs two saves landing
-  in the same moment (not staged). For Notes, which save on every keystroke, it was measured: with both tabs typing
-  into Notes in the same instant, which no person can do, both tabs' Notes came through whole in 2 of 5 rounds, and
-  in the others some characters of one tab were lost, both tabs then showing the same Notes (rehearsal, probe 4).
-  Notes typed in one tab and then the other, which is how a person uses two tabs, came through whole. A Notes entry
-  the page adds by itself (a conflict copy, the link's copy into Notes in a linked background tab) is one write, and
-  is exposed only if it lands in the same moment as a keystroke in the other tab.
+  copy, and the later one writes the whole value it read, so the earlier one's change is undone. Measured for the
+  document with the review's probe (tab A adds an episode while tab B's text save lands, 0 to 1,200 ms after B's
+  last key; 2026-12-29, this branch): something was undone in 2 of 30 rounds over three runs, and in 4 of 42 rounds
+  of a copy that also records tab B's screen, run at 840 to 915 ms. Two ways were seen:
+  - **B's save read the copy from before A's change** (all 4 recorded with the screen, at 840 and 860 ms): the
+    episode A added is gone from the stored list, and an episode removed in the same moment would come back the same
+    way (not staged). B's text is stored, but B's screen took in A's older copy and shows B's text without the words it had just
+    saved (they are back on reload; if B types on first, its save sees the stored text as another tab's and copies it
+    into Notes, so the words are kept there: the merge rule, not staged). In A, the added episode is no longer there: a save into it is refused
+    (the episode is not in the series, so nothing is written and the top bar says NOT SAVED), and what A typed there
+    stays on A's screen only, to be copied out. No typed words are written over in this case.
+  - **A's change read the copy from before B's save** (once, at 850 ms): B's text save goes back to its
+    earlier text in storage, and B, which has nothing unsaved, takes that older copy in, so **the words of that one
+    save are lost** from storage and from both screens, with no copy in Notes. A same-field save inside the moment
+    likewise goes unnoticed, with no copy in Notes (the review's same-episode probe kept the loser in Notes in 4 of 6
+    rounds). The text save waits 900 ms after typing stops, so this needs another tab's save to land within a few
+    milliseconds of it.
+  For Notes, which save on every keystroke, it was measured: with both tabs typing into Notes in the same instant,
+  which no person can do, some characters of one tab were lost in some rounds, both tabs then showing the same Notes
+  (rehearsal, probe 4). Notes typed in one tab and then the other, which is how a person uses two tabs, come through
+  whole (the review's probe, keys at 0, 40 and 90 ms: 14 of 14 rounds; see the dated note below). A Notes entry the
+  page adds by itself (a conflict copy, the link's copy into Notes in a linked background tab) is one write, and is
+  exposed only if it lands in the same moment as a keystroke in the other tab.
+- **A copy into Notes can repeat.** A save whose copy into Notes was made but whose episodes write the browser then
+  refused (storage full) is tried again by the next save, which copies the other tab's text again unless Notes still
+  end with it (`copyBeforeWrite` skips it then). When something was added to Notes in between, the text is in Notes
+  twice: a repeat, never a loss. The link's copy into Notes and a tab conflict on the same text are skipped the same
+  way.
 - **Fields with no base go to the last save** with no copy: status, plan, beat, arc and the review decisions (these
   change by a click, not by typing). The series map and the link's writes into closed episodes carry no base either;
   the link's own rules (`app/lib/link-merge.mjs`) decide what reaches the document there.
 - Two linked tabs still share one link record (`storyline-link-sync`), as the Phase 2 plan's known risks say. Unchanged.
+
+### Dated note, 2026-12-29: the Notes save after another tab's Notes arrive (review fix)
+
+An independent review found that a Notes save the editor had queued for one render still ran after another tab's
+Notes were taken in. It held the screen's older Notes and treated them as this tab's own edit over the new base, so
+`mergeNotes` wrote them back, and the tab that was only watching wrote it: Notes typed in two tabs in turn, keys at
+0 ms, ended as "oe two three four five" in 6 of 6 rounds (the review's probe, this branch before the fix; whole in
+4 of 4 at 40 ms and at 90 ms). Decision 4 (`pendingSave`) is the fix: the save runs only for Notes the screen still
+shows, and the page sets what it shows together with the screen. After it: whole in 6 of 6 at 0 ms and 4 of 4 at
+40 and 90 ms, and a passive tab wrote nothing in 18 of 18 rounds (Notes and title). The title save had the same
+shape and takes the same rule. The tests are in `test:series` (the rule, a passive tab typed into from another tab,
+the title rule and the copy before a write) and `test:store` (a retried save copies once).
+
 
 ## Alternatives considered
 

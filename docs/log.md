@@ -674,3 +674,20 @@ Append-only. Newest entries at the bottom.
   the same instant comes through whole in 2 of 5 rounds here (0 of 5 on `main`): the no-lock race 0006 records.
 - Docs: [[running]] (Episodes, Save; test counts), `mcp/README.md`, [[README]] and `docs/index.md` (0006), `HANDOFF.md`
   (item 1, counts), the Phase 2 plan's two known risks (dated notes). Plan: `docs/plans/2026-12-29-two-tab-merge/plan.md`.
+
+## [2026-12-29] fix | two tabs: a queued Notes or title save for a value the screen no longer shows (review fix)
+
+- An independent review of `fix/two-tab-document-merge` (CONDITIONAL, one Medium): a Notes save queued for one render
+  still ran after another tab's Notes were taken in, and wrote the older Notes back ("oe two three four five" in 6 of
+  6 rounds of the review's probe at 0 ms; a tab that was only watching wrote 1 to 3 times a round). The save now runs
+  only for what the screen still shows (`pendingSave` in `app/lib/doc-merge.mjs`), and the page sets its Notes and
+  title refs with the screen, never from a render. The title save takes the same rule. After: 6 of 6 at 0 ms, and the
+  watching tab writes nothing.
+- The title rule from another tab (`takeTitle`) and the copy into Notes before a conflicting save (`copyBeforeWrite`)
+  moved from the page into `app/lib/doc-merge.mjs`, tested; the copy is skipped when Notes already end with that text
+  (the link's copy, or an earlier try of the same save that the browser then refused).
+- [[0006-two-tab-document-merge]]: decision 4 (the guard), the copy rule, "Not airtight" rewritten from the review's
+  document probe (an added episode can drop out of the list, and once a text save went back to its earlier text), a
+  repeated copy into Notes, and a dated note. `mcp/README.md`: the migration id is a hash of the file's text, so a file
+  edited before it is migrated gets a new id. Rehearsal record: `docs/plans/2026-12-29-two-tab-merge/rehearsal.md`,
+  "Fix pass after the review".

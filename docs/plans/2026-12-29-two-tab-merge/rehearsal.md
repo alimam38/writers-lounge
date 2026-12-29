@@ -98,3 +98,73 @@ Notes entries are the machine's local clock.
   the two tabs always end with the same Notes, whole in 2 of 5 rounds, and in the others some characters of one tab
   are lost. This is the residual risk recorded in decision record 0006 (Consequences, "Not airtight"), not a gate.
 - No page errors and no console errors in either run.
+
+## Fix pass after the review (2026-12-29)
+
+The review's probes, copied outside the repository to `C:\Users\alima\AppData\Local\Temp\wl-fix\` (`r4-probe.mjs`, `probe-passive.mjs`,
+`review-tabs.mjs`, the same playwright-core and Chrome as above), run against this worktree's build. "Before" is the
+branch at d7791b5; "after" is 0162df2 (the Notes and title guard, `pendingSave`). The r4 probe types "one ", "two ",
+"three ", "four ", "five" into Notes in two tabs in turn, 400 ms apart, each round in a fresh context.
+
+Before (d7791b5), the 0 ms rows verbatim and the three totals:
+
+```text
+[before] alternate, key delay 0 ms, round 1: LOST | stored "oe two three four five" | A "oe two three four five" | B "oe two three four five"
+[before] alternate, key delay 0 ms, round 2: LOST | stored "oe two three four five" | A "oe two three four five" | B "oe two three four five"
+[before] alternate, key delay 0 ms, round 3: LOST | stored "oe two three four five" | A "oe two three four five" | B "oe two three four five"
+[before] alternate, key delay 0 ms, round 4: LOST | stored "oe two three four five" | A "oe two three four five" | B "oe two three four five"
+[before] alternate, key delay 0 ms, round 5: LOST | stored "oe two three four five" | A "oe two three four five" | B "oe two three four five"
+[before] alternate, key delay 0 ms, round 6: LOST | stored "oe two three four five" | A "oe two three four five" | B "oe two three four five"
+[before] alternate, key delay 0 ms: whole in 0 of 6
+[before] alternate, key delay 40 ms: whole in 4 of 4
+[before] alternate, key delay 90 ms: whole in 4 of 4
+```
+
+After (0162df2), the 0 ms rows verbatim and the three totals:
+
+```text
+[after] alternate, key delay 0 ms, round 1: whole | stored "one two three four five" | A "one two three four five" | B "one two three four five"
+[after] alternate, key delay 0 ms, round 2: whole | stored "one two three four five" | A "one two three four five" | B "one two three four five"
+[after] alternate, key delay 0 ms, round 3: whole | stored "one two three four five" | A "one two three four five" | B "one two three four five"
+[after] alternate, key delay 0 ms, round 4: whole | stored "one two three four five" | A "one two three four five" | B "one two three four five"
+[after] alternate, key delay 0 ms, round 5: whole | stored "one two three four five" | A "one two three four five" | B "one two three four five"
+[after] alternate, key delay 0 ms, round 6: whole | stored "one two three four five" | A "one two three four five" | B "one two three four five"
+[after] alternate, key delay 0 ms: whole in 6 of 6
+[after] alternate, key delay 40 ms: whole in 4 of 4
+[after] alternate, key delay 90 ms: whole in 4 of 4
+```
+
+The passive probe after the fix (tab A types Notes or a title, tab B only watches; "tab B wrote" counts B's writes of
+Notes or the episodes). At d7791b5 tab B wrote older Notes back 1 to 3 times in each of the 5 rounds at 0 ms (for
+example `["oe tw"]`), with A's Notes still whole at the end in that probe. After, every round with a tab B printed "tab B wrote 0" (18 of
+18; the 0 ms Notes rows verbatim, then the totals):
+
+```text
+[fixed] notes, A alone (no tab B), delay 0: whole in 3 of 3
+[fixed] notes, tab B passive, delay 0 round 1: whole | stored "one two three four five six seven" | A shows "one two three four five six seven" | tab B wrote 0
+[fixed] notes, tab B passive, delay 0 round 2: whole | stored "one two three four five six seven" | A shows "one two three four five six seven" | tab B wrote 0
+[fixed] notes, tab B passive, delay 0 round 3: whole | stored "one two three four five six seven" | A shows "one two three four five six seven" | tab B wrote 0
+[fixed] notes, tab B passive, delay 0 round 4: whole | stored "one two three four five six seven" | A shows "one two three four five six seven" | tab B wrote 0
+[fixed] notes, tab B passive, delay 0 round 5: whole | stored "one two three four five six seven" | A shows "one two three four five six seven" | tab B wrote 0
+[fixed] notes, tab B passive, delay 0: whole in 5 of 5
+[fixed] notes, tab B passive, delay 90 ms: whole in 4 of 4
+[fixed] title, tab B passive on the same episode, delay 0: whole in 5 of 5
+[fixed] title, tab B passive on the same episode, delay 90 ms: whole in 4 of 4
+```
+
+The rehearsal above, run again on 0162df2 (scenarios 1 to 3 the gate, probe 4 the same-instant race):
+
+```text
+[fixed] PASS 1. two tabs on different episodes: both texts present after reloading both
+[fixed] PASS 2. two tabs on the same episode: the last save (tab B) wins in storage and in both tabs
+[fixed] PASS 2. the other tab's text (tab A) is in Notes, stored and shown in both tabs
+[fixed] PASS 3. Notes typed in two tabs, one after the other, both survive a reload of both
+[fixed] 4. probe: both tabs' Notes whole in 2 of 5 rounds
+[fixed] page errors and console errors: none
+[fixed] 4 passed, 0 failed
+```
+
+Reading: the Medium is closed (whole in 14 of 14 r4 rounds, no write from a passive tab). Probe 4, both tabs typing in
+the same instant, is unchanged at 2 of 5: that is the storage lag decision record 0006 records, not this save. The
+review's R1 probe (tab A adds an episode while tab B's text save lands) undid something in 2 of 30 rounds, and a copy
+recording tab B's screen in 4 of 42; 0006 (Consequences, "Not airtight") describes both outcomes.

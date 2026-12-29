@@ -44,9 +44,9 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `test:style` | Audio style gate with a fake Vale and Python runner: 23 |
 | `test:pack` | Export for Sherpa pack builder: 63 |
 | `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take, the take after a ledger restore, the reconnect record and the publish progress check: 61 |
-| `test:store` | Browser storage registry: 70 |
+| `test:store` | Browser storage registry, the episodes saves and Notes: XXXSTORE |
 | `test:backup` | Backup files and restore diff: 60 |
-| `test:series` | Episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count: 127 |
+| `test:series` | Episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) the publish-time count and the two-tab merge: XXXSERIES |
 | `test:contest` | Contest Brief record, validator, summary and the co-writer's fields: 68 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
 | `test:briefcard` | Contest brief card on the dashboard and the series map, the contest page's form text, save-time warnings and the publish progress: 81 |

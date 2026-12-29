@@ -46,7 +46,12 @@ were not edited here (see the report).
 
 - **No lock.** Two saves inside the moment a tab's view of storage lags the other's write can still miss each other
   (decision record 0006, Consequences). Measured for Notes with both tabs typing in the same instant: whole in 2 of 5
-  rounds (rehearsal, probe 4). Not staged for the document (its text save waits 900 ms).
+  rounds (rehearsal, probe 4). For the document, the review's probe (an episode added in one tab while the other's
+  text save lands) undid one of the two changes in 2 of 30 rounds: either the added episode is gone from the list
+  (the other tab's text stored, its screen showing the older copy until reload), or, seen once, the text save goes
+  back to its earlier text in storage and on screen, which loses that save's words.
+- A copy into Notes can repeat when a save is retried after the browser refused the episodes and something was added
+  to Notes in between (otherwise the retry sees Notes end with the text and skips it).
 - The last save wins; the losing tab's text is in Notes, to be moved back by hand.
 - Status, plan, beat, arc and review decisions carry no base and go to the last save with no copy. The series map and
   the link's writes into closed episodes carry no base either.
@@ -89,5 +94,13 @@ fail 4 checks in `test:series` and 5 in `test:store`; a random migration id fail
 the denied-folder one).
 
 Browser rehearsal (rule 10): `rehearsal.md` here, verbatim; fixed 4 passed, 0 failed; control (`main` at 365776e) 2
-passed, 2 failed; probe 4 whole in 2 of 5 rounds (0 of 5 on `main`). No live connector rehearsal: the connector change
+passed, 2 failed; probe 4 whole in 2 of 5 rounds (0 of 5 on `main`).
+
+Fix pass after the review (2026-12-29, 0162df2): the Notes save that ran for Notes the screen no longer showed (Medium)
+and the same shape in the title save now check `pendingSave`; `takeTitle` and `copyBeforeWrite` moved into
+`app/lib/doc-merge.mjs` so the title rule and the copy before a write are tested (`test:series` 115 to 127, `test:store`
+75 to 76). Mutations on a copy, each reverted: `copyBeforeWrite` answering true without the copy fails 3 checks in
+`test:series` and 3 in `test:store`; `takeTitle` always taking the other title, 3; `pendingSave` never stale, 3; the
+skip of a text Notes already end with turned off, 2 and 1. The review's r4 probe went from whole in 0 of 6 rounds at
+0 ms to 6 of 6 (`rehearsal.md`, "Fix pass after the review"). The final gate output is in the PR. No live connector rehearsal: the connector change
 is the migration id alone, exercised against a running connector by the denied-folder check in `test:mcp`.
