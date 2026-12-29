@@ -10,7 +10,7 @@ sources:
   - code: app/feedback.jsx
   - code: app/lib/review.mjs
   - code: app/voice.css
-verified_at: 90c1161
+verified_at: a399ffa
 ---
 
 # A6 — Route A real-AI layer: build design
@@ -170,6 +170,8 @@ All connector work for A6 is done: `test:mcp` = **72** (71 where no non-loopback
 - **EPIPE on closed stdout.** If the MCP client closes stdout but leaves stdin open, the next write exits code 1 — that is the client having gone away; left as-is.
 
 ## Addendum E — Batch 2b outcome (2026-11-10)
+
+*Dated note, 2026-12-29 (the text below stays as it was):* the human-status map and the sanctioned fingerprint are kept with each episode, as `aiReview.decisions` and `aiReview.sanction` in `storyline-series`; the `storyline-ai-*` keys named here are the older ones, read once at migration. `fixItem`'s found-check is now `applyFix` in `app/lib/gate.mjs` for every item, the counted review's as well as the co-writer's ([[co-writer-governance]], `docs/plans/2026-12-29-editor-safety/plan.md`).
 
 Batch 2b landed (page.jsx, feedback.jsx, voice.css); `build` exit 0; reviewed in-source by the lead (merge helpers L76-109, ingest L385-388, setItem/handlers L494-525, gate L536-547). 16 unit checks slicing the real `fingerprint`/merge helpers (incl. page-hash == connector-stamp on 5 text kinds) + 5 e2e, all pass. Accepted deviations: map key is `<tier>:<id>` (connector only guarantees per-tier id uniqueness); a restored status must also be handler-settable (else a corrupt value is an open-looking silent gate bypass). Honesty guards confirmed present: sig+whitelist restore, `fixItem` found-check, `!stale` required under the hard gate.
 

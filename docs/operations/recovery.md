@@ -11,7 +11,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/backup.jsx
   - code: app/lib/backup.mjs
-verified_at: 90c1161
+verified_at: a399ffa
 ---
 
 # Recovering your writing
@@ -117,7 +117,9 @@ changed since, Claude is refused, tells you the new version, and you look at a f
 
 1. In the editor, open **Notes**. If you were typing while Claude changed the story, your text and title were copied
    there, under "Your text before the assistant's change (time):" and "Title before the assistant's change: ...".
-   Copy them back from Notes if that is all you need.
+   Copy them back from Notes if that is all you need. The same copy is made when two tabs of the studio saved the same
+   episode's text or title: the earlier tab's value is in Notes as "Episode N text saved in another tab, replaced by
+   this tab's (time): ...", so look there too ([[0006-two-tab-document-merge]]).
 2. Make a backup of what you have now (see "Before anything else").
 
 **Steps:**
@@ -165,8 +167,9 @@ keeps none after it closes.
    is dropped, the connector's episodes take its place in the connector's order, and the editor reopens on the
    connector's current episode. A first episode with any text, a plan or a title you gave it is never dropped: it is
    kept and sent, and the connector's episodes are added beside it.
-3. Notes, story settings, ownership, each episode's published status, beat and arc, the narrator voice, your review
-   decisions and your Contest brief are not in the connector; only a backup file has them.
+3. Notes, story settings, ownership, each episode's published status, beat and arc, the narrator voice and your review
+   decisions are not in the connector; only a backup file has them. Your Contest brief is: a browser with no brief of
+   its own takes the one the connector holds (the brief the studio last sent) at this first link.
 
 **How to confirm it worked:** the Dashboard shows your story's title and word count, and the editor shows your text.
 Make a fresh backup straight away.

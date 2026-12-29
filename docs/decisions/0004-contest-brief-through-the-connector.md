@@ -13,7 +13,7 @@ sources:
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: 90c1161
+verified_at: a399ffa
 ---
 
 # 0004: The Contest Brief crosses to the connector over the link, without its prizes

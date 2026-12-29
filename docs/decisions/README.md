@@ -19,4 +19,6 @@ Each file here is an architecture decision record (ADR): one decision that is ha
 | [0004: The Contest Brief crosses to the connector over the link, without its prizes](0004-contest-brief-through-the-connector.md) | accepted, 2026-12-13 |
 | [0005: The episode ledger is a restore part, restored only when named](0005-ledger-restore-part.md) | accepted, 2026-12-13 |
 | [0006: Two tabs of one browser merge by episode and field, and Notes by appending](0006-two-tab-document-merge.md) | accepted, 2026-12-29 |
-| [0008: The connector keeps its history as changes, and saves under a lock shared by every connector process](0008-history-as-changes.md) | accepted, 2026-12-29 (0007 is being written on another branch) |
+| [0008: The connector keeps its history as changes, and saves under a lock shared by every connector process](0008-history-as-changes.md) | accepted, 2026-12-29 |
+
+There is no 0007. The craft roadmap plan (`docs/plans/2026-12-28-craft-structure-ledger-roadmap/plan.md`) names `0007-ledger-proposals.md` for work that waits on the owner's sign-off; it was never written, and the numbers were not shifted.
