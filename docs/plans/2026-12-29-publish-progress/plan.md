@@ -17,7 +17,7 @@ sources:
   - code: app/create/episode/page.jsx
   - code: mcp/storyline-mcp.mjs
   - code: mcp/test.mjs
-verified_at: 1a3b5e5
+verified_at: c675b0a
 ---
 
 # Publish progress over the link, counted as of Publish
@@ -42,14 +42,20 @@ this branch, not dropped); **E2** an episode's published words are the words it 
    published words or start day without a published episode (the scheduler refuses words with 0 episodes). Anything
    else is refused whole with 400 "The publish progress was not saved." and every problem; `null` clears it. Stored as
    a copy in a fixed key order so the browser's JSON and the connector's compare equal.
-3. **Link rules are pure** (`connectorProgress`, `progressToSend`, `progressHad`, `progressRefusal`,
-   `app/lib/link-merge.mjs`, `npm run test:series`). The browser is the only author and there is no take. It sends
-   when its aggregate differs from the connector's and changed since this tab last sent it or found it there; on a
-   connect that record is cleared, so the browser wins. A connector whose GET has no `publishProgress` field (older
-   than this change) is left alone. A different aggregate from another browser stands until this browser's changes, so
-   two linked browsers with different status do not send back and forth (each sends once). An aggregate the connector
-   refuses is noticed once and not sent again until it changes; the rest of that PUT goes on the next turn. The record
-   lives in memory (`remoteProgress`, `app/assistant-link.js`), not in `storyline-link-sync`.
+3. **Link rules are pure** (`connectorProgress`, `progressToSend`, `progressHad`, `progressHadOnConnect`,
+   `progressRefusal`, `app/lib/link-merge.mjs`, `npm run test:series`). The browser is the only author and there is no
+   take. Its record (`progJ` in `storyline-link-sync`, beside the brief's `contestJ`) is its own aggregate as it last
+   sent it or found the connector holding it; it survives reloads and reconnects and is dropped only when the
+   connector's file went back or starts blank (`progressHadOnConnect`, the brief's rule). It sends only when its
+   aggregate differs from the connector's, changed since that record, and it has published something or its record
+   shows a count of its own above zero (so the author may lower or clear its own count). A browser with no record and
+   nothing published never sends over the connector's count, and a reload or reconnect never resends an unchanged one.
+   A connector whose GET has no `publishProgress` field (older than this change) is left alone, and the record with
+   it. A different aggregate from another browser stands until this browser's changes, so two linked browsers do not
+   send back and forth (each sends at most once for a given count). An aggregate the connector refuses is noticed once
+   and not sent again until it changes (`progNo` in `storyline-link-sync`); the rest of that PUT goes on the next turn.
+   (Review fix, 2026-12-29: the record was first kept in memory and cleared on every connect, so a fresh browser with
+   nothing published sent `{ 0, 0, null }` over the first browser's count and each reload flipped it.)
 4. **Hash compatibility.** `contentHash` adds each field after the first five only when it is set: a series with no
    brief and no progress hashes as before the brief, one with a brief and no progress as before progress, and one with
    progress hashes all seven fields (the brief's slot `null` when none, so a brief and progress cannot stand in for
@@ -68,8 +74,8 @@ this branch, not dropped); **E2** an episode's published words are the words it 
 ## Changed files
 
 - `app/lib/packet.mjs`: `PROGRESS_REFUSED`, `progressProblems`, `cleanPublishProgress`.
-- `app/lib/link-merge.mjs`: the four link rules. `app/assistant-link.js`: `remoteProgress`, `myProgress`,
-  `pullProgress`, the send and the refusal.
+- `app/lib/link-merge.mjs`: the five link rules. `app/assistant-link.js`: `progJ` and `progNo` in the sync record,
+  `remoteProgress` (the connector's count as last read), `myProgress`, `pullProgress`, the send and the refusal.
 - `app/lib/brief-card.mjs`: `publishProgress` (it used an unimported `countWords`), `publishedFrom` built on it.
 - `app/lib/series-doc.mjs`: `publishedWordsOf`, `summarize`, `setStatus`. `app/lib/shapes.mjs`: the field's shape.
 - `app/lib/seriesmap.mjs`: rows carry `publishedWords`; totals use it.
@@ -83,9 +89,16 @@ this branch, not dropped); **E2** an episode's published words are the words it 
 
 - **Stale until the next link.** Publishing in a tab with the link off reaches the connector at the next link; the
   tool's progress is only as current as the last linked editor.
-- **Two browsers.** The later change wins, as for the brief; each browser's own status is never merged.
-- **History entries.** Each publish that changes the aggregate is a new version and one history entry (20 kept). The
-  first link of this studio to a connector with no progress sends `{ 0, 0, null }` once.
+- **Known limit: publish status does not cross the link**, so the progress reflects the browser that publishes. A
+  second browser (another profile, another computer) has every episode as Draft and sends nothing until it publishes
+  there itself; if it does, its own count replaces the first browser's (the later change wins, as for the brief), and
+  each browser's status is never merged. Syncing the status itself is a later step.
+- **History entries.** Each publish that changes the aggregate is a new version and one history entry (20 kept). A
+  studio that has published nothing sends no progress, so the connector keeps `null` (a standing start) until the
+  first publish.
+- **A file that goes back** to a state holding another count drops the record: a browser that has published sends
+  its count again, one whose count is `{ 0, 0, null }` does not, so an older count can stand there until the next
+  publish or unpublish in the browser that publishes.
 - **An older studio** opening a document with `publishedWords` keeps it until it publishes or clears that episode (its
   status write has no stamp, so the count falls back to the words then). No migration and no pre-change copy are
   needed: nothing existing changes shape (CONTRIBUTING rule 12 applies to schema changes).
@@ -99,11 +112,11 @@ this branch, not dropped); **E2** an episode's published words are the words it 
 | Check | Result |
 |---|---|
 | `npm run test:mcp` | 194 passed, 0 failed (hash, GET, PUT, 400s, tool, history, restore, clear) |
-| `npm run test:series` | 120 passed, 0 failed |
+| `npm run test:series` | 127 passed, 0 failed (after the review fix: fresh browser, lowering to zero, reconnects, went back, 10 rounds) |
 | `npm run test:packet` | 61 passed, 0 failed |
 | `npm run test:briefcard` | 81 passed, 0 failed |
 | `npm run test:map` | 58 passed, 0 failed |
-| Mutations | the 365776e-breaking hash rule, GET without the field, the note kept with progress, sending without the record, ignoring the stamp, dropping the words-without-episode rule: each made its suite fail |
+| Mutations | the 365776e-breaking hash rule, GET without the field, the note kept with progress, sending without the record, ignoring the stamp, dropping the words-without-episode rule: each made its suite fail. Review fix: sending without the published gate (5 failed), wiping the record on every connect (3), never dropping it when the file went back (1), no lowering by the author (2), not checking the record (3) |
 | Live and browser rehearsals | `rehearsal.md` beside this plan |
 
 Full gates are quoted in the log entry and the PR.

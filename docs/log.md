@@ -539,3 +539,30 @@ Append-only. Newest entries at the bottom.
   [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]], [[0005-ledger-restore-part]], [[2026-12-07-update-handoff]],
   [[a6-route-a-design]], [[co-writer-governance]], [[connector-clients]], [[engineering-brief-2026-12-07]],
   [[writing-studio-parity-spec]].
+
+## [2026-12-29] fix | publish progress record after the independent review (CONDITIONAL, one High)
+
+- High finding, reproduced by the reviewer in a browser: the progress record lived in memory and was cleared on every
+  connect, so a fresh browser with nothing published (publish status never crosses the link) sent `{ 0, 0, null }`
+  over the first browser's 1100/1, and each reload in either browser flipped it (a version and a history entry each).
+- Fix (code c675b0a): the record is `progJ` (and `progNo` for a refused count) in `storyline-link-sync`, kept across
+  reloads and reconnects and dropped only when the connector's file went back or starts blank
+  (`progressHadOnConnect`, the brief's rule). `progressToSend` sends only when the count differs from the connector's,
+  changed since the record, and this browser has published something or its record shows a count of its own above
+  zero (so the author may lower or clear it). `progressHad` no longer drops the record for an older connector.
+- Comment in `publishProgress` (`app/lib/brief-card.mjs`) corrected: two hand-edited `publishedWords` stamps can sum
+  past the safe integer; the connector then refuses and the link's refusal path holds that count back.
+- Known limit recorded in [[contest-brief]], [[0004-contest-brief-through-the-connector]] and the plan: progress
+  reflects the browser that publishes; syncing publish status is a later step.
+- Tests: `test:series` 120 to 127 (fresh browser over 1100/1, more publishes, lowering to zero, reconnects, went back,
+  two browsers over 10 rounds with a reconnect before every round). Mutations: no published gate (5 failed), the record
+  wiped on every connect (3), never dropped on went back (1), no lowering (2), no record check (3).
+- Browser rehearsal (verbatim in the rehearsal record): fresh B sends no progress and the connector keeps 1100/1;
+  three reloads each send no progress and add no history entry (the version moves on the pre-existing resume send of
+  the open episode); A clears its published episode and sends the zeros once.
+- Docs: [[contest-brief]], [[0004-contest-brief-through-the-connector]], [[running]] and `HANDOFF.md` (count), the plan
+  and the rehearsal record. Stamp only (verified_at to c675b0a), re-read against that diff with nothing in the prose
+  changed by it: [[0001-rule-of-truth-for-series-data]], [[0002-publish-gate-ledger]], [[0003-ledger-row-cap]],
+  [[2026-12-07-update-handoff]], [[a6-route-a-design]], [[recovery]], [[engineering-brief-2026-12-07]] (it cites 0002,
+  so a follow-up commit moves its stamp past this one).
+- Not rebased or pushed: `main` will move (the editor-safety branch lands first).

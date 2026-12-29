@@ -27,7 +27,7 @@ sources:
   - ext: https://sherpa.pocketfm.com/academy/write-your-episodes/write-an-opening-that-hooks
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/why-listeners-drop
   - ext: https://sherpa.pocketfm.com/academy/grow-your-audience/how-listeners-find-your-story
-verified_at: 1a3b5e5
+verified_at: c675b0a
 ---
 
 # Contest Brief and the 100K scheduler
@@ -172,10 +172,15 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
   `{ brief: null, note }` with no brief.
 - **Publish progress over the link** (roadmap row 9; plan `docs/plans/2026-12-29-publish-progress/plan.md`). The
   link sends `publishProgress`, `{ publishedWords, publishedEpisodes, startedOn }` worked out by `publishProgress`
-  (`app/lib/brief-card.mjs`) from the stored episodes, whenever it changed (`progressToSend`, `app/lib/link-merge.mjs`):
-  the browser is the only author and there is no take; a connector whose GET has no `publishProgress` field (older than
-  this) is left alone; another browser's different aggregate stands until this browser's changes, so two browsers never
-  send theirs back and forth; one the connector refused waits until it changes. The connector checks it with
+  (`app/lib/brief-card.mjs`) from the stored episodes (`progressToSend`, `app/lib/link-merge.mjs`): the browser is the
+  only author and there is no take. Its record (`progJ` in `storyline-link-sync`, like the brief's) is its own aggregate
+  as it last sent it or found the connector holding it; it survives reloads and reconnects and is dropped only when the
+  connector's file went back or starts blank (`progressHadOnConnect`). The aggregate goes only when it differs from the
+  connector's, changed since that record, and this browser has published something or its record shows a count of its
+  own above zero (so the author may lower or clear it). A browser with no record and nothing published never sends over
+  the connector's count, and a reload never resends an unchanged one. A connector whose GET has no `publishProgress`
+  field (older than this) is left alone; another browser's different aggregate stands until this browser's changes, so
+  two browsers never send theirs back and forth; one the connector refused (`progNo`) waits until it changes. The connector checks it with
   `cleanPublishProgress` (`app/lib/packet.mjs`): two whole counts, 0 or more, and a real day or `null`, exactly those
   keys; anything else is refused whole with 400 "The publish progress was not saved. ..." and every problem. `null`
   clears it. It is served on GET (always, `null` when none), carried in every history entry, and left alone by
@@ -195,7 +200,9 @@ Decision record [[0004-contest-brief-through-the-connector]]; plan `docs/plans/2
 > it; the words, the plan and the draft request still go.
 
 > ⚠️ **The connector holds no publish status, only the aggregate.** Each episode's status stays in the browser; the
-> co-writer cannot publish. `get_contest_brief` plans from `publishProgress` as last sent, which is only as current as
+> co-writer cannot publish. Known limit: because publish status does not cross the link, the progress reflects the
+> browser that publishes. A second browser has every episode as Draft and sends nothing until it publishes there; if
+> it does, its count replaces the first browser's (the later change wins). Syncing the status itself is a later step. `get_contest_brief` plans from `publishProgress` as last sent, which is only as current as
 > the last linked editor: published in a tab with the link off, the connector learns it at the next link. A
 > `publishProgress` edited by hand into `series.json` that fails the check is ignored (a standing start again).
 

@@ -45,7 +45,7 @@ Run from the project root in a terminal. Node.js 22.13 or newer (`node --version
 | `test:packet` | Episode packet and ledger, including the link's ledger rules, the row caps, the two-tab take, the take after a ledger restore and the reconnect record: 55 |
 | `test:store` | Browser storage registry: 70 |
 | `test:backup` | Backup files and restore diff: 60 |
-| `test:series` | Episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count: 120 |
+| `test:series` | Episodes document, its migration, the link merge (the contest brief's and the publish progress's link rules too) and the publish-time count: 127 |
 | `test:contest` | Contest Brief record, validator, summary and the co-writer's fields: 68 |
 | `test:schedule` | 100K scheduler and pace status: 58 |
 | `test:briefcard` | Contest brief card on the dashboard and the series map, the contest page's form text, save-time warnings and the publish progress: 81 |

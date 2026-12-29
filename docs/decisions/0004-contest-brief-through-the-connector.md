@@ -13,7 +13,7 @@ sources:
   - code: app/lib/contest.mjs
   - code: app/lib/prompts.mjs
   - code: prompts/premise.md
-verified_at: 1a3b5e5
+verified_at: c675b0a
 ---
 
 # 0004: The Contest Brief crosses to the connector over the link, without its prizes
@@ -35,7 +35,13 @@ startedOn }`) as another optional top-level field; the connector checks it with 
 (`app/lib/packet.mjs`, 400 "The publish progress was not saved." for anything else), serves it, carries it in history
 and leaves it on restore, and `get_contest_brief` plans from it (with `progress` in the payload and no standing-start
 note). The browser is its only author: no take, an older connector is left alone, and a different aggregate from
-another browser stands until this browser's changes (`progressToSend`, `app/lib/link-merge.mjs`). **Hash rule:** the
+another browser stands until this browser's changes (`progressToSend`, `app/lib/link-merge.mjs`). **Record and
+who sends (review fix, same day):** the record is kept in `storyline-link-sync` (`progJ`, like the brief's), survives
+reloads and reconnects, and is dropped only when the connector's file went back or starts blank; a browser sends only
+when its aggregate differs from the connector's, changed since its record, and it has published something or its
+record shows a count of its own above zero (so the author may lower or clear it). A browser with no record and nothing
+published never sends over the connector's count. **Known limit:** publish status does not cross the link, so the
+progress reflects the browser that publishes; syncing the status is a later step. **Hash rule:** the
 field is hashed only when set, so a series without progress keeps the hash it had (pinned against 365776e in
 `npm run test:mcp`). **Published count (E2):** an episode's published words are the words it had when Publish was
 clicked, stored as the optional `status.publishedWords` (schema stays 2; older episodes fall back to their words now),

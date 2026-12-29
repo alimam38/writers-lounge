@@ -8,7 +8,7 @@ sources:
   - code: app/assistant-link.js
   - code: app/create/contest/page.jsx
   - code: app/create/episode/page.jsx
-verified_at: 1a3b5e5
+verified_at: c675b0a
 ---
 
 # Save-time warnings and publish progress, rehearsal record
@@ -203,3 +203,59 @@ dialogs: []
 connector stderr: "[storyline] Editor link on http://127.0.0.1:54107/series; series file C:\\Users\\alima\\AppData\\Local\\Temp\\wl-rehearsal-data-hsP0JC\\series.json\n"
 removed temp data folder C:\Users\alima\AppData\Local\Temp\wl-rehearsal-data-hsP0JC
 ```
+
+## Addition, 2026-12-29: the progress record after the independent review
+
+The review (CONDITIONAL, one High) reproduced in a browser that the progress record lived only in memory and was
+cleared on every connect: a fresh browser with nothing published (publish status never crosses the link) sent
+`{ 0, 0, null }` over the first browser's 1100/1, and each reload in either browser flipped it. Fixed in c675b0a (the
+record `progJ` in `storyline-link-sync`; a browser with no record and nothing published never sends). This run is at
+the code of c675b0a, `out/` built from it, Node v24.22.1, script `rehearse.mjs` in a temp folder outside the
+repository (adapted from the reviewer's), headless Chrome through playwright-core, two browser contexts (A, and B a
+fresh profile), its own connector on a temp data folder and a spare port. It never touched `~/.storyline` or port
+4723. Each `PUT` line lists the episodes sent with their words, the other fields, and the progress when sent.
+Output, verbatim:
+
+```
+# fix rehearsal; today 2026-12-29; site http://127.0.0.1:58066; connector http://127.0.0.1:58067/series; data C:\Users\alima\AppData\Local\Temp\wl-fix-data-zlM8U1
+  PUT A {"base_version":0,"episodes":["ep-r1:1100w","ep-r2:1200w"],"fields":["rekey","currentEpisodeId","board","bible"]}
+1 A link: ASSISTANT LINKED
+1 before Publish: connector version 1 progress null | A progress PUTs []
+PASS 1a nothing published: no progress sent: progress=null puts=0
+  PUT A {"base_version":1,"episodes":["ep-r1:1100w"],"fields":["currentEpisodeId","publishProgress"],"publishProgress":{"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"}}
+1 A published: connector progress {"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"} version 2 | A progress PUTs [{"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"}] | A record progJ {"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"}
+PASS 1b A publishes: connector 1100/1, one send, record persisted: {"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"}
+2 B link: ASSISTANT LINKED
+2 B episodes: [{"id":"ep-r1","status":"draft"},{"id":"ep-r2","status":"draft"}] | connector progress {"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"} version 2 | B progress PUTs [] | B record progJ null
+PASS 2 fresh B links: connector stays 1100/1, B sends no progress: progress={"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"} B puts=0
+  PUT A {"base_version":2,"episodes":["ep-r1:1100w"],"fields":["currentEpisodeId","bible"]}
+  PUT B {"base_version":3,"episodes":["ep-r1:1100w"],"fields":["currentEpisodeId","bible"]}
+  PUT A {"base_version":4,"episodes":["ep-r1:1100w"],"fields":["currentEpisodeId","bible"]}
+  PUT B {"base_version":5,"episodes":["ep-r1:1100w"],"fields":["currentEpisodeId","bible"]}
+  PUT A {"base_version":6,"episodes":["ep-r1:1100w"],"fields":["currentEpisodeId","bible"]}
+  PUT B {"base_version":7,"episodes":["ep-r1:1100w"],"fields":["currentEpisodeId","bible"]}
+3 after 3 reloads each: progress PUTs A 0 B 0 | all PUTs A 3 B 3 | connector progress {"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"} | version 2 -> 8
+3 history entries 2 -> 2 (each reload PUT above is the connect rule resending the open episode, no publishProgress field)
+PASS 3 reloads: no progress PUTs, progress and history unchanged: A+0 B+0 history 2->2 version 2->8
+  PUT A {"base_version":8,"episodes":["ep-r1:0w"],"fields":["currentEpisodeId","publishProgress"],"publishProgress":{"publishedWords":0,"publishedEpisodes":0,"startedOn":null}}
+4 A unpublished: connector progress {"publishedWords":0,"publishedEpisodes":0,"startedOn":null} version 9 -> 9 | A progress PUTs since [{"publishedWords":0,"publishedEpisodes":0,"startedOn":null}] | B progress PUTs total 0
+PASS 4 A unpublishes: connector 0/0, A sends once: {"publishedWords":0,"publishedEpisodes":0,"startedOn":null}
+5 history entries: 3 | progress in newest entries: [1,null,null]
+5 all A progress PUTs: [{"publishedWords":1100,"publishedEpisodes":1,"startedOn":"2026-12-29"},{"publishedWords":0,"publishedEpisodes":0,"startedOn":null}] | all B: []
+errors: []
+=== RESULTS
+PASS 1a nothing published: no progress sent
+PASS 1b A publishes: connector 1100/1, one send, record persisted
+PASS 2 fresh B links: connector stays 1100/1, B sends no progress
+PASS 3 reloads: no progress PUTs, progress and history unchanged
+PASS 4 A unpublishes: connector 0/0, A sends once
+connector stopped; data folder removed
+```
+
+A unpublished through the editor's More menu, Clear episode (the episode goes back to Draft; the map has no control
+to unpublish). The version still moves on each reload (2 to 8): that is the connect rule resending the open episode
+when the connector holds what this browser last had (`openOnConnect`, "resumed", unchanged since 3b4dde7). Those PUTs
+carry no progress and change no content, so the connector adds no history entry for them (2 before the reloads, 2
+after). The progress no longer moves the version or the history on a reload. The run's first version check asked for
+an unchanged version and failed on those resume sends; it was replaced by the history and progress check above, and
+the run repeated.
