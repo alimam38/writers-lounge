@@ -10,7 +10,7 @@ Owner: Aliman Neal. Repository: https://github.com/alimam38/writers-lounge (the 
 
 ## Run it
 
-Node.js 22.7 or newer (`node --version`). From the repository root:
+Node.js 22.13 or newer (`node --version`). From the repository root:
 
 ```bash
 npm install          # once

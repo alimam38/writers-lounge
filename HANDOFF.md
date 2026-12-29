@@ -24,7 +24,7 @@ Updated 29 December 2026, from `main` at ea21518 (PR #30 merged), plus branch `c
 
 ## How to run it
 
-Run from the project root in a terminal. Node.js 22.7 or newer (`node --version`; `package.json` `engines` on branch `chore/hygiene-and-gates`). The connector alone runs on Node 20.
+Run from the project root in a terminal. Node.js 22.13 or newer (`node --version`; `package.json` `engines` on branch `chore/hygiene-and-gates`). The connector alone runs on Node 20.
 
 | Command | What it does |
 |---|---|

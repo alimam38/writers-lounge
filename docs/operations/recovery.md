@@ -229,7 +229,7 @@ sentence (`restore_series source=pre-restore:<time> parts=["ledger"]`); follow i
 
 **When this happens:** you are changing computers.
 
-**What to check first:** Node.js 22.7 or newer on the new computer (`node --version` in a terminal; `package.json` `engines`).
+**What to check first:** Node.js 22.13 or newer on the new computer (`node --version` in a terminal; `package.json` `engines`).
 
 **Steps:**
 

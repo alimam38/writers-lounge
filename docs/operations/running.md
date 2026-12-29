@@ -51,9 +51,10 @@ Plus the **test gates** that prove a change is sound.
 
 ## Prerequisites
 
-- **Node.js 22.7 or newer** (`node --version`), as `package.json` `engines` asks: `test:scaffold`, `test:store` and
-  `test:clipboard` need it to read a `.js` file with import syntax as a module. `npm run lint:js` runs ESLint 10, which
-  wants 22.13 or newer on the 22 line (or 24). The connector on its own still runs on Node 20 (`mcp/README.md:7`).
+- **Node.js 22.13 or newer** (`node --version`), as `package.json` `engines` asks: `npm run lint:js` runs ESLint 10,
+  which wants 22.13 or newer on the 22 line (or 24), and `test:scaffold`, `test:store` and `test:clipboard` need 22.7 or
+  newer to read a `.js` file with import syntax as a module. The connector on its own still runs on Node 20
+  (`mcp/README.md:7`).
 - Install dependencies once, from the repo root: `npm install` (a `package-lock.json` is
   checked in).
 - The npm scripts, from `package.json:6-29`. There is no `dev` script. `lint:js` is the code lint (`lint:prose` is an
@@ -617,9 +618,9 @@ it straight from the GitHub repository.
 
 **What the host runs:** `npm run build`, then `npm start`. It installs only `dependencies`
 (`next`, `react`, `react-dom` and the two fontsource packages are all there; ESLint and playwright-core are
-`devDependencies`, for the gates only). `package.json` asks for Node 22.7 or newer (`engines`).
+`devDependencies`, for the gates only). `package.json` asks for Node 22.13 or newer (`engines`).
 
-> ⚠️ npm only warns (EBADENGINE) when the host's Node is older than `engines`; it does not stop. Choose Node 22.7 or
+> ⚠️ npm only warns (EBADENGINE) when the host's Node is older than `engines`; it does not stop. Choose Node 22.13 or
 > newer on the host (not verified which versions GoDaddy offers).
 
 **The PORT rule:** the host requires the app to listen on `process.env.PORT`. When PORT is

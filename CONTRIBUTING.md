@@ -42,7 +42,7 @@ latest handoff: `docs/handoffs/2026-12-07-update-handoff.md`; running state: `HA
 ## What every pull request carries
 
 5. **A Checks section with fresh gate output, quoted, not summarised:** `npm run lint:js`, the build, every `test:*`
-   script in package.json (today eighteen, `test:harness` among them) and docs-lint, on Node 22.7 or newer
+   script in package.json (today eighteen, `test:harness` among them) and docs-lint, on Node 22.13 or newer
    (`package.json` `engines`; `lint:js` wants 22.13 or newer on the 22 line). Build before the tests: `test:harness`
    serves `out/`.
 
