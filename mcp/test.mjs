@@ -2038,9 +2038,9 @@ try {
     check(!dry?.isError && afterDry.version === vNow && isDeepStrictEqual(afterDry.contest, BRIEF)
       && !real?.isError && real.structuredContent.restored === true && afterReal.version === vNow + 1 && isDeepStrictEqual(afterReal.contest, BRIEF),
       "contest: restore_series leaves it alone, on a dry run and on a real restore", JSON.stringify({ dry: dry?.content?.[0]?.text?.slice(0, 200), real: real?.content?.[0]?.text?.slice(0, 200) }));
-    check(isDeepStrictEqual(afterTools.publishProgress, PROGRESS) && isDeepStrictEqual(afterTools.history[0].publishProgress, PROGRESS) && afterTools.history.some((h) => h.publishProgress === null)
+    check(isDeepStrictEqual(afterTools.publishProgress, PROGRESS) && isDeepStrictEqual(afterTools.history[0].publishProgress, PROGRESS) && rebuilt.some((h) => h.publishProgress === null)
       && isDeepStrictEqual(afterDry.publishProgress, PROGRESS) && isDeepStrictEqual(afterReal.publishProgress, PROGRESS) && (await link6("GET")).body.hash === contentHash(afterReal),
-      "progress: write_episode keeps it, history entries carry it (null before it was sent), and restore_series leaves it alone on a dry run and a real restore from before it existed", JSON.stringify({ h: afterTools.history.map((h) => [h.version, !!h.publishProgress]), real: afterReal.publishProgress }));
+      "progress: write_episode keeps it, history entries carry it (null before it was sent), and restore_series leaves it alone on a dry run and a real restore from before it existed", JSON.stringify({ h: rebuilt.map((h) => [h.version, !!h.publishProgress]), real: afterReal.publishProgress }));
     // A restore refused on an old version returns the series to the co-writer: the brief there has no prizes either.
     const old = await call6("restore_series", { source: "history:1", parts: ["episodes"], expected_version: 0, dry_run: true });
     check(old?.isError === true && old.structuredContent?.contest?.name === BRIEF.name && !Object.prototype.hasOwnProperty.call(old.structuredContent.contest, "prizes") && noPrize(old.structuredContent.contest),
